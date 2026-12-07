@@ -26,7 +26,7 @@
 4. สำหรับ Google ให้สร้าง OAuth Client แบบ Web ใน Google Cloud Console แล้วนำ Client ID และ Client Secret ไปใส่ในช่อง Google provider ของ Supabase เท่านั้น ห้ามใส่ Google Client Secret ใน GitHub, ไฟล์หน้าเว็บ, Render หรือส่งในแชต
 5. ในหน้าตั้งค่า Google OAuth ให้เพิ่ม origin ของเว็บจริง เช่น `https://ebay-listing-lookup.onrender.com` และใช้ callback URL ที่ Supabase แสดงในหน้าตั้งค่า Google provider
 6. ใน Supabase **Authentication → URL Configuration** ตั้ง Site URL เป็น `https://ebay-listing-lookup.onrender.com` และเพิ่ม Redirect URL สำหรับเว็บจริงกับ `http://127.0.0.1:3000` หากใช้ในเครื่อง
-7. ใน Render → Web Service → **Environment** เพิ่ม `SUPABASE_URL` (Project URL) และ `SUPABASE_ANON_KEY` (anon/public key ของโปรเจกต์) จากหน้า Supabase **Project Settings → API** แล้วบันทึกและ deploy ใหม่
+7. ใน Render → Web Service → **Environment** เพิ่ม `SUPABASE_URL` (Project URL) และ `SUPABASE_ANON_KEY` (anon/public key ของโปรเจกต์) จากหน้า Supabase **Project Settings → API** แล้วบันทึกและ deploy ใหม่ หากรันเว็บในเครื่อง ให้ใส่ค่าเดียวกันใน `.env` แล้วเริ่มเซิร์ฟเวอร์ใหม่
 
 เว็บไซต์ส่งเฉพาะ Supabase Project URL และ public anon key ไปยังเบราว์เซอร์ ซึ่งเป็นค่าที่ออกแบบมาให้ใช้กับ RLS; อย่านำ `service_role` key ไปใส่ในแอป ค่า eBay Cert ID ยังคงอยู่เฉพาะฝั่งเซิร์ฟเวอร์
 
