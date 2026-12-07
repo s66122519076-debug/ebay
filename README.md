@@ -1,6 +1,6 @@
 # eBay Listing Lookup
 
-เว็บค้นหารายละเอียดสินค้า eBay ด้วยลิงก์หรือ Item ID พร้อมประวัติการค้นหาแบบไม่ล็อกอิน และประวัติส่วนตัวที่ซิงก์ตามบัญชีเมื่อเข้าสู่ระบบด้วยอีเมล
+เว็บค้นหารายละเอียดสินค้า eBay ด้วยลิงก์หรือ Item ID พร้อมประวัติการค้นหาที่บันทึกไว้ในเบราว์เซอร์เครื่องนี้
 
 ช่องค้นหาหลักใช้ค้นหาสินค้าทีละรายการ ส่วน **Compare eBay listings** เป็นฟอร์มแยกสำหรับกรอก 2–3 รายการพร้อมกัน มี Marketplace แยกต่อช่องเมื่อกรอก Item ID และแสดงราคา ค่าส่ง ราคารวมเมื่อคำนวณได้ สภาพ ผู้ขาย คะแนนผู้ขาย และประเทศที่ตั้งสินค้า
 
@@ -18,18 +18,6 @@
 
 เซิร์ฟเวอร์ขอ Application Access Token ด้วย `client_credentials` แล้วเรียก eBay Browse API `get_item_by_legacy_id` ใช้ Bearer token และ marketplace ตามโดเมนของลิงก์ หากได้ HTTP 403 ให้ตรวจสิทธิ์ Browse API ของ Production app
 
-## เปิดอีเมลล็อกอินและประวัติส่วนตัว
-
-ระบบใช้ Supabase Email Auth ส่วนประวัติบัญชีเก็บใน Supabase Postgres พร้อม Row Level Security ผู้ใช้ที่ไม่ล็อกอินยังค้นหาได้ และประวัติจะอยู่ในเบราว์เซอร์เครื่องนั้น
-
-1. สร้างโปรเจกต์ที่ https://supabase.com/dashboard แล้วเปิด **SQL Editor**
-2. วางและรัน SQL จาก `supabase/schema.sql` เพื่อสร้างตารางประวัติและนโยบายให้แต่ละบัญชีเห็นเฉพาะข้อมูลของตน
-3. ใน **Authentication → Sign In / Providers** เปิด **Email** และกำหนดว่าจะให้ยืนยันอีเมลก่อนเข้าใช้หรือไม่
-4. ใน **Authentication → URL Configuration** ตั้ง Site URL เป็น `https://ebay-listing-lookup.onrender.com` และเพิ่ม Redirect URL นี้ รวมถึง `http://127.0.0.1:3000` หากใช้ในเครื่อง
-5. ใน Render → Web Service → **Environment** เพิ่ม `SUPABASE_URL` (Project URL) และ `SUPABASE_ANON_KEY` โดยใส่ค่า **Publishable key** (`sb_publishable_...`) หรือ public `anon` key จากหน้า API keys ของ Supabase แล้วบันทึกและ deploy ใหม่ หากรันเว็บในเครื่อง ให้ใส่ค่าเดียวกันใน `.env` แล้วเริ่มเซิร์ฟเวอร์ใหม่
-
-ห้ามใส่ `service_role` หรือ secret key ในเว็บหรือแชต หน้าเว็บใช้เฉพาะ public key และนโยบาย Row Level Security จำกัดการเข้าถึงประวัติของแต่ละบัญชี ส่วน eBay Cert ID ยังคงอยู่เฉพาะฝั่งเซิร์ฟเวอร์
-
 ## Deploy ด้วย Render
 
 ใช้ `render.yaml` สร้าง Web Service แบบ Blueprint แล้วกำหนด environment variables ใน Render Dashboard:
@@ -38,7 +26,5 @@
 - `EBAY_CLIENT_SECRET`: Production Cert ID
 - `EBAY_ENV`: `production`
 - `HOST`: `0.0.0.0`
-- `SUPABASE_URL`: Supabase Project URL (ต้องตั้งเมื่อต้องการล็อกอิน)
-- `SUPABASE_ANON_KEY`: Supabase anon/public key (ต้องตั้งเมื่อต้องการล็อกอิน)
 
 Production keyset ของ eBay ต้องเปิดใช้งานและมีสิทธิ์เรียก Browse API ก่อนจึงจะแสดงข้อมูลสินค้าได้
