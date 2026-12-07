@@ -5,26 +5,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ค้นหาสินค้า eBay</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f7f9fc;color:#14223b;font:16px system-ui,sans-serif}
-main{max-width:810px;margin:auto;padding:clamp(65px,15vh,145px) 20px 55px}header{text-align:center}
-h1{font-size:clamp(35px,7vw,66px);letter-spacing:-.045em;margin:0;line-height:1.2}
-h1 span{color:#285bd6}header p{color:#50617a;margin:16px 0 28px}
-form{display:flex;gap:8px;padding:7px;border:1px solid #d5deec;border-radius:28px;background:white;box-shadow:0 8px 25px #172a5310}
-input{flex:1;min-width:0;border:0;background:transparent;padding:12px 14px;font:inherit;color:inherit;border-radius:22px}
-button,.visit{border:0;border-radius:22px;background:#2455cd;color:white;padding:10px 20px;font:inherit;font-weight:650;cursor:pointer;text-decoration:none;white-space:nowrap}
-button:disabled{opacity:.6;cursor:wait}#status{text-align:center;color:#52647c;min-height:24px;margin:17px 0}
-#status[data-error]{color:#a32638}.card{display:grid;grid-template-columns:minmax(180px,1fr) 1.5fr;gap:24px;background:white;padding:22px;border:1px solid #dce4f1;border-radius:20px}
-.card img{width:100%;aspect-ratio:1;object-fit:contain;border-radius:12px;background:#f3f6fb}
-h2{font-size:22px;margin:0 0 10px}.price{font-size:29px;font-weight:750;margin:0 0 10px;color:#214cb8}
-dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px}dt{color:#53657e}dd{margin:0;overflow-wrap:anywhere}.visit{display:inline-block;margin-top:8px}.description{line-height:1.6}
-@media(max-width:550px){.card{grid-template-columns:1fr}.card img{max-height:240px}button{padding-inline:12px}input{padding-inline:8px}}
+:root{color-scheme:light;--ink:#202a32;--muted:#6c7478;--line:#d6d7d2;--paper:#f2f1ed;--white:#fff;--accent:#d74a2f;--blue:#2858aa}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 Arial,"Noto Sans Thai",sans-serif}
+.top{height:62px;background:var(--white);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 max(24px,calc((100vw - 1100px)/2));gap:11px}.mark{width:27px;height:27px;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:13px;font-weight:800}.brand{font-size:15px;font-weight:700;letter-spacing:.01em}.brand span{font-weight:400;color:var(--muted)}
+main{width:min(1100px,calc(100% - 40px));margin:70px auto 90px}.intro{border-bottom:1px solid var(--line);padding-bottom:27px}.eyebrow{font:700 11px/1.3 Arial,sans-serif;letter-spacing:.12em;color:var(--accent);text-transform:uppercase}h1{font-size:clamp(32px,5vw,49px);letter-spacing:-.045em;line-height:1.15;margin:9px 0 8px}.intro p{color:var(--muted);margin:0}
+form{display:flex;max-width:850px;margin:24px 0 0;background:var(--white);border:1px solid #aeb2b1;min-height:54px}input{flex:1;min-width:0;border:0;outline:0;background:transparent;padding:0 16px;font:15px Arial,"Noto Sans Thai",sans-serif;color:var(--ink)}input:focus{box-shadow:inset 0 0 0 2px var(--blue)}input::placeholder{color:#858b8d}button{border:0;background:var(--ink);color:#fff;padding:0 25px;font:700 15px Arial,"Noto Sans Thai",sans-serif;cursor:pointer}button:hover{background:var(--accent)}button:disabled{opacity:.65;cursor:wait}#status{min-height:25px;margin:10px 0 20px;color:var(--muted);font-size:14px}#status[data-error]{color:#a32323}
+#result{margin-top:24px}#result:empty{display:none}.card{display:grid;grid-template-columns:minmax(250px,42%) 1fr;background:var(--white);border:1px solid var(--line);gap:0}.card img{width:100%;height:100%;min-height:345px;max-height:480px;object-fit:contain;background:#e8e7e2;padding:20px}.card>div{padding:27px 30px}.card h2{font-size:clamp(21px,3vw,30px);line-height:1.3;letter-spacing:-.025em;margin:0 0 10px}.price{font-size:27px;font-weight:750;color:var(--blue);margin:0 0 18px}dl{display:grid;grid-template-columns:165px 1fr;gap:8px 15px;margin:0;padding:15px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}dt{color:var(--muted)}dd{margin:0;font-weight:600;overflow-wrap:anywhere}.description{color:#4f5a5e;line-height:1.65;margin:17px 0}.visit{display:inline-block;background:var(--accent);color:white;text-decoration:none;font-size:14px;font-weight:700;padding:11px 16px}.visit:hover{background:#aa3524}
+@media(max-width:680px){.top{height:54px}main{margin:42px auto 60px}.intro{padding-bottom:20px}form{min-height:50px}button{padding:0 16px}.card{grid-template-columns:1fr}.card img{height:270px;min-height:0;padding:15px}.card>div{padding:22px 18px}dl{grid-template-columns:130px 1fr;gap:7px 10px}}
 </style>
 <script src="/client.js" defer></script>
 </head>
 <body>
+<header class="top"><div class="mark">e</div><div class="brand">eBay <span>/ Listing lookup</span></div></header>
 <main>
-<header><h1>ค้นหาสินค้า <span>eBay</span></h1><p>วางลิงก์หน้าสินค้าหรือกรอกหมายเลขสินค้า</p></header>
-<form role="search"><input aria-label="ลิงก์หรือหมายเลขสินค้า eBay" name="input" placeholder="https://www.ebay.com/itm/…" required maxlength="2048"><button>ค้นหา</button></form>
+<section class="intro"><div class="eyebrow">Product details</div><h1>ค้นหาข้อมูลสินค้า eBay</h1><p>วางลิงก์หน้าสินค้า หรือกรอกหมายเลขสินค้าเพื่อดูรายละเอียด</p></section>
+<form role="search"><input aria-label="ลิงก์หรือหมายเลขสินค้า eBay" name="input" placeholder="https://www.ebay.com/itm/… หรือ Item ID" required maxlength="2048"><button>ค้นหา</button></form>
 <p id="status" aria-live="polite"></p>
 <section id="result" aria-label="รายละเอียดสินค้า"></section>
 </main>
