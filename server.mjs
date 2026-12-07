@@ -91,7 +91,53 @@ async function listing({ id, market, variation }) {
     seller: item.seller?.username, feedback: item.seller?.feedbackPercentage,
     shipping: item.shippingOptions?.[0]?.shippingCost, link: item.itemWebUrl,
     description: item.shortDescription, location: item.itemLocation?.country,
+    categoryId: item.leafCategoryIds?.[0],
   };
+}
+
+async function browseGet(path, market) {
+  const call = bearer => fetch(base + path, {
+    headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market },
+    signal: AbortSignal.timeout(12000),
+  });
+  const bearer = await token();
+  let response = await call(bearer);
+  if (response.status === 401) {
+    await response.body?.cancel();
+    if (cached?.token === bearer) cached = undefined;
+    response = await call(await token());
+  }
+  if (!response.ok) {
+    const messages = {
+      400: 'เงื่อนไขค้นหาไม่ถูกต้อง ตรวจคำค้น หมวดหมู่ หรือช่วงราคา',
+      403: 'eBay ปฏิเสธสิทธิ์ Browse API ตรวจสิทธิ์ของคีย์และ environment',
+      429: 'ถึงขีดจำกัดการเรียก eBay API ลองใหม่ภายหลัง',
+    };
+    throw new ApiError(messages[response.status] ? response.status : 502,
+      messages[response.status] ?? 'ค้นหาบน eBay ไม่สำเร็จ (HTTP ' + response.status + ')');
+  }
+  return response.json();
+}
+
+function shapeSummary(item, market) {
+  return {
+    id: item.legacyItemId || item.itemId?.split('|')[1] || '',
+    market, title: item.title, image: item.image?.imageUrl,
+    price: item.price, condition: item.condition, seller: item.seller?.username,
+    link: item.itemWebUrl, shipping: item.shippingOptions?.[0]?.shippingCost,
+    location: item.itemLocation?.country,
+  };
+}
+
+async function searchItems({ query, market, categoryId, condition, minPrice, maxPrice, sort = 'BEST_MATCH', limit = 12 }) {
+  const params = new URLSearchParams({ q: query, limit: String(limit), sort });
+  if (categoryId) params.set('category_ids', categoryId);
+  const filters = [];
+  if (condition) filters.push('conditions:{' + condition + '}');
+  if (minPrice || maxPrice) filters.push('price:[' + (minPrice || '*') + '..' + (maxPrice || '*') + ']');
+  if (filters.length) params.set('filter', filters.join(','));
+  const payload = await browseGet('/buy/browse/v1/item_summary/search?' + params, market);
+  return (payload.itemSummaries || []).map(item => shapeSummary(item, market));
 }
 
 function json(res, status, data) {
@@ -117,8 +163,36 @@ if (process.argv.includes('--check-token')) {
       res.writeHead(200, { 'Content-Type': script ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8' });
       return res.end(script ? client : page);
     }
-    if (url.pathname !== '/api/listing') return json(res, 404, { error: 'ไม่พบหน้านี้' });
     try {
+      if (url.pathname === '/api/search') {
+        const query = url.searchParams.get('q')?.trim() ?? '';
+        if (query.length < 2 || query.length > 120) throw new ApiError(400, 'พิมพ์คำค้นอย่างน้อย 2 ตัวอักษรและไม่เกิน 120 ตัว');
+        const market = url.searchParams.get('market') ?? 'EBAY_US';
+        if (!marketIds.has(market)) throw new ApiError(400, 'เลือก Marketplace ที่รองรับ');
+        const categoryId = url.searchParams.get('categoryId')?.trim() ?? '';
+        if (categoryId && !/^\d{1,12}$/.test(categoryId)) throw new ApiError(400, 'Category ID ต้องเป็นตัวเลข');
+        const condition = url.searchParams.get('condition') ?? '';
+        if (condition && !['NEW', 'USED', 'LIKE_NEW', 'VERY_GOOD', 'GOOD', 'ACCEPTABLE'].includes(condition)) throw new ApiError(400, 'เลือกสภาพสินค้าไม่ถูกต้อง');
+        const minPrice = url.searchParams.get('minPrice')?.trim() ?? '';
+        const maxPrice = url.searchParams.get('maxPrice')?.trim() ?? '';
+        for (const value of [minPrice, maxPrice]) if (value && (!/^\d+(\.\d{1,2})?$/.test(value) || Number(value) <= 0)) throw new ApiError(400, 'ช่วงราคาต้องเป็นตัวเลขมากกว่า 0');
+        if (minPrice && maxPrice && Number(minPrice) > Number(maxPrice)) throw new ApiError(400, 'ราคาต่ำสุดต้องไม่มากกว่าราคาสูงสุด');
+        const sort = url.searchParams.get('sort') ?? 'BEST_MATCH';
+        if (!['BEST_MATCH', 'price', '-price'].includes(sort)) throw new ApiError(400, 'เลือกการเรียงลำดับไม่ถูกต้อง');
+        return json(res, 200, { items: await searchItems({ query, market, categoryId, condition, minPrice, maxPrice, sort }) });
+      }
+      if (url.pathname === '/api/similar') {
+        const query = url.searchParams.get('q')?.trim() ?? '';
+        const market = url.searchParams.get('market') ?? 'EBAY_US';
+        const excludeId = url.searchParams.get('exclude') ?? '';
+        const categoryId = url.searchParams.get('categoryId')?.trim() ?? '';
+        if (query.length < 2 || query.length > 120) throw new ApiError(400, 'ไม่พบชื่อสินค้าสำหรับค้นหารายการใกล้เคียง');
+        if (!marketIds.has(market)) throw new ApiError(400, 'เลือก Marketplace ที่รองรับ');
+        if (categoryId && !/^\d{1,12}$/.test(categoryId)) throw new ApiError(400, 'Category ID ต้องเป็นตัวเลข');
+        const items = await searchItems({ query, market, categoryId, limit: 8 });
+        return json(res, 200, { items: items.filter(item => item.id !== excludeId).slice(0, 6) });
+      }
+      if (url.pathname !== '/api/listing') return json(res, 404, { error: 'ไม่พบหน้านี้' });
       const input = url.searchParams.get('input')?.trim() ?? '';
       if (input.length > 2048) throw new ApiError(400, 'ลิงก์ยาวเกินไป');
       const market = url.searchParams.get('market') ?? 'EBAY_US';
