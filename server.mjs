@@ -10,6 +10,7 @@ const markets = new Map(Object.entries({
   'ebay.com.au': 'EBAY_AU', 'ebay.ca': 'EBAY_CA', 'ebay.fr': 'EBAY_FR',
   'ebay.it': 'EBAY_IT', 'ebay.es': 'EBAY_ES',
 }));
+const marketIds = new Set(markets.values());
 const page = await readFile(new URL('./index.html', import.meta.url));
 const client = await readFile(new URL('./client.js', import.meta.url));
 let cached;
@@ -22,8 +23,11 @@ class ApiError extends Error {
   }
 }
 
-function parseListing(value) {
-  if (/^\d{9,15}$/.test(value)) return { id: value, market: 'EBAY_US' };
+function parseListing(value, idMarket = 'EBAY_US') {
+  if (/^\d{9,15}$/.test(value)) {
+    if (!marketIds.has(idMarket)) throw new ApiError(400, 'เลือก Marketplace ที่รองรับ');
+    return { id: value, market: idMarket };
+  }
   try {
     const url = new URL(/^https?:\/\//i.test(value) ? value : 'https://' + value);
     const host = url.hostname.replace(/^www\./, '');
@@ -117,7 +121,8 @@ if (process.argv.includes('--check-token')) {
     try {
       const input = url.searchParams.get('input')?.trim() ?? '';
       if (input.length > 2048) throw new ApiError(400, 'ลิงก์ยาวเกินไป');
-      json(res, 200, await listing(parseListing(input)));
+      const market = url.searchParams.get('market') ?? 'EBAY_US';
+      json(res, 200, await listing(parseListing(input, market)));
     } catch (error) {
       json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'เชื่อมต่อ eBay ไม่สำเร็จ ลองใหม่อีกครั้ง' });
     }
