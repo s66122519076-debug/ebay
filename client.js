@@ -37,7 +37,6 @@ const authFormPanel = document.querySelector('#auth-form-panel');
 const authForm = document.querySelector('#email-auth-form');
 const authFeedback = document.querySelector('#auth-feedback');
 const authSetupNote = document.querySelector('#auth-setup-note');
-const googleButton = document.querySelector('#google-auth');
 const emailSubmit = document.querySelector('#email-auth-submit');
 const authSwitch = document.querySelector('#auth-switch');
 const accountPanel = document.querySelector('#account-panel');
@@ -421,14 +420,14 @@ async function initializeAuth() {
     const config = await response.json();
     if (!config.supabaseUrl || !config.supabaseAnonKey) {
       authSetupNote.hidden = false;
-      for (const control of [googleButton, emailSubmit, authSwitch]) control.disabled = true;
+      for (const control of [emailSubmit, authSwitch]) control.disabled = true;
       return;
     }
     const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
     supabase = createClient(config.supabaseUrl, config.supabaseAnonKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
     });
-    for (const control of [googleButton, emailSubmit, authSwitch]) control.disabled = false;
+    for (const control of [emailSubmit, authSwitch]) control.disabled = false;
     authSetupNote.hidden = true;
     await syncAccount();
     supabase.auth.onAuthStateChange((_event, session) => {
@@ -439,7 +438,7 @@ async function initializeAuth() {
     });
   } catch {
     authSetupNote.hidden = false;
-    for (const control of [googleButton, emailSubmit, authSwitch]) control.disabled = true;
+    for (const control of [emailSubmit, authSwitch]) control.disabled = true;
     authSetupNote.textContent = 'เชื่อมต่อระบบบัญชีไม่ได้ ตรวจ SUPABASE_URL และ SUPABASE_ANON_KEY ในการตั้งค่าโฮสต์';
   }
 }
@@ -532,15 +531,6 @@ authOpen.addEventListener('click', showAuthDialog);
 authClose.addEventListener('click', () => authDialog.close());
 authDialog.addEventListener('click', event => { if (event.target === authDialog) authDialog.close(); });
 authSwitch.addEventListener('click', () => setSignupMode(!isSignup));
-
-googleButton.addEventListener('click', async () => {
-  if (!supabase) return;
-  googleButton.disabled = true; setAuthMessage('กำลังเปิด Google…');
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider: 'google', options: { redirectTo: window.location.origin },
-  });
-  if (error) { googleButton.disabled = false; setAuthMessage(error.message, true); }
-});
 
 authForm.addEventListener('submit', async event => {
   event.preventDefault();
