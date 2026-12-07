@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 
-const { EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_ENV = 'production', SUPABASE_URL = '', SUPABASE_ANON_KEY = '', PORT = '3000', HOST = '127.0.0.1' } = process.env;
+const { EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_ENV = 'production', PORT = '3000', HOST = '127.0.0.1' } = process.env;
 if (!['production', 'sandbox'].includes(EBAY_ENV)) throw Error('Set EBAY_ENV to production or sandbox');
 const sandbox = EBAY_ENV === 'sandbox';
 const base = sandbox ? 'https://api.sandbox.ebay.com' : 'https://api.ebay.com';
@@ -157,7 +157,6 @@ if (process.argv.includes('--check-token')) {
   createServer(async (req, res) => {
     if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
     const url = new URL(req.url, 'http://localhost');
-    if (url.pathname === '/api/config') return json(res, 200, { supabaseUrl: SUPABASE_URL, supabaseAnonKey: SUPABASE_ANON_KEY });
     if (url.pathname === '/' || url.pathname === '/client.js') {
       const script = url.pathname === '/client.js';
       res.writeHead(200, { 'Content-Type': script ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8' });
