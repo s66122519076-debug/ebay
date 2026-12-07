@@ -239,6 +239,7 @@ async function initializeAuth() {
     supabase = createClient(config.supabaseUrl, config.supabaseAnonKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
     });
+    for (const control of [googleButton, emailSubmit, authSwitch]) control.disabled = false;
     authSetupNote.hidden = true;
     await syncAccount();
     supabase.auth.onAuthStateChange((_event, session) => {
