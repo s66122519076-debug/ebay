@@ -4,6 +4,22 @@ const result = document.querySelector('#result');
 const button = form.querySelector('button');
 const input = form.querySelector('input[name="input"]');
 const marketplace = document.querySelector('#marketplace');
+const searchModes = [...document.querySelectorAll('[data-search-mode]')];
+const searchHeading = document.querySelector('#search-heading');
+const searchDescription = document.querySelector('#search-description');
+const searchInputLabel = document.querySelector('#search-input-label');
+const searchButtonLabel = document.querySelector('#search-button-label');
+const searchHint = document.querySelector('#search-hint');
+const marketNote = document.querySelector('#market-note');
+const keywordFilters = document.querySelector('#keyword-filters');
+const categoryIdInput = document.querySelector('#category-id');
+const conditionFilter = document.querySelector('#condition-filter');
+const minPriceInput = document.querySelector('#min-price');
+const maxPriceInput = document.querySelector('#max-price');
+const sortOrder = document.querySelector('#sort-order');
+const similarSection = document.querySelector('#similar-section');
+const similarResults = document.querySelector('#similar-results');
+const similarStatus = document.querySelector('#similar-status');
 const compareForm = document.querySelector('#compare-form');
 const compareInputGrid = document.querySelector('#compare-input-grid');
 const compareAddButton = document.querySelector('#compare-add');
@@ -36,6 +52,7 @@ const MARKET_OPTIONS = [
 ];
 let history = readHistory();
 let compareSlotCount = 2;
+let searchMode = 'listing';
 let supabase;
 let currentUser;
 let isSignup = false;
@@ -257,6 +274,79 @@ function render(item) {
   details.append(footer); card.append(details); result.replaceChildren(toolbar, card);
 }
 
+function setSearchMode(mode) {
+  searchMode = mode;
+  const keyword = mode === 'keyword';
+  for (const tab of searchModes) {
+    const active = tab.dataset.searchMode === mode;
+    tab.classList.toggle('is-active', active);
+    tab.setAttribute('aria-selected', String(active));
+  }
+  searchHeading.textContent = keyword ? 'Search eBay products' : 'Find an eBay listing';
+  searchDescription.textContent = keyword ? 'Search by product name or keywords' : 'Search by product URL or item number';
+  searchInputLabel.textContent = keyword ? 'Product name or keywords' : 'Product link or Item ID';
+  input.placeholder = keyword ? 'e.g. Toyota Hilux grille' : 'วางลิงก์ eBay หรือ Item ID';
+  input.setAttribute('aria-label', keyword ? 'ชื่อสินค้าหรือคำค้น eBay' : 'ลิงก์หรือหมายเลขสินค้า eBay');
+  searchButtonLabel.textContent = keyword ? 'Search products' : 'Search listing';
+  searchHint.textContent = keyword ? 'ค้นหาได้ด้วยชื่อสินค้า เลือกหมวดหมู่ สภาพ ช่วงราคา และการเรียงได้' : 'รองรับลิงก์ที่มี /itm/ และหมายเลข Item ID';
+  marketNote.textContent = keyword ? 'ใช้ค้นหาใน Marketplace นี้' : 'มีผลเมื่อกรอก Item ID อย่างเดียว';
+  keywordFilters.hidden = !keyword;
+}
+
+function renderDiscoveryCards(container, items, actionLabel = 'View details') {
+  const grid = container;
+  grid.replaceChildren();
+  for (const item of items) {
+    const card = element('article', '', 'discovery-card');
+    const photoWrap = element('div', '', 'discovery-image');
+    const imageUrl = secureUrl(item.image);
+    if (imageUrl) {
+      const photo = element('img'); photo.src = imageUrl; photo.alt = item.title || 'eBay listing'; photo.loading = 'lazy';
+      photoWrap.append(photo);
+    } else photoWrap.append(element('span', 'Image unavailable', 'discovery-no-image'));
+    const copy = element('div', '', 'discovery-copy');
+    copy.append(element('div', item.title || ('Item ' + item.id), 'discovery-title'));
+    if (item.price) copy.append(element('p', money(item.price), 'discovery-price'));
+    const meta = [item.condition, item.seller].filter(Boolean).join(' · ');
+    if (meta) copy.append(element('p', meta, 'discovery-meta'));
+    const actions = element('div', '', 'discovery-actions');
+    const link = secureUrl(item.link);
+    if (link) {
+      const open = element('a', 'Open on eBay ↗'); open.href = link; open.target = '_blank'; open.rel = 'noopener noreferrer'; actions.append(open);
+    }
+    if (item.id) {
+      const view = element('button', actionLabel); view.type = 'button';
+      view.dataset.openListing = item.id; view.dataset.market = item.market || marketplace.value;
+      actions.append(view);
+    }
+    copy.append(actions); card.append(photoWrap, copy); grid.append(card);
+  }
+}
+
+async function fetchKeywordResults(params, endpoint = '/api/search') {
+  const response = await fetch(endpoint + '?' + params);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data.items || [];
+}
+
+async function loadSimilar(item) {
+  similarSection.hidden = false;
+  similarResults.replaceChildren();
+  similarStatus.textContent = 'กำลังค้นหารายการใกล้เคียง…';
+  delete similarStatus.dataset.error;
+  try {
+    const params = new URLSearchParams({ q: (item.title || '').slice(0, 120), market: item.market || marketplace.value, exclude: item.id || '' });
+    if (item.categoryId) params.set('categoryId', item.categoryId);
+    const items = await fetchKeywordResults(params, '/api/similar');
+    renderDiscoveryCards(similarResults, items, 'View details');
+    similarStatus.textContent = items.length ? 'แสดง ' + items.length + ' รายการที่ค้นพบจาก eBay Browse API' : 'ยังไม่พบรายการใกล้เคียงใน Marketplace นี้';
+  } catch (error) {
+    similarStatus.dataset.error = '';
+    similarStatus.textContent = error.message || 'ค้นหารายการใกล้เคียงไม่สำเร็จ';
+  }
+}
+
 async function fetchListing(inputValue, market) {
   const response = await fetch('/api/listing?' + new URLSearchParams({ input: inputValue, market }));
   const data = await response.json();
@@ -266,15 +356,35 @@ async function fetchListing(inputValue, market) {
 
 async function search(inputValue, requestedMarket = marketplace.value) {
   if (!inputValue || button.disabled) return;
-  input.value = inputValue; button.disabled = true; button.textContent = 'Searching…';
-  result.replaceChildren(); delete status.dataset.error; status.textContent = 'กำลังดึงข้อมูลรายการจาก eBay…';
+  input.value = inputValue; button.disabled = true; searchButtonLabel.textContent = 'Searching…';
+  result.replaceChildren(); similarSection.hidden = true; delete status.dataset.error;
+  status.textContent = searchMode === 'keyword' ? 'กำลังค้นหาสินค้าบน eBay…' : 'กำลังดึงข้อมูลรายการจาก eBay…';
   try {
-    const data = await fetchListing(inputValue, requestedMarket);
-    render(data); status.textContent = '';
-    await saveHistory(data, inputValue);
+    if (searchMode === 'keyword') {
+      const params = new URLSearchParams({ q: inputValue, market: requestedMarket, sort: sortOrder.value });
+      if (categoryIdInput.value.trim()) params.set('categoryId', categoryIdInput.value.trim());
+      if (conditionFilter.value) params.set('condition', conditionFilter.value);
+      if (minPriceInput.value) params.set('minPrice', minPriceInput.value);
+      if (maxPriceInput.value) params.set('maxPrice', maxPriceInput.value);
+      const items = await fetchKeywordResults(params);
+      result.replaceChildren();
+      if (items.length) {
+        result.append(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
+        const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details'); result.append(grid);
+        status.textContent = 'พบ ' + items.length + ' รายการใน ' + requestedMarket;
+      } else {
+        result.append(element('div', 'No matching listings found', 'empty-result'));
+        status.textContent = 'ไม่พบสินค้า ลองเปลี่ยนคำค้นหรือ Marketplace';
+      }
+    } else {
+      const data = await fetchListing(inputValue, requestedMarket);
+      render(data); status.textContent = '';
+      await saveHistory(data, inputValue);
+      loadSimilar(data);
+    }
   } catch (error) {
     status.dataset.error = ''; status.textContent = error.message || 'ดึงข้อมูลไม่สำเร็จ ลองตรวจลิงก์หรือหมายเลขสินค้า';
-  } finally { button.disabled = false; button.textContent = 'Search listing'; }
+  } finally { button.disabled = false; searchButtonLabel.textContent = searchMode === 'keyword' ? 'Search products' : 'Search listing'; }
 }
 
 function setAuthMessage(message, isError = false) {
@@ -334,6 +444,7 @@ async function initializeAuth() {
   }
 }
 
+for (const tab of searchModes) tab.addEventListener('click', () => setSearchMode(tab.dataset.searchMode));
 form.addEventListener('submit', event => { event.preventDefault(); search(input.value.trim(), marketplace.value); });
 
 compareAddButton.addEventListener('click', () => {
@@ -394,6 +505,11 @@ clearHistoryButton.addEventListener('click', async () => {
 });
 
 result.addEventListener('click', async event => {
+  const openListing = event.target.closest('[data-open-listing]');
+  if (openListing) {
+    setSearchMode('listing');
+    return search(openListing.dataset.openListing, openListing.dataset.market || marketplace.value);
+  }
   const copy = event.target.closest('[data-copy-id]');
   if (!copy || !copy.dataset.copyId) return;
   try {
@@ -403,6 +519,13 @@ result.addEventListener('click', async event => {
     copy.textContent = 'Copy unavailable';
     setTimeout(() => { if (copy.isConnected) copy.textContent = 'Copy item ID'; }, 1600);
   }
+});
+
+similarResults.addEventListener('click', event => {
+  const openListing = event.target.closest('[data-open-listing]');
+  if (!openListing) return;
+  setSearchMode('listing');
+  search(openListing.dataset.openListing, openListing.dataset.market || marketplace.value);
 });
 
 authOpen.addEventListener('click', showAuthDialog);
@@ -453,3 +576,4 @@ renderAccount();
 addCompareSlot(1);
 addCompareSlot(2);
 initializeAuth();
+setSearchMode('listing');
