@@ -1,28 +1,44 @@
-# ค้นหาสินค้า eBay
+# eBay Listing Lookup
+
+เว็บค้นหารายละเอียดสินค้า eBay ด้วยลิงก์หรือ Item ID พร้อมประวัติการค้นหาแบบไม่ล็อกอิน และประวัติส่วนตัวที่ซิงก์ตามบัญชีเมื่อเข้าสู่ระบบด้วย Google หรืออีเมล
+
+## เริ่มใช้งานในเครื่อง
 
 ใช้ Node.js 22 ขึ้นไป ไม่ต้องติดตั้งแพ็กเกจ
 
-1. คัดลอก .env.example เป็น .env (PowerShell ใช้ Copy-Item .env.example .env)
-2. เปิด https://developer.ebay.com/my/keys แล้วใส่ App ID ใน EBAY_CLIENT_ID และ Cert ID ใน EBAY_CLIENT_SECRET ใน .env ฝั่งเซิร์ฟเวอร์
-3. ใช้ EBAY_ENV=production สำหรับสินค้าจริง หรือ sandbox คู่กับ Sandbox keys และรายการสินค้าใน Sandbox
-4. ตรวจ OAuth ด้วย `node --env-file=.env server.mjs --check-token` คำสั่งแสดงสถานะและอายุคงเหลือโดยไม่แสดงค่าของ Token
+1. คัดลอก `.env.example` เป็น `.env` (PowerShell ใช้ `Copy-Item .env.example .env`)
+2. เปิด https://developer.ebay.com/my/keys แล้วใส่ App ID ใน `EBAY_CLIENT_ID` และ Cert ID ใน `EBAY_CLIENT_SECRET` ใน `.env` ฝั่งเซิร์ฟเวอร์
+3. ใช้ `EBAY_ENV=production` สำหรับสินค้าจริง หรือ sandbox คู่กับ Sandbox keys และรายการสินค้าใน Sandbox
+4. ตรวจ OAuth ด้วย `node --env-file=.env server.mjs --check-token` คำสั่งแสดงสถานะและอายุคงเหลือโดยไม่แสดงค่า Token
 5. เปิดเว็บด้วย `node --env-file=.env server.mjs` แล้วเข้า http://127.0.0.1:3000
 
-รองรับลิงก์หน้าสินค้าที่มี /itm/ และเลขสินค้าโดยตรง โดยเลขอย่างเดียวใช้ EBAY_US หากได้ลิงก์ย่อ ให้เปิดลิงก์แล้วคัดลอก URL หน้าสินค้ามาวาง
+รองรับลิงก์หน้าสินค้าที่มี `/itm/` และเลขสินค้าโดยตรง โดยเลขอย่างเดียวใช้ `EBAY_US` หากได้ลิงก์ย่อ ให้เปิดลิงก์แล้วคัดลอก URL หน้าสินค้ามาวาง
 
-เซิร์ฟเวอร์ขอ Application Access Token ด้วย POST /identity/v1/oauth2/token ใช้ client_credentials และ scope https://api.ebay.com/oauth/api_scope แล้วเรียก GET /buy/browse/v1/item/get_item_by_legacy_id พร้อม legacy_item_id, Bearer token และ X-EBAY-C-MARKETPLACE-ID หาก URL ระบุ var จะส่ง legacy_variation_id ด้วย
+เซิร์ฟเวอร์ขอ Application Access Token ด้วย `client_credentials` แล้วเรียก eBay Browse API `get_item_by_legacy_id` ใช้ Bearer token และ marketplace ตามโดเมนของลิงก์ หากได้ HTTP 403 ให้ตรวจสิทธิ์ Browse API ของ Production app
 
-OAuth สำเร็จยืนยันว่าคีย์ขอ Token ได้ ส่วนการเรียก Browse ใน Production ขึ้นกับสิทธิ์ของแอป ถ้าได้ 403 ให้ตรวจสิทธิ์ใน eBay Developer Program
+## เปิด Google และอีเมลล็อกอิน
 
-## Deploy ให้ได้ลิงก์สาธารณะด้วย Render
+ระบบล็อกอินใช้ Supabase Auth ส่วนประวัติของบัญชีเก็บใน Supabase Postgres โดยมี Row Level Security จำกัดให้แต่ละคนอ่านและแก้ไขเฉพาะประวัติของตนเอง ผู้ใช้ที่ไม่ล็อกอินยังค้นหาได้ และประวัติจะอยู่ในเบราว์เซอร์เครื่องนั้น
 
-ลิงก์ localhost ใช้ได้เฉพาะเครื่องที่รันเซิร์ฟเวอร์เท่านั้น หากต้องการ URL ที่เปิดได้จากอินเทอร์เน็ต ให้สร้าง Web Service บนผู้ให้บริการโฮสต์ เช่น Render แล้วกำหนด environment variables ใน Dashboard ของผู้ให้บริการ:
+1. สร้างโปรเจกต์ที่ https://supabase.com/dashboard แล้วเปิด **SQL Editor**
+2. รัน SQL จาก `supabase/schema.sql` เพื่อสร้างตารางประวัติและนโยบายแยกข้อมูลผู้ใช้
+3. ใน **Authentication → Providers** เปิด Email และ Google; เลือกว่าจะบังคับยืนยันอีเมลก่อนเข้าใช้หรือไม่
+4. สำหรับ Google ให้สร้าง OAuth Client แบบ Web ใน Google Cloud Console แล้วนำ Client ID และ Client Secret ไปใส่ในช่อง Google provider ของ Supabase เท่านั้น ห้ามใส่ Google Client Secret ใน GitHub, ไฟล์หน้าเว็บ, Render หรือส่งในแชต
+5. ในหน้าตั้งค่า Google OAuth ให้เพิ่ม origin ของเว็บจริง เช่น `https://ebay-listing-lookup.onrender.com` และใช้ callback URL ที่ Supabase แสดงในหน้าตั้งค่า Google provider
+6. ใน Supabase **Authentication → URL Configuration** ตั้ง Site URL เป็น `https://ebay-listing-lookup.onrender.com` และเพิ่ม Redirect URL สำหรับเว็บจริงกับ `http://127.0.0.1:3000` หากใช้ในเครื่อง
+7. ใน Render → Web Service → **Environment** เพิ่ม `SUPABASE_URL` (Project URL) และ `SUPABASE_ANON_KEY` (anon/public key ของโปรเจกต์) จากหน้า Supabase **Project Settings → API** แล้วบันทึกและ deploy ใหม่
 
-- EBAY_CLIENT_ID: Production App ID
-- EBAY_CLIENT_SECRET: Production Cert ID ล่าสุด
-- EBAY_ENV: production
-- HOST: 0.0.0.0
+เว็บไซต์ส่งเฉพาะ Supabase Project URL และ public anon key ไปยังเบราว์เซอร์ ซึ่งเป็นค่าที่ออกแบบมาให้ใช้กับ RLS; อย่านำ `service_role` key ไปใส่ในแอป ค่า eBay Cert ID ยังคงอยู่เฉพาะฝั่งเซิร์ฟเวอร์
 
-โปรเจกต์นี้มี render.yaml สำหรับใช้เป็น Blueprint และ package.json สำหรับคำสั่ง start ห้ามอัปโหลดไฟล์ .env ไปยัง Git หรือใส่ Cert ID ลงในโค้ดหน้าเว็บ หลัง Deploy ผู้ให้บริการจะแสดง URL สาธารณะสำหรับเปิดเว็บ
+## Deploy ด้วย Render
 
-Production keyset ต้องเปิดใช้งานแล้วจึงจะขอ Token ได้
+ใช้ `render.yaml` สร้าง Web Service แบบ Blueprint แล้วกำหนด environment variables ใน Render Dashboard:
+
+- `EBAY_CLIENT_ID`: Production App ID
+- `EBAY_CLIENT_SECRET`: Production Cert ID
+- `EBAY_ENV`: `production`
+- `HOST`: `0.0.0.0`
+- `SUPABASE_URL`: Supabase Project URL (ต้องตั้งเมื่อต้องการล็อกอิน)
+- `SUPABASE_ANON_KEY`: Supabase anon/public key (ต้องตั้งเมื่อต้องการล็อกอิน)
+
+Production keyset ของ eBay ต้องเปิดใช้งานและมีสิทธิ์เรียก Browse API ก่อนจึงจะแสดงข้อมูลสินค้าได้
