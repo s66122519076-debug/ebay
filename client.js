@@ -3,6 +3,13 @@ const status = document.querySelector('#status');
 const result = document.querySelector('#result');
 const button = form.querySelector('button');
 const input = form.querySelector('input[name="input"]');
+const marketplace = document.querySelector('#marketplace');
+const compareForm = document.querySelector('#compare-form');
+const compareInputGrid = document.querySelector('#compare-input-grid');
+const compareAddButton = document.querySelector('#compare-add');
+const compareSubmit = document.querySelector('#compare-submit');
+const compareStatus = document.querySelector('#compare-status');
+const compareResult = document.querySelector('#compare-result');
 const historyList = document.querySelector('#history-list');
 const historyEmpty = document.querySelector('#history-empty');
 const clearHistoryButton = document.querySelector('#clear-history');
@@ -21,7 +28,14 @@ const accountPanel = document.querySelector('#account-panel');
 const accountEmail = document.querySelector('#account-email');
 const HISTORY_KEY = 'ebay-listing-lookup-history-v1';
 const HISTORY_LIMIT = 8;
+const MARKET_OPTIONS = [
+  ['EBAY_US', 'United States · EBAY_US'], ['EBAY_GB', 'United Kingdom · EBAY_GB'],
+  ['EBAY_DE', 'Germany · EBAY_DE'], ['EBAY_AU', 'Australia · EBAY_AU'],
+  ['EBAY_CA', 'Canada · EBAY_CA'], ['EBAY_FR', 'France · EBAY_FR'],
+  ['EBAY_IT', 'Italy · EBAY_IT'], ['EBAY_ES', 'Spain · EBAY_ES'],
+];
 let history = readHistory();
+let compareSlotCount = 2;
 let supabase;
 let currentUser;
 let isSignup = false;
@@ -42,6 +56,66 @@ function secureUrl(value) {
 
 function money(value) {
   return value?.value != null ? value.value + ' ' + (value.currency ?? '') : '';
+}
+
+function addCompareSlot(slotNumber) {
+  const row = element('div', '', 'compare-input-row');
+  const number = element('span', String(slotNumber).padStart(2, '0'), 'compare-slot-number');
+  const fields = element('div', '', 'compare-slot-fields');
+  const productLabel = element('label', 'Product ' + String(slotNumber).padStart(2, '0'), 'compare-input-label');
+  const productInput = element('input');
+  productInput.type = 'text'; productInput.required = true; productInput.maxLength = 2048;
+  productInput.dataset.compareInput = '';
+  productInput.placeholder = 'eBay URL or Item ID';
+  productLabel.append(productInput);
+  const marketLabel = element('label', 'Marketplace for Item ID', 'compare-input-label');
+  const select = element('select'); select.dataset.compareMarket = '';
+  for (const [value, label] of MARKET_OPTIONS) {
+    const option = element('option', label); option.value = value; select.append(option);
+  }
+  marketLabel.append(select);
+  fields.append(productLabel, marketLabel);
+  row.append(number, fields);
+  compareInputGrid.append(row);
+}
+
+function renderCompareTable(items) {
+  const wrap = element('div', '', 'compare-table-wrap');
+  const table = element('table', '', 'compare-table');
+  const head = element('thead');
+  const headerRow = element('tr');
+  headerRow.append(element('th', 'LISTING'));
+  for (const item of items) {
+    const cell = element('th');
+    const link = secureUrl(item.link);
+    if (link) {
+      const title = element('a', item.title || ('Item ' + item.id), 'compare-product-link');
+      title.href = link; title.target = '_blank'; title.rel = 'noopener noreferrer'; cell.append(title);
+    } else cell.append(element('span', item.title || ('Item ' + item.id), 'compare-product-link'));
+    cell.append(element('span', (item.market || '') + ' · ' + (item.id || ''), 'compare-item-id'));
+    headerRow.append(cell);
+  }
+  head.append(headerRow); table.append(head);
+  const body = element('tbody');
+  const fields = [
+    ['Price', item => money(item.price) || '—'],
+    ['Shipping', item => money(item.shipping) || 'Not provided'],
+    ['Price + shipping', item => {
+      const price = Number(item.price?.value), shipping = Number(item.shipping?.value);
+      if (!Number.isFinite(price) || !Number.isFinite(shipping) || item.price?.currency !== item.shipping?.currency) return '—';
+      return (price + shipping).toFixed(2) + ' ' + item.price.currency;
+    }],
+    ['Condition', item => item.condition || '—'],
+    ['Seller', item => item.seller || '—'],
+    ['Seller feedback', item => item.feedback == null ? '—' : item.feedback + '%'],
+    ['Item location', item => item.location || '—'],
+  ];
+  for (const [label, getValue] of fields) {
+    const row = element('tr'); row.append(element('th', label));
+    for (const item of items) row.append(element('td', getValue(item)));
+    body.append(row);
+  }
+  table.append(body); wrap.append(table); compareResult.replaceChildren(wrap); compareResult.hidden = false;
 }
 
 function readHistory() {
@@ -183,14 +257,19 @@ function render(item) {
   details.append(footer); card.append(details); result.replaceChildren(toolbar, card);
 }
 
-async function search(inputValue) {
+async function fetchListing(inputValue, market) {
+  const response = await fetch('/api/listing?' + new URLSearchParams({ input: inputValue, market }));
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+
+async function search(inputValue, requestedMarket = marketplace.value) {
   if (!inputValue || button.disabled) return;
   input.value = inputValue; button.disabled = true; button.textContent = 'Searching…';
   result.replaceChildren(); delete status.dataset.error; status.textContent = 'กำลังดึงข้อมูลรายการจาก eBay…';
   try {
-    const response = await fetch('/api/listing?' + new URLSearchParams({ input: inputValue }));
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error);
+    const data = await fetchListing(inputValue, requestedMarket);
     render(data); status.textContent = '';
     await saveHistory(data, inputValue);
   } catch (error) {
@@ -255,11 +334,45 @@ async function initializeAuth() {
   }
 }
 
-form.addEventListener('submit', event => { event.preventDefault(); search(input.value.trim()); });
+form.addEventListener('submit', event => { event.preventDefault(); search(input.value.trim(), marketplace.value); });
+
+compareAddButton.addEventListener('click', () => {
+  if (compareSlotCount >= 3) return;
+  compareSlotCount += 1;
+  addCompareSlot(compareSlotCount);
+  compareAddButton.disabled = compareSlotCount >= 3;
+  if (compareSlotCount >= 3) compareAddButton.textContent = 'Maximum of 3 listings';
+});
+
+compareForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const queries = [...compareInputGrid.querySelectorAll('.compare-input-row')].map(row => ({
+    input: row.querySelector('[data-compare-input]').value.trim(),
+    market: row.querySelector('[data-compare-market]').value,
+  }));
+  if (queries.some(query => !query.input)) return;
+  compareSubmit.disabled = true; compareSubmit.textContent = 'Comparing…';
+  compareResult.hidden = true; compareStatus.textContent = 'กำลังดึงข้อมูลสินค้าจาก eBay…';
+  delete compareStatus.dataset.error;
+  try {
+    const items = await Promise.all(queries.map(query => fetchListing(query.input, query.market)));
+    renderCompareTable(items);
+    compareStatus.textContent = 'เปรียบเทียบ ' + items.length + ' รายการแล้ว';
+    for (let index = 0; index < items.length; index += 1) await saveHistory(items[index], queries[index].input);
+  } catch (error) {
+    compareStatus.dataset.error = '';
+    compareStatus.textContent = error.message || 'ดึงข้อมูลเปรียบเทียบไม่สำเร็จ ตรวจลิงก์หรือ Item ID แล้วลองใหม่';
+  } finally {
+    compareSubmit.disabled = false; compareSubmit.textContent = 'Compare listings';
+  }
+});
 
 historyList.addEventListener('click', async event => {
   const run = event.target.closest('[data-history-index]');
-  if (run) return search(history[Number(run.dataset.historyIndex)]?.input);
+  if (run) {
+    const item = history[Number(run.dataset.historyIndex)];
+    return search(item?.input, item?.market || marketplace.value);
+  }
   const remove = event.target.closest('[data-remove-index]');
   if (!remove) return;
   const item = history[Number(remove.dataset.removeIndex)];
@@ -337,4 +450,6 @@ document.querySelector('#signout-button').addEventListener('click', async () => 
 
 renderHistory();
 renderAccount();
+addCompareSlot(1);
+addCompareSlot(2);
 initializeAuth();
