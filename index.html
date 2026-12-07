@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ค้นหาสินค้า eBay</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f9fc;color:#14223b;font:16px system-ui,sans-serif}
+main{max-width:810px;margin:auto;padding:clamp(65px,15vh,145px) 20px 55px}header{text-align:center}
+h1{font-size:clamp(35px,7vw,66px);letter-spacing:-.045em;margin:0;line-height:1.2}
+h1 span{color:#285bd6}header p{color:#50617a;margin:16px 0 28px}
+form{display:flex;gap:8px;padding:7px;border:1px solid #d5deec;border-radius:28px;background:white;box-shadow:0 8px 25px #172a5310}
+input{flex:1;min-width:0;border:0;background:transparent;padding:12px 14px;font:inherit;color:inherit;border-radius:22px}
+button,.visit{border:0;border-radius:22px;background:#2455cd;color:white;padding:10px 20px;font:inherit;font-weight:650;cursor:pointer;text-decoration:none;white-space:nowrap}
+button:disabled{opacity:.6;cursor:wait}#status{text-align:center;color:#52647c;min-height:24px;margin:17px 0}
+#status[data-error]{color:#a32638}.card{display:grid;grid-template-columns:minmax(180px,1fr) 1.5fr;gap:24px;background:white;padding:22px;border:1px solid #dce4f1;border-radius:20px}
+.card img{width:100%;aspect-ratio:1;object-fit:contain;border-radius:12px;background:#f3f6fb}
+h2{font-size:22px;margin:0 0 10px}.price{font-size:29px;font-weight:750;margin:0 0 10px;color:#214cb8}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px}dt{color:#53657e}dd{margin:0;overflow-wrap:anywhere}.visit{display:inline-block;margin-top:8px}.description{line-height:1.6}
+@media(max-width:550px){.card{grid-template-columns:1fr}.card img{max-height:240px}button{padding-inline:12px}input{padding-inline:8px}}
+</style>
+<script src="/client.js" defer></script>
+</head>
+<body>
+<main>
+<header><h1>ค้นหาสินค้า <span>eBay</span></h1><p>วางลิงก์หน้าสินค้าหรือกรอกหมายเลขสินค้า</p></header>
+<form role="search"><input aria-label="ลิงก์หรือหมายเลขสินค้า eBay" name="input" placeholder="https://www.ebay.com/itm/…" required maxlength="2048"><button>ค้นหา</button></form>
+<p id="status" aria-live="polite"></p>
+<section id="result" aria-label="รายละเอียดสินค้า"></section>
+</main>
+</body>
+</html>

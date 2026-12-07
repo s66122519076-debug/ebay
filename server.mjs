@@ -1,0 +1,124 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+
+const { EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_ENV = 'production', PORT = '3000', HOST = '127.0.0.1' } = process.env;
+if (!['production', 'sandbox'].includes(EBAY_ENV)) throw Error('Set EBAY_ENV to production or sandbox');
+const sandbox = EBAY_ENV === 'sandbox';
+const base = sandbox ? 'https://api.sandbox.ebay.com' : 'https://api.ebay.com';
+const markets = new Map(Object.entries({
+  'ebay.com': 'EBAY_US', 'ebay.co.uk': 'EBAY_GB', 'ebay.de': 'EBAY_DE',
+  'ebay.com.au': 'EBAY_AU', 'ebay.ca': 'EBAY_CA', 'ebay.fr': 'EBAY_FR',
+  'ebay.it': 'EBAY_IT', 'ebay.es': 'EBAY_ES',
+}));
+const page = await readFile(new URL('./index.html', import.meta.url));
+const client = await readFile(new URL('./client.js', import.meta.url));
+let cached;
+let pending;
+
+class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function parseListing(value) {
+  if (/^\d{9,15}$/.test(value)) return { id: value, market: 'EBAY_US' };
+  try {
+    const url = new URL(/^https?:\/\//i.test(value) ? value : 'https://' + value);
+    const host = url.hostname.replace(/^www\./, '');
+    const market = sandbox && host === 'sandbox.ebay.com' ? 'EBAY_US' : markets.get(host);
+    const id = url.pathname.match(/^\/itm\/(?:[^/]+\/)?(\d{9,15})\/?$/)?.[1];
+    const variation = url.searchParams.get('var');
+    if (market && id && (!variation || /^\d{1,20}$/.test(variation))) return { id, market, variation };
+  } catch {}
+  throw new ApiError(400, 'กรอกลิงก์หน้าสินค้า eBay ที่มี /itm/ หรือหมายเลขสินค้า');
+}
+
+async function mintToken() {
+  const credentials = Buffer.from(EBAY_CLIENT_ID + ':' + EBAY_CLIENT_SECRET).toString('base64');
+  const response = await fetch(base + '/identity/v1/oauth2/token', {
+    method: 'POST',
+    headers: { Authorization: 'Basic ' + credentials, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'client_credentials', scope: 'https://api.ebay.com/oauth/api_scope' }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new ApiError(502, 'ขอ Access Token ไม่สำเร็จ (eBay HTTP ' + response.status + ') ตรวจ App ID, Cert ID และ environment');
+  const { access_token, expires_in } = await response.json();
+  if (!access_token || !(expires_in > 0)) throw new ApiError(502, 'eBay ส่งข้อมูล Token ไม่ครบ');
+  cached = { token: access_token, expires: Date.now() + expires_in * 1000 };
+  return cached.token;
+}
+
+async function token() {
+  if (!EBAY_CLIENT_ID || !EBAY_CLIENT_SECRET) throw new ApiError(503, 'ตั้งค่า App ID และ Cert ID ในไฟล์ .env แล้วเริ่มเซิร์ฟเวอร์ใหม่');
+  if (cached && cached.expires - Date.now() > 60000) return cached.token;
+  pending ??= mintToken().finally(() => { pending = undefined; });
+  return pending;
+}
+
+async function listing({ id, market, variation }) {
+  const url = new URL(base + '/buy/browse/v1/item/get_item_by_legacy_id');
+  url.searchParams.set('legacy_item_id', id);
+  if (variation) url.searchParams.set('legacy_variation_id', variation);
+  const call = bearer => fetch(url, {
+    headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market },
+    signal: AbortSignal.timeout(10000),
+  });
+  const bearer = await token();
+  let response = await call(bearer);
+  if (response.status === 401) {
+    await response.body?.cancel();
+    if (cached?.token === bearer) cached = undefined;
+    response = await call(await token());
+  }
+  const messages = {
+    400: 'eBay ไม่รับหมายเลขสินค้าหรือตัวเลือกสินค้านี้',
+    403: 'eBay ปฏิเสธสิทธิ์ Browse API ตรวจสิทธิ์ของคีย์และ environment',
+    404: 'ไม่พบสินค้าหรือสินค้านี้อาจสิ้นสุดการขายแล้ว ตรวจเลขสินค้าและ marketplace',
+    429: 'ถึงขีดจำกัดการเรียก eBay API ลองใหม่ภายหลัง',
+  };
+  if (!response.ok) throw new ApiError(messages[response.status] ? response.status : 502,
+    messages[response.status] ?? 'ดึงข้อมูลจาก eBay ไม่สำเร็จ (HTTP ' + response.status + ')');
+  const item = await response.json();
+  return {
+    id, market, title: item.title, image: item.image?.imageUrl,
+    price: item.currentBidPrice ?? item.price, condition: item.condition,
+    seller: item.seller?.username, feedback: item.seller?.feedbackPercentage,
+    shipping: item.shippingOptions?.[0]?.shippingCost, link: item.itemWebUrl,
+    description: item.shortDescription, location: item.itemLocation?.country,
+  };
+}
+
+function json(res, status, data) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(data));
+}
+
+if (process.argv.includes('--check-token')) {
+  try {
+    await token();
+    console.log('OAuth สำเร็จ (' + EBAY_ENV + ') อายุคงเหลือ ' + Math.floor((cached.expires - Date.now()) / 1000) + ' วินาที');
+  } catch (error) {
+    console.error(error instanceof ApiError ? error.message : 'เชื่อมต่อ OAuth ไม่สำเร็จ');
+    process.exitCode = 1;
+  }
+} else {
+  createServer(async (req, res) => {
+    if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
+    const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/' || url.pathname === '/client.js') {
+      const script = url.pathname === '/client.js';
+      res.writeHead(200, { 'Content-Type': script ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8' });
+      return res.end(script ? client : page);
+    }
+    if (url.pathname !== '/api/listing') return json(res, 404, { error: 'ไม่พบหน้านี้' });
+    try {
+      const input = url.searchParams.get('input')?.trim() ?? '';
+      if (input.length > 2048) throw new ApiError(400, 'ลิงก์ยาวเกินไป');
+      json(res, 200, await listing(parseListing(input)));
+    } catch (error) {
+      json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'เชื่อมต่อ eBay ไม่สำเร็จ ลองใหม่อีกครั้ง' });
+    }
+  }).listen(Number(PORT), HOST, () => console.log('Listening on ' + HOST + ':' + PORT));
+}
