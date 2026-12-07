@@ -24,6 +24,9 @@ function money(value) {
 }
 
 function render(item) {
+  const heading = element('div', '', 'result-head');
+  heading.append(element('span', 'LISTING DETAILS', 'result-title'));
+  heading.append(element('span', item.id ? 'ITEM ID ' + item.id : '', 'result-id'));
   const card = element('article', '', 'card');
   const image = secureUrl(item.image);
   if (image) {
@@ -56,7 +59,7 @@ function render(item) {
     details.append(visit);
   }
   card.append(details);
-  result.replaceChildren(card);
+  result.replaceChildren(heading, card);
 }
 
 form.addEventListener('submit', async event => {
