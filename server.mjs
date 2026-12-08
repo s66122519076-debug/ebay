@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 
-const { EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_ENV = 'production', PORT = '3000', HOST = '127.0.0.1' } = process.env;
+const { EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_USER_ACCESS_TOKEN, EBAY_ENV = 'production', PORT = '3000', HOST = '127.0.0.1' } = process.env;
 if (!['production', 'sandbox'].includes(EBAY_ENV)) throw Error('Set EBAY_ENV to production or sandbox');
 const sandbox = EBAY_ENV === 'sandbox';
 const base = sandbox ? 'https://api.sandbox.ebay.com' : 'https://api.ebay.com';
@@ -11,6 +11,7 @@ const markets = new Map(Object.entries({
   'ebay.it': 'EBAY_IT', 'ebay.es': 'EBAY_ES',
 }));
 const marketIds = new Set(markets.values());
+const tradingSiteIds = new Map([['EBAY_US', '0'], ['EBAY_GB', '3'], ['EBAY_DE', '77'], ['EBAY_AU', '15'], ['EBAY_CA', '2'], ['EBAY_FR', '71'], ['EBAY_IT', '101'], ['EBAY_ES', '186']]);
 const page = await readFile(new URL('./index.html', import.meta.url));
 const client = await readFile(new URL('./client.js', import.meta.url));
 const searchPage = await readFile(new URL('./search.html', import.meta.url));
@@ -93,6 +94,7 @@ async function listing({ id, market, variation }) {
   const fitmentFields = [...(item.compatibilityProperties || []), ...(item.localizedAspects || [])];
   const vehicleFitment = fitmentFields.filter(field => /compatible\s*(vehicle|make|model|year)|vehicle\s*(fitment|application)|fitment/i.test(field.name || ''))
     .map(field => ({ name: field.name, value: field.value })).filter(field => field.value);
+  const compatibleVehicles = await getCompatibleVehicles(id, market);
   return {
     id, market, title: item.title, image: item.image?.imageUrl,
     price: item.currentBidPrice ?? item.price, condition: item.condition,
@@ -100,8 +102,48 @@ async function listing({ id, market, variation }) {
     shipping: item.shippingOptions?.[0]?.shippingCost, link: item.itemWebUrl,
     description: item.shortDescription, location: item.itemLocation?.country,
     categoryId: item.leafCategoryIds?.[0], categoryPath: item.categoryPath,
-    soldQuantity, vehicleFitment,
+    soldQuantity, vehicleFitment, compatibleVehicles,
   };
+}
+
+function decodeXml(value) {
+  return value.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
+}
+
+function xmlText(source, name) {
+  const match = source.match(new RegExp(`<(?:[\\w-]+:)?${name}\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w-]+:)?${name}\\s*>`, 'i'));
+  return match ? decodeXml(match[1].replace(/<[^>]+>/g, '').trim()) : '';
+}
+
+async function getCompatibleVehicles(id, market) {
+  if (!EBAY_USER_ACCESS_TOKEN || !tradingSiteIds.has(market)) return [];
+  try {
+    const response = await fetch('https://api.ebay.com/ws/api.dll', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/xml',
+        'X-EBAY-API-CALL-NAME': 'GetItem',
+        'X-EBAY-API-SITEID': tradingSiteIds.get(market),
+        'X-EBAY-API-COMPATIBILITY-LEVEL': '1477',
+        'X-EBAY-API-IAF-TOKEN': EBAY_USER_ACCESS_TOKEN,
+      },
+      body: `<?xml version="1.0" encoding="utf-8"?><GetItemRequest xmlns="urn:ebay:apis:eBLBaseComponents"><ItemID>${id}</ItemID><IncludeItemCompatibilityList>true</IncludeItemCompatibilityList><DetailLevel>ReturnAll</DetailLevel></GetItemRequest>`,
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) return [];
+    const xml = await response.text();
+    const entries = [...xml.matchAll(/<(?:[\w-]+:)?Compatibility\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?Compatibility\s*>/gi)];
+    return entries.map(([, entry]) => {
+      const fields = [...entry.matchAll(/<(?:[\w-]+:)?NameValueList\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?NameValueList\s*>/gi)]
+        .map(([, pair]) => ({ name: xmlText(pair, 'Name'), value: xmlText(pair, 'Value') }))
+        .filter(field => field.name && field.value);
+      return fields.map(field => `${field.name} ${field.value}`).join(' · ');
+    }).filter(Boolean);
+  } catch {
+    return [];
+  }
 }
 
 async function browseGet(path, market) {
@@ -139,6 +181,7 @@ function shapeSummary(item, market) {
     location: item.itemLocation?.country,
     categoryPath: item.categoryPath || (item.categories || []).map(category => category.categoryName).filter(Boolean).join('|'),
     soldQuantity,
+    compatibleVehicles: [],
     vehicleFitment: [...(item.compatibilityProperties || []), ...(item.localizedAspects || [])]
       .filter(field => /compatible\s*(vehicle|make|model|year)|vehicle\s*(fitment|application)|fitment/i.test(field.name || ''))
       .map(field => ({ name: field.name, value: field.value })).filter(field => field.value),
@@ -174,13 +217,14 @@ async function enrichListingMetrics(items, market, concurrency = 4) {
     while (next < items.length) {
       const index = next++;
       const item = items[index];
-      if (!item.id || (item.soldQuantity != null && item.vehicleFitment?.length)) continue;
+      if (!item.id || (item.soldQuantity != null && item.vehicleFitment?.length && (!EBAY_USER_ACCESS_TOKEN || item.compatibleVehicles?.length))) continue;
       try {
         const details = await listing({ id: item.id, market });
         enriched[index] = {
           ...item,
           soldQuantity: item.soldQuantity ?? details.soldQuantity,
           vehicleFitment: item.vehicleFitment?.length ? item.vehicleFitment : details.vehicleFitment,
+          compatibleVehicles: details.compatibleVehicles?.length ? details.compatibleVehicles : item.compatibleVehicles || [],
         };
       } catch {
         // Search summaries are still useful if an individual listing can't be enriched.
