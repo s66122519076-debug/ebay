@@ -220,6 +220,13 @@ function render(item) {
   details.append(footer); card.append(details); result.replaceChildren(toolbar, card);
 }
 
+function detectSearchMode(value) {
+  const query = String(value || '').trim();
+  if (/^\d{9,15}$/.test(query)) return 'listing';
+  if (/^(?:https?:\/\/)?(?:www\.)?ebay\.[a-z.]+\/itm\//i.test(query)) return 'listing';
+  return 'keyword';
+}
+
 function setSearchMode(mode) {
   searchMode = mode;
   const keyword = mode === 'keyword';
@@ -228,15 +235,15 @@ function setSearchMode(mode) {
     tab.classList.toggle('is-active', active);
     tab.setAttribute('aria-selected', String(active));
   }
-  searchHeading.textContent = keyword ? 'Search eBay products' : 'Find an eBay listing';
-  searchDescription.textContent = keyword ? 'Search by product name or keywords' : 'Search by product URL or item number';
-  searchInputLabel.textContent = keyword ? 'Product name or keywords' : 'Product link or Item ID';
-  input.placeholder = keyword ? 'e.g. Toyota Hilux grille' : 'วางลิงก์ eBay หรือ Item ID';
-  input.setAttribute('aria-label', keyword ? 'ชื่อสินค้าหรือคำค้น eBay' : 'ลิงก์หรือหมายเลขสินค้า eBay');
-  searchButtonLabel.textContent = keyword ? 'Search products' : 'Search listing';
-  searchHint.textContent = keyword ? 'ค้นหาได้ด้วยชื่อสินค้า เลือกหมวดหมู่ สภาพ ช่วงราคา และการเรียงได้' : 'รองรับลิงก์ที่มี /itm/ และหมายเลข Item ID';
-  marketNote.textContent = keyword ? 'ใช้ค้นหาใน Marketplace นี้' : 'มีผลเมื่อกรอก Item ID อย่างเดียว';
-  keywordFilters.hidden = !keyword;
+  searchHeading.textContent = 'Search eBay';
+  searchDescription.textContent = 'ค้นหาด้วยคำทั่วไป ลิงก์สินค้า หรือ Item ID ได้ในช่องเดียว';
+  searchInputLabel.textContent = 'คำค้น ลิงก์ หรือ Item ID eBay';
+  input.placeholder = 'พิมพ์ชื่อสินค้า หรือวางลิงก์ eBay / Item ID';
+  input.setAttribute('aria-label', 'คำค้น ลิงก์ หรือ Item ID eBay');
+  searchButtonLabel.textContent = 'ค้นหา';
+  searchHint.textContent = 'พิมพ์คำค้นหรือวางลิงก์/Item ID ระบบค้นหาให้อัตโนมัติ';
+  marketNote.textContent = keyword ? 'เลือก Marketplace สำหรับคำค้น' : 'ลิงก์จะใช้ Marketplace จาก URL';
+  keywordFilters.hidden = !keyword || !input.value.trim();
 }
 
 function renderDiscoveryCards(container, items, actionLabel = 'View details', marketMedian = null) {
@@ -334,7 +341,9 @@ async function fetchListing(inputValue, market) {
 
 async function search(inputValue, requestedMarket = marketplace.value) {
   if (!inputValue || button.disabled) return;
-  input.value = inputValue; button.disabled = true; searchButtonLabel.textContent = 'Searching…';
+  input.value = inputValue;
+  setSearchMode(detectSearchMode(inputValue));
+  button.disabled = true; searchButtonLabel.textContent = 'กำลังค้นหา…';
   result.replaceChildren(); similarSection.hidden = true; delete status.dataset.error;
   status.textContent = searchMode === 'keyword' ? 'กำลังค้นหาสินค้าบน eBay…' : 'กำลังดึงข้อมูลรายการจาก eBay…';
   try {
@@ -366,10 +375,10 @@ async function search(inputValue, requestedMarket = marketplace.value) {
     }
   } catch (error) {
     status.dataset.error = ''; status.textContent = error.message || 'ดึงข้อมูลไม่สำเร็จ ลองตรวจลิงก์หรือหมายเลขสินค้า';
-  } finally { button.disabled = false; searchButtonLabel.textContent = searchMode === 'keyword' ? 'Search products' : 'Search listing'; }
+  } finally { button.disabled = false; searchButtonLabel.textContent = 'ค้นหา'; }
 }
 
-for (const tab of searchModes) tab.addEventListener('click', () => setSearchMode(tab.dataset.searchMode));
+input.addEventListener('input', () => setSearchMode(detectSearchMode(input.value)));
 form.addEventListener('submit', event => { event.preventDefault(); search(input.value.trim(), marketplace.value); });
 
 compareAddButton.addEventListener('click', () => {
@@ -449,4 +458,4 @@ similarResults.addEventListener('click', event => {
 renderHistory();
 addCompareSlot(1);
 addCompareSlot(2);
-setSearchMode(new URLSearchParams(location.search).get('mode') === 'keyword' ? 'keyword' : 'listing');
+setSearchMode(detectSearchMode(input.value));
