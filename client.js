@@ -32,6 +32,13 @@ const clearHistoryButton = document.querySelector('#clear-history');
 const watchlistList = document.querySelector('#watchlist-list');
 const watchlistEmpty = document.querySelector('#watchlist-empty');
 const clearWatchlistButton = document.querySelector('#clear-watchlist');
+const costCurrency = document.querySelector('#cost-currency');
+const costPriceInput = document.querySelector('#cost-price');
+const costShippingInput = document.querySelector('#cost-shipping');
+const costExtraInput = document.querySelector('#cost-extra');
+const costExchangeRateInput = document.querySelector('#cost-exchange-rate');
+const costTotalNative = document.querySelector('#cost-total-native');
+const costTotalThb = document.querySelector('#cost-total-thb');
 const HISTORY_KEY = 'ebay-listing-lookup-history-v1';
 const HISTORY_LIMIT = 8;
 const WATCHLIST_KEY = 'ebay-listing-lookup-watchlist-v1';
@@ -245,6 +252,49 @@ function toggleWatchlistItem(item) {
   refreshWatchButtons();
 }
 
+function formatMoneyAmount(amount, currency) {
+  try { return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount); }
+  catch { return amount.toFixed(2) + ' ' + currency; }
+}
+
+function calculateProductCost() {
+  const currency = costCurrency.value || 'USD';
+  const inputs = [costPriceInput, costShippingInput, costExtraInput];
+  const hasValue = inputs.some(field => field.value !== '');
+  const amount = inputs.reduce((sum, field) => {
+    const value = Number(field.value);
+    return sum + (Number.isFinite(value) && value > 0 ? value : 0);
+  }, 0);
+  for (const id of ['cost-price-currency', 'cost-shipping-currency', 'cost-extra-currency', 'cost-rate-currency']) {
+    document.getElementById(id).textContent = currency;
+  }
+  costTotalNative.textContent = hasValue ? formatMoneyAmount(amount, currency) : '—';
+  const exchangeRate = Number(costExchangeRateInput.value);
+  costTotalThb.textContent = hasValue && Number.isFinite(exchangeRate) && exchangeRate > 0
+    ? 'ประมาณ ' + formatMoneyAmount(amount * exchangeRate, 'THB')
+    : 'กรอกอัตราแลกเปลี่ยนเพื่อแสดงยอดเงินบาท';
+}
+
+function setCostCurrency(currency) {
+  const normalized = String(currency || 'USD').toUpperCase();
+  if (![...costCurrency.options].some(option => option.value === normalized)) {
+    const option = element('option', normalized + ' · Listing currency'); option.value = normalized; costCurrency.append(option);
+  }
+  costCurrency.value = normalized;
+  if (normalized === 'THB') costExchangeRateInput.value = '1';
+  else if (costExchangeRateInput.value === '1') costExchangeRateInput.value = '';
+  calculateProductCost();
+}
+
+function fillCostFromListing(item) {
+  const currency = item.price?.currency || item.shipping?.currency || 'USD';
+  costPriceInput.value = item.price?.value ?? '';
+  costShippingInput.value = item.shipping?.value ?? '';
+  costExtraInput.value = '';
+  if (currency !== 'THB') costExchangeRateInput.value = '';
+  setCostCurrency(currency);
+}
+
 async function saveHistory(item, inputValue) {
   const entry = {
     input: inputValue, id: item.id, title: item.title, price: item.price,
@@ -257,6 +307,7 @@ async function saveHistory(item, inputValue) {
 
 function render(item) {
   currentListingItem = item;
+  fillCostFromListing(item);
   const toolbar = element('div', '', 'result-toolbar');
   toolbar.append(element('span', 'LISTING DETAILS', 'result-title'));
   const actions = element('div', '', 'result-actions');
@@ -540,6 +591,13 @@ clearWatchlistButton.addEventListener('click', () => {
   watchlist = []; saveLocalWatchlist(); renderWatchlist(); refreshWatchButtons();
 });
 
+[costPriceInput, costShippingInput, costExtraInput, costExchangeRateInput].forEach(field => field.addEventListener('input', calculateProductCost));
+costCurrency.addEventListener('change', () => {
+  if (costCurrency.value === 'THB') costExchangeRateInput.value = '1';
+  else if (costExchangeRateInput.value === '1') costExchangeRateInput.value = '';
+  calculateProductCost();
+});
+
 result.addEventListener('click', async event => {
   const save = event.target.closest('[data-watch-current]');
   if (save) return toggleWatchlistItem(currentListingItem);
@@ -572,6 +630,7 @@ similarResults.addEventListener('click', event => {
 
 renderHistory();
 renderWatchlist();
+calculateProductCost();
 addCompareSlot(1);
 addCompareSlot(2);
 setSearchMode(detectSearchMode(input.value));
