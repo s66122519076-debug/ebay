@@ -13,6 +13,9 @@ const markets = new Map(Object.entries({
 const marketIds = new Set(markets.values());
 const page = await readFile(new URL('./index.html', import.meta.url));
 const client = await readFile(new URL('./client.js', import.meta.url));
+const searchPage = await readFile(new URL('./search.html', import.meta.url));
+const searchClient = await readFile(new URL('./search.js', import.meta.url));
+const searchStyles = await readFile(new URL('./search.css', import.meta.url));
 let cached;
 let pending;
 
@@ -85,13 +88,19 @@ async function listing({ id, market, variation }) {
   if (!response.ok) throw new ApiError(messages[response.status] ? response.status : 502,
     messages[response.status] ?? 'ดึงข้อมูลจาก eBay ไม่สำเร็จ (HTTP ' + response.status + ')');
   const item = await response.json();
+  const soldQuantity = (item.estimatedAvailabilities || []).reduce((max, entry) =>
+    entry.estimatedSoldQuantity != null && Number.isFinite(Number(entry.estimatedSoldQuantity)) ? Math.max(max ?? 0, Number(entry.estimatedSoldQuantity)) : max, null);
+  const fitmentFields = [...(item.compatibilityProperties || []), ...(item.localizedAspects || [])];
+  const vehicleFitment = fitmentFields.filter(field => /compatible\s*(vehicle|make|model|year)|vehicle\s*(fitment|application)|fitment/i.test(field.name || ''))
+    .map(field => ({ name: field.name, value: field.value })).filter(field => field.value);
   return {
     id, market, title: item.title, image: item.image?.imageUrl,
     price: item.currentBidPrice ?? item.price, condition: item.condition,
     seller: item.seller?.username, feedback: item.seller?.feedbackPercentage,
     shipping: item.shippingOptions?.[0]?.shippingCost, link: item.itemWebUrl,
     description: item.shortDescription, location: item.itemLocation?.country,
-    categoryId: item.leafCategoryIds?.[0],
+    categoryId: item.leafCategoryIds?.[0], categoryPath: item.categoryPath,
+    soldQuantity, vehicleFitment,
   };
 }
 
@@ -120,13 +129,31 @@ async function browseGet(path, market) {
 }
 
 function shapeSummary(item, market) {
+  const soldQuantity = (item.estimatedAvailabilities || []).reduce((max, entry) =>
+    entry.estimatedSoldQuantity != null && Number.isFinite(Number(entry.estimatedSoldQuantity)) ? Math.max(max ?? 0, Number(entry.estimatedSoldQuantity)) : max, null);
   return {
     id: item.legacyItemId || item.itemId?.split('|')[1] || '',
     market, title: item.title, image: item.image?.imageUrl,
     price: item.price, condition: item.condition, seller: item.seller?.username,
     link: item.itemWebUrl, shipping: item.shippingOptions?.[0]?.shippingCost,
     location: item.itemLocation?.country,
+    categoryPath: item.categoryPath || (item.categories || []).map(category => category.categoryName).filter(Boolean).join('|'),
+    soldQuantity,
+    vehicleFitment: [...(item.compatibilityProperties || []), ...(item.localizedAspects || [])]
+      .filter(field => /compatible\s*(vehicle|make|model|year)|vehicle\s*(fitment|application)|fitment/i.test(field.name || ''))
+      .map(field => ({ name: field.name, value: field.value })).filter(field => field.value),
   };
+}
+
+function marketMedian(items) {
+  const first = items.find(item => item.price?.value != null && Number.isFinite(Number(item.price.value)) && item.price?.currency);
+  if (!first) return { value: null, currency: null, sampleSize: 0 };
+  const prices = items.filter(item => item.price?.value != null && item.price.currency === first.price.currency)
+    .map(item => Number(item.price.value)).filter(Number.isFinite).sort((a, b) => a - b);
+  if (!prices.length) return { value: null, currency: null, sampleSize: 0 };
+  const middle = Math.floor(prices.length / 2);
+  const median = prices.length % 2 ? prices[middle] : (prices[middle - 1] + prices[middle]) / 2;
+  return { value: median.toFixed(2), currency: first.price.currency, sampleSize: prices.length };
 }
 
 async function searchItems({ query, market, categoryId, condition, minPrice, maxPrice, sort = 'BEST_MATCH', limit = 12 }) {
@@ -137,7 +164,31 @@ async function searchItems({ query, market, categoryId, condition, minPrice, max
   if (minPrice || maxPrice) filters.push('price:[' + (minPrice || '*') + '..' + (maxPrice || '*') + ']');
   if (filters.length) params.set('filter', filters.join(','));
   const payload = await browseGet('/buy/browse/v1/item_summary/search?' + params, market);
-  return (payload.itemSummaries || []).map(item => shapeSummary(item, market));
+  return { items: (payload.itemSummaries || []).map(item => shapeSummary(item, market)), total: payload.total ?? null };
+}
+
+async function enrichListingMetrics(items, market, concurrency = 4) {
+  const enriched = [...items];
+  let next = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      const item = items[index];
+      if (!item.id || (item.soldQuantity != null && item.vehicleFitment?.length)) continue;
+      try {
+        const details = await listing({ id: item.id, market });
+        enriched[index] = {
+          ...item,
+          soldQuantity: item.soldQuantity ?? details.soldQuantity,
+          vehicleFitment: item.vehicleFitment?.length ? item.vehicleFitment : details.vehicleFitment,
+        };
+      } catch {
+        // Search summaries are still useful if an individual listing can't be enriched.
+      }
+    }
+  });
+  await Promise.all(workers);
+  return enriched;
 }
 
 function json(res, status, data) {
@@ -157,10 +208,16 @@ if (process.argv.includes('--check-token')) {
   createServer(async (req, res) => {
     if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
     const url = new URL(req.url, 'http://localhost');
-    if (url.pathname === '/' || url.pathname === '/client.js') {
-      const script = url.pathname === '/client.js';
-      res.writeHead(200, { 'Content-Type': script ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8' });
-      return res.end(script ? client : page);
+    if (url.pathname === '/' || url.pathname === '/client.js' || url.pathname === '/search' || url.pathname === '/search.js' || url.pathname === '/search.css') {
+      const assets = {
+        '/': [page, 'text/html; charset=utf-8'],
+        '/client.js': [client, 'text/javascript; charset=utf-8'],
+        '/search': [searchPage, 'text/html; charset=utf-8'],
+        '/search.js': [searchClient, 'text/javascript; charset=utf-8'],
+        '/search.css': [searchStyles, 'text/css; charset=utf-8'],
+      };
+      res.writeHead(200, { 'Content-Type': assets[url.pathname][1] });
+      return res.end(assets[url.pathname][0]);
     }
     try {
       if (url.pathname === '/api/search') {
@@ -178,7 +235,9 @@ if (process.argv.includes('--check-token')) {
         if (minPrice && maxPrice && Number(minPrice) > Number(maxPrice)) throw new ApiError(400, 'ราคาต่ำสุดต้องไม่มากกว่าราคาสูงสุด');
         const sort = url.searchParams.get('sort') ?? 'BEST_MATCH';
         if (!['BEST_MATCH', 'price', '-price'].includes(sort)) throw new ApiError(400, 'เลือกการเรียงลำดับไม่ถูกต้อง');
-        return json(res, 200, { items: await searchItems({ query, market, categoryId, condition, minPrice, maxPrice, sort }) });
+        const result = await searchItems({ query, market, categoryId, condition, minPrice, maxPrice, sort });
+        result.items = await enrichListingMetrics(result.items, market);
+        return json(res, 200, { ...result, marketMedian: marketMedian(result.items) });
       }
       if (url.pathname === '/api/similar') {
         const query = url.searchParams.get('q')?.trim() ?? '';
@@ -188,8 +247,9 @@ if (process.argv.includes('--check-token')) {
         if (query.length < 2 || query.length > 120) throw new ApiError(400, 'ไม่พบชื่อสินค้าสำหรับค้นหารายการใกล้เคียง');
         if (!marketIds.has(market)) throw new ApiError(400, 'เลือก Marketplace ที่รองรับ');
         if (categoryId && !/^\d{1,12}$/.test(categoryId)) throw new ApiError(400, 'Category ID ต้องเป็นตัวเลข');
-        const items = await searchItems({ query, market, categoryId, limit: 8 });
-        return json(res, 200, { items: items.filter(item => item.id !== excludeId).slice(0, 6) });
+        const result = await searchItems({ query, market, categoryId, limit: 8 });
+        const items = await enrichListingMetrics(result.items.filter(item => item.id !== excludeId).slice(0, 6), market);
+        return json(res, 200, { items, marketMedian: marketMedian(items) });
       }
       if (url.pathname !== '/api/listing') return json(res, 404, { error: 'ไม่พบหน้านี้' });
       const input = url.searchParams.get('input')?.trim() ?? '';
