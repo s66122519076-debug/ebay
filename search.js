@@ -30,6 +30,20 @@ function isVehicleListing(item) {
   return /\b(auto(?:motive)?|car|truck|motorcycle|vehicle)\b|parts\s*&\s*accessories/i.test((item.categoryPath || '') + ' ' + (item.title || ''));
 }
 
+function appendCompatibleVehicles(parent, vehicles) {
+  if (!Array.isArray(vehicles) || !vehicles.length) return false;
+  const disclosure = node('details', null, 'fitment-accordion');
+  disclosure.style.cssText = 'margin:10px 0;border:1px solid #ded7cc;border-radius:4px;background:#fffaf3;color:#443c33;font-size:10px';
+  const summary = node('summary', `Compatible vehicles (${vehicles.length})`);
+  summary.style.cssText = 'padding:8px 10px;cursor:pointer;font-weight:700';
+  disclosure.append(summary);
+  const list = node('ul', null, 'fitment-vehicle-list');
+  list.style.cssText = 'display:grid;gap:6px;max-height:220px;overflow:auto;margin:0;padding:10px 12px 10px 28px;color:#62594f;line-height:1.45';
+  for (const vehicle of vehicles) list.append(node('li', vehicle));
+  disclosure.append(list); parent.append(disclosure);
+  return true;
+}
+
 function showSummary(data) {
   summary.replaceChildren();
   const median = data.marketMedian;
@@ -72,6 +86,7 @@ function renderCards(items, median) {
     copy.append(line);
     const meta = [item.condition, item.seller, item.location].filter(Boolean).join(' · ');
     if (meta) copy.append(node('p', meta, 'meta'));
+    appendCompatibleVehicles(copy, item.compatibleVehicles);
     if (item.vehicleFitment?.length) {
       copy.append(node('p', `Vehicle fitment from listing: ${item.vehicleFitment.map(field => `${field.name}: ${field.value}`).join(' · ')}`, 'fitment'));
     } else if (isVehicleListing(item)) copy.append(node('p', 'Vehicle fitment details unavailable', 'fitment-unavailable'));
