@@ -78,6 +78,20 @@ function isVehicleListing(item) {
   return /\b(auto(?:motive)?|car|truck|motorcycle|vehicle)\b|parts\s*&\s*accessories/i.test((item.categoryPath || '') + ' ' + (item.title || ''));
 }
 
+function appendCompatibleVehicles(parent, vehicles) {
+  if (!Array.isArray(vehicles) || !vehicles.length) return false;
+  const disclosure = element('details', '', 'fitment-accordion');
+  disclosure.style.cssText = 'margin:12px 0;border:1px solid #54232d;border-radius:5px;background:#1a1114;color:#f0e8ea;font-size:11px';
+  const summary = element('summary', `Compatible vehicles (${vehicles.length})`);
+  summary.style.cssText = 'padding:10px 12px;cursor:pointer;font-weight:600';
+  disclosure.append(summary);
+  const list = element('ul', '', 'fitment-vehicle-list');
+  list.style.cssText = 'display:grid;gap:7px;max-height:280px;overflow:auto;margin:0;padding:12px 14px 12px 32px;color:#d9cdd0;line-height:1.5';
+  for (const vehicle of vehicles) list.append(element('li', vehicle));
+  disclosure.append(list); parent.append(disclosure);
+  return true;
+}
+
 function addCompareSlot(slotNumber) {
   const row = element('div', '', 'compare-input-row');
   const number = element('span', String(slotNumber).padStart(2, '0'), 'compare-slot-number');
@@ -342,6 +356,7 @@ function render(item) {
     ['Estimated quantity sold', item.soldQuantity == null ? '' : item.soldQuantity.toLocaleString()],
   ]) if (value) fields.append(element('dt', label), element('dd', value));
   details.append(fields);
+  appendCompatibleVehicles(details, item.compatibleVehicles);
   if (item.vehicleFitment?.length) {
     const fitment = element('section', '', 'fitment-panel');
     fitment.append(element('strong', 'Vehicle fitment from eBay listing'));
@@ -350,7 +365,7 @@ function render(item) {
   } else if (isVehicleListing(item)) details.append(element('p', 'Vehicle fitment details are not provided by this eBay listing.', 'fitment-unavailable'));
   if (item.description) details.append(element('p', item.description, 'listing-description'));
   const footer = element('div', '', 'listing-footer');
-  footer.append(element('span', 'Source: eBay Browse API', 'listing-source'));
+  footer.append(element('span', item.compatibleVehicles?.length ? 'Source: eBay Browse API and Trading API' : 'Source: eBay Browse API', 'listing-source'));
   const link = secureUrl(item.link);
   if (link) {
     const visit = element('a', 'Open on eBay ↗', 'open-ebay');
@@ -410,6 +425,7 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
       metrics.append(element('span', label, 'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
     }
     copy.append(metrics);
+    appendCompatibleVehicles(copy, item.compatibleVehicles);
     if (item.vehicleFitment?.length) {
       const fitmentText = item.vehicleFitment.map(field => field.name + ': ' + field.value).join(' · ');
       copy.append(element('p', 'Compatible vehicle data: ' + fitmentText, 'fitment-summary'));
