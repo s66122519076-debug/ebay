@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f4f0e9">
+  <title>Search eBay | Listing Lookup</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/search.css">
+  <script type="module" src="/search.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Listing Lookup home"><span class="logo"><i>e</i><i>b</i><i>a</i><i>y</i></span><span>Listing Lookup</span></a>
+    <nav><a href="/">Listing lookup</a><a class="selected" href="/search">Search all eBay</a></nav>
+  </header>
+  <main>
+    <section class="search-hero">
+      <p class="eyebrow">EBAY PRODUCT DISCOVERY</p>
+      <h1>Find anything on <em>eBay.</em></h1>
+      <p class="intro">ค้นหาด้วยคำทั่วไปเหมือนเสิร์ชเอนจิน แล้วดูราคา ยอดขายโดยประมาณ และความต่างจากราคากลางในหน้าเดียว</p>
+      <form id="search-form" role="search">
+        <label class="sr-only" for="query">Search eBay products</label>
+        <div class="query-row"><span class="search-icon" aria-hidden="true">⌕</span><input id="query" name="q" type="search" maxlength="120" minlength="2" placeholder="เช่น Toyota Hilux grille, camera lens, vintage lamp" required><button type="submit">Search</button></div>
+        <div class="filters">
+          <label>Marketplace<select id="market"><option value="EBAY_US">United States</option><option value="EBAY_GB">United Kingdom</option><option value="EBAY_DE">Germany</option><option value="EBAY_AU">Australia</option><option value="EBAY_CA">Canada</option><option value="EBAY_FR">France</option><option value="EBAY_IT">Italy</option><option value="EBAY_ES">Spain</option></select></label>
+          <label>Condition<select id="condition"><option value="">Any condition</option><option value="NEW">New</option><option value="USED">Used</option><option value="LIKE_NEW">Like new</option><option value="VERY_GOOD">Very good</option><option value="GOOD">Good</option><option value="ACCEPTABLE">Acceptable</option></select></label>
+          <label>Min price<input id="min-price" type="number" min="0.01" step="0.01" placeholder="Any"></label>
+          <label>Max price<input id="max-price" type="number" min="0.01" step="0.01" placeholder="Any"></label>
+          <label>Sort by<select id="sort"><option value="BEST_MATCH">Best match</option><option value="price">Price: low to high</option><option value="-price">Price: high to low</option></select></label>
+        </div>
+      </form>
+      <p class="source-note">Listings, prices and estimated sold quantities are supplied by eBay Browse API when available.</p>
+    </section>
+    <section id="output" aria-live="polite">
+      <div id="status" class="status">ลองค้นหาสินค้าจากคำค้น ชื่อรุ่น หรือหมายเลขอะไหล่ได้เลย</div>
+      <div id="summary" class="summary" hidden></div>
+      <div id="results" class="results"></div>
+    </section>
+  </main>
+  <footer>Market median is calculated from the returned active listing sample. It is not a completed-sale price.</footer>
+</body>
+</html>
