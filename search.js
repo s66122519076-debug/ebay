@@ -96,7 +96,13 @@ async function search(value = query.value.trim()) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Search failed. Please try again.');
     showSummary(data); renderCards(data.items || [], data.marketMedian);
-    status.textContent = `Showing ${(data.items || []).length} listings for “${value}” on ${market.options[market.selectedIndex].text}.`;
+    const source = data.matchedInput === 'listing'
+      ? `Exact listing and similar results for “${data.listingTitle}”`
+      : `Showing ${(data.items || []).length} listings for “${value}”`;
+    const selectedMarket = data.matchedInput === 'listing'
+      ? (data.items?.[0]?.market || market.value)
+      : market.value;
+    status.textContent = `${source} on ${selectedMarket}.`;
   } catch (error) {
     status.classList.add('error'); status.textContent = error.message || 'Could not search eBay right now.';
   } finally { button.disabled = false; button.textContent = 'Search'; }
