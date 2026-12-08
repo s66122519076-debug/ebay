@@ -222,7 +222,7 @@ if (process.argv.includes('--check-token')) {
     try {
       if (url.pathname === '/api/search') {
         const query = url.searchParams.get('q')?.trim() ?? '';
-        if (query.length < 2 || query.length > 120) throw new ApiError(400, 'พิมพ์คำค้นอย่างน้อย 2 ตัวอักษรและไม่เกิน 120 ตัว');
+        if (query.length < 2 || query.length > 2048) throw new ApiError(400, 'คำค้นหาหรือลิงก์ต้องมีความยาวไม่เกิน 2,048 ตัวอักษร');
         const market = url.searchParams.get('market') ?? 'EBAY_US';
         if (!marketIds.has(market)) throw new ApiError(400, 'เลือก Marketplace ที่รองรับ');
         const categoryId = url.searchParams.get('categoryId')?.trim() ?? '';
@@ -235,9 +235,22 @@ if (process.argv.includes('--check-token')) {
         if (minPrice && maxPrice && Number(minPrice) > Number(maxPrice)) throw new ApiError(400, 'ราคาต่ำสุดต้องไม่มากกว่าราคาสูงสุด');
         const sort = url.searchParams.get('sort') ?? 'BEST_MATCH';
         if (!['BEST_MATCH', 'price', '-price'].includes(sort)) throw new ApiError(400, 'เลือกการเรียงลำดับไม่ถูกต้อง');
+        const listingInput = /^\d{9,15}$/.test(query) || /^(?:https?:\/\/|www\.|(?:[a-z0-9-]+\.)?ebay\.)/i.test(query);
+        if (listingInput) {
+          const target = parseListing(query, market);
+          const exact = await listing(target);
+          if (!exact.title) throw new ApiError(404, 'ไม่พบชื่อสินค้าจากลิงก์นี้ ลองตรวจลิงก์หรือหมายเลขสินค้า');
+          if (exact.title.length > 120) throw new ApiError(400, 'ชื่อสินค้ายาวเกินไปสำหรับใช้ค้นหารายการใกล้เคียง');
+          const similar = await searchItems({ query: exact.title, market: target.market, categoryId, condition, minPrice, maxPrice, sort });
+          const comparable = similar.items.filter(item => item.id !== exact.id);
+          const enriched = await enrichListingMetrics(comparable, target.market);
+          const items = [exact, ...enriched].slice(0, 12);
+          return json(res, 200, { items, total: similar.total, marketMedian: marketMedian(items), matchedInput: 'listing', listingTitle: exact.title });
+        }
+        if (query.length > 120) throw new ApiError(400, 'คำค้นต้องไม่เกิน 120 ตัวอักษร');
         const result = await searchItems({ query, market, categoryId, condition, minPrice, maxPrice, sort });
         result.items = await enrichListingMetrics(result.items, market);
-        return json(res, 200, { ...result, marketMedian: marketMedian(result.items) });
+        return json(res, 200, { ...result, marketMedian: marketMedian(result.items), matchedInput: 'keywords' });
       }
       if (url.pathname === '/api/similar') {
         const query = url.searchParams.get('q')?.trim() ?? '';
