@@ -449,4 +449,4 @@ similarResults.addEventListener('click', event => {
 renderHistory();
 addCompareSlot(1);
 addCompareSlot(2);
-setSearchMode('listing');
+setSearchMode(new URLSearchParams(location.search).get('mode') === 'keyword' ? 'keyword' : 'listing');
