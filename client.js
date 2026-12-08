@@ -29,8 +29,13 @@ const compareResult = document.querySelector('#compare-result');
 const historyList = document.querySelector('#history-list');
 const historyEmpty = document.querySelector('#history-empty');
 const clearHistoryButton = document.querySelector('#clear-history');
+const watchlistList = document.querySelector('#watchlist-list');
+const watchlistEmpty = document.querySelector('#watchlist-empty');
+const clearWatchlistButton = document.querySelector('#clear-watchlist');
 const HISTORY_KEY = 'ebay-listing-lookup-history-v1';
 const HISTORY_LIMIT = 8;
+const WATCHLIST_KEY = 'ebay-listing-lookup-watchlist-v1';
+const WATCHLIST_LIMIT = 100;
 const MARKET_OPTIONS = [
   ['EBAY_US', 'United States · EBAY_US'], ['EBAY_GB', 'United Kingdom · EBAY_GB'],
   ['EBAY_DE', 'Germany · EBAY_DE'], ['EBAY_AU', 'Australia · EBAY_AU'],
@@ -38,6 +43,9 @@ const MARKET_OPTIONS = [
   ['EBAY_IT', 'Italy · EBAY_IT'], ['EBAY_ES', 'Spain · EBAY_ES'],
 ];
 let history = readHistory();
+let watchlist = readWatchlist();
+let currentListingItem = null;
+const watchCandidates = new Map();
 let compareSlotCount = 2;
 let searchMode = 'listing';
 
@@ -163,6 +171,80 @@ function renderHistory() {
   }
 }
 
+function readWatchlist() {
+  try {
+    const items = JSON.parse(localStorage.getItem(WATCHLIST_KEY) || '[]');
+    return Array.isArray(items) ? items.filter(item => item && item.id).slice(0, WATCHLIST_LIMIT) : [];
+  } catch { return []; }
+}
+
+function saveLocalWatchlist() {
+  try { localStorage.setItem(WATCHLIST_KEY, JSON.stringify(watchlist.slice(0, WATCHLIST_LIMIT))); } catch {}
+}
+
+function isWatchlisted(id) {
+  return watchlist.some(item => String(item.id) === String(id));
+}
+
+function updateWatchButton(button, id, current = false) {
+  const saved = isWatchlisted(id);
+  button.classList.toggle('is-saved', saved);
+  button.setAttribute('aria-pressed', String(saved));
+  button.textContent = saved ? (current ? '✓ บันทึกแล้ว' : '✓ Saved') : (current ? '☆ บันทึกไว้ดูทีหลัง' : '☆ Save');
+}
+
+function refreshWatchButtons() {
+  document.querySelectorAll('[data-watch-id]').forEach(button => updateWatchButton(button, button.dataset.watchId));
+  const currentButton = document.querySelector('[data-watch-current]');
+  if (currentButton && currentListingItem) updateWatchButton(currentButton, currentListingItem.id, true);
+}
+
+function renderWatchlist() {
+  watchlistList.replaceChildren();
+  watchlistEmpty.hidden = watchlist.length > 0;
+  clearWatchlistButton.hidden = watchlist.length === 0;
+  for (const [index, item] of watchlist.entries()) {
+    const row = element('article', '', 'watchlist-entry');
+    const imageWrap = element('div', '', 'watchlist-image');
+    const imageUrl = secureUrl(item.image);
+    if (imageUrl) {
+      const image = element('img'); image.src = imageUrl; image.alt = item.title || 'eBay item'; image.loading = 'lazy'; imageWrap.append(image);
+    } else imageWrap.textContent = 'ไม่มีรูป';
+    const copy = element('div', '', 'watchlist-copy');
+    const open = element('button', item.title || ('Item ' + item.id), 'watchlist-open');
+    open.type = 'button'; open.dataset.watchOpen = String(index); open.title = item.title || ('Item ' + item.id);
+    copy.append(open);
+    if (item.price) copy.append(element('p', money(item.price), 'watchlist-price'));
+    copy.append(element('p', 'บันทึกเมื่อ ' + formatTime(item.savedAt), 'watchlist-meta'));
+    const actions = element('div', '', 'watchlist-actions');
+    const url = secureUrl(item.link);
+    if (url) {
+      const ebayLink = element('a', 'eBay ↗', 'watchlist-ebay');
+      ebayLink.href = url; ebayLink.target = '_blank'; ebayLink.rel = 'noopener noreferrer'; actions.append(ebayLink);
+    }
+    const remove = element('button', '×', 'watchlist-remove');
+    remove.type = 'button'; remove.dataset.watchRemove = String(index); remove.setAttribute('aria-label', 'นำสินค้าออกจากรายการบันทึก');
+    actions.append(remove); row.append(imageWrap, copy, actions); watchlistList.append(row);
+  }
+}
+
+function toggleWatchlistItem(item) {
+  if (!item?.id) return;
+  const existingIndex = watchlist.findIndex(saved => String(saved.id) === String(item.id));
+  if (existingIndex >= 0) watchlist.splice(existingIndex, 1);
+  else {
+    const saved = {
+      id: item.id, title: item.title || ('Item ' + item.id), price: item.price || null,
+      market: item.market || marketplace.value, link: secureUrl(item.link), image: secureUrl(item.image),
+      condition: item.condition || '', seller: item.seller || '', savedAt: new Date().toISOString(),
+    };
+    watchlist = [saved, ...watchlist].slice(0, WATCHLIST_LIMIT);
+  }
+  saveLocalWatchlist();
+  renderWatchlist();
+  refreshWatchButtons();
+}
+
 async function saveHistory(item, inputValue) {
   const entry = {
     input: inputValue, id: item.id, title: item.title, price: item.price,
@@ -174,13 +256,19 @@ async function saveHistory(item, inputValue) {
 }
 
 function render(item) {
+  currentListingItem = item;
   const toolbar = element('div', '', 'result-toolbar');
   toolbar.append(element('span', 'LISTING DETAILS', 'result-title'));
   const actions = element('div', '', 'result-actions');
   actions.append(element('span', 'Checked ' + formatTime(new Date().toISOString()), 'result-time'));
   const copyId = element('button', 'Copy item ID', 'action-button');
   copyId.type = 'button'; copyId.dataset.copyId = item.id ?? '';
-  actions.append(copyId); toolbar.append(actions);
+  actions.append(copyId);
+  const save = element('button', '', 'action-button watch-toggle');
+  save.type = 'button'; save.dataset.watchCurrent = '';
+  if (item.id) updateWatchButton(save, item.id, true);
+  else { save.textContent = '☆ บันทึกไว้ดูทีหลัง'; save.disabled = true; }
+  actions.append(save); toolbar.append(actions);
 
   const card = element('article', '', 'listing-card');
   const image = secureUrl(item.image);
@@ -286,6 +374,11 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
       const view = element('button', actionLabel); view.type = 'button';
       view.dataset.openListing = item.id; view.dataset.market = item.market || marketplace.value;
       actions.append(view);
+      const save = element('button', '', 'watch-toggle');
+      save.type = 'button'; save.dataset.watchId = String(item.id);
+      watchCandidates.set(String(item.id), item);
+      updateWatchButton(save, item.id);
+      actions.append(save);
     }
     copy.append(actions); card.append(photoWrap, copy); grid.append(card);
   }
@@ -431,7 +524,27 @@ clearHistoryButton.addEventListener('click', () => {
   renderHistory();
 });
 
+watchlistList.addEventListener('click', event => {
+  const open = event.target.closest('[data-watch-open]');
+  if (open) {
+    const item = watchlist[Number(open.dataset.watchOpen)];
+    return search(item?.id, item?.market || marketplace.value);
+  }
+  const remove = event.target.closest('[data-watch-remove]');
+  if (!remove) return;
+  watchlist.splice(Number(remove.dataset.watchRemove), 1);
+  saveLocalWatchlist(); renderWatchlist(); refreshWatchButtons();
+});
+
+clearWatchlistButton.addEventListener('click', () => {
+  watchlist = []; saveLocalWatchlist(); renderWatchlist(); refreshWatchButtons();
+});
+
 result.addEventListener('click', async event => {
+  const save = event.target.closest('[data-watch-current]');
+  if (save) return toggleWatchlistItem(currentListingItem);
+  const saveSearchResult = event.target.closest('[data-watch-id]');
+  if (saveSearchResult) return toggleWatchlistItem(watchCandidates.get(saveSearchResult.dataset.watchId));
   const openListing = event.target.closest('[data-open-listing]');
   if (openListing) {
     setSearchMode('listing');
@@ -449,6 +562,8 @@ result.addEventListener('click', async event => {
 });
 
 similarResults.addEventListener('click', event => {
+  const save = event.target.closest('[data-watch-id]');
+  if (save) return toggleWatchlistItem(watchCandidates.get(save.dataset.watchId));
   const openListing = event.target.closest('[data-open-listing]');
   if (!openListing) return;
   setSearchMode('listing');
@@ -456,6 +571,7 @@ similarResults.addEventListener('click', event => {
 });
 
 renderHistory();
+renderWatchlist();
 addCompareSlot(1);
 addCompareSlot(2);
 setSearchMode(detectSearchMode(input.value));
