@@ -208,6 +208,10 @@ if (process.argv.includes('--check-token')) {
   createServer(async (req, res) => {
     if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/search') {
+      res.writeHead(302, { Location: '/?mode=keyword#search-panel', 'Cache-Control': 'no-store' });
+      return res.end();
+    }
     if (url.pathname === '/' || url.pathname === '/client.js' || url.pathname === '/search' || url.pathname === '/search.js' || url.pathname === '/search.css') {
       const assets = {
         '/': [page, 'text/html; charset=utf-8'],
