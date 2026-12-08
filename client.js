@@ -44,10 +44,10 @@ const HISTORY_LIMIT = 8;
 const WATCHLIST_KEY = 'ebay-listing-lookup-watchlist-v1';
 const WATCHLIST_LIMIT = 100;
 const MARKET_OPTIONS = [
-  ['EBAY_US', 'สหรัฐอเมริกา · EBAY_US'], ['EBAY_GB', 'สหราชอาณาจักร · EBAY_GB'],
-  ['EBAY_DE', 'เยอรมนี · EBAY_DE'], ['EBAY_AU', 'ออสเตรเลีย · EBAY_AU'],
-  ['EBAY_CA', 'แคนาดา · EBAY_CA'], ['EBAY_FR', 'ฝรั่งเศส · EBAY_FR'],
-  ['EBAY_IT', 'อิตาลี · EBAY_IT'], ['EBAY_ES', 'สเปน · EBAY_ES'],
+  ['EBAY_US', 'United States · EBAY_US'], ['EBAY_GB', 'United Kingdom · EBAY_GB'],
+  ['EBAY_DE', 'Germany · EBAY_DE'], ['EBAY_AU', 'Australia · EBAY_AU'],
+  ['EBAY_CA', 'Canada · EBAY_CA'], ['EBAY_FR', 'France · EBAY_FR'],
+  ['EBAY_IT', 'Italy · EBAY_IT'], ['EBAY_ES', 'Spain · EBAY_ES'],
 ];
 let history = readHistory();
 let watchlist = readWatchlist();
@@ -82,13 +82,13 @@ function addCompareSlot(slotNumber) {
   const row = element('div', '', 'compare-input-row');
   const number = element('span', String(slotNumber).padStart(2, '0'), 'compare-slot-number');
   const fields = element('div', '', 'compare-slot-fields');
-  const productLabel = element('label', 'สินค้า ' + String(slotNumber).padStart(2, '0'), 'compare-input-label');
+  const productLabel = element('label', 'Product ' + String(slotNumber).padStart(2, '0'), 'compare-input-label');
   const productInput = element('input');
   productInput.type = 'text'; productInput.required = true; productInput.maxLength = 2048;
   productInput.dataset.compareInput = '';
-  productInput.placeholder = 'ลิงก์ eBay หรือ Item ID';
+  productInput.placeholder = 'eBay URL or Item ID';
   productLabel.append(productInput);
-  const marketLabel = element('label', 'Marketplace ของ Item ID', 'compare-input-label');
+  const marketLabel = element('label', 'Marketplace for Item ID', 'compare-input-label');
   const select = element('select'); select.dataset.compareMarket = '';
   for (const [value, label] of MARKET_OPTIONS) {
     const option = element('option', label); option.value = value; select.append(option);
@@ -104,7 +104,7 @@ function renderCompareTable(items) {
   const table = element('table', '', 'compare-table');
   const head = element('thead');
   const headerRow = element('tr');
-  headerRow.append(element('th', 'รายการสินค้า'));
+  headerRow.append(element('th', 'LISTING'));
   for (const item of items) {
     const cell = element('th');
     const link = secureUrl(item.link);
@@ -118,17 +118,17 @@ function renderCompareTable(items) {
   head.append(headerRow); table.append(head);
   const body = element('tbody');
   const fields = [
-    ['ราคา', item => money(item.price) || '—'],
-    ['ค่าจัดส่ง', item => money(item.shipping) || 'ไม่มีข้อมูล'],
-    ['ราคา + ค่าจัดส่ง', item => {
+    ['Price', item => money(item.price) || '—'],
+    ['Shipping', item => money(item.shipping) || 'Not provided'],
+    ['Price + shipping', item => {
       const price = Number(item.price?.value), shipping = Number(item.shipping?.value);
       if (!Number.isFinite(price) || !Number.isFinite(shipping) || item.price?.currency !== item.shipping?.currency) return '—';
       return (price + shipping).toFixed(2) + ' ' + item.price.currency;
     }],
-    ['สภาพสินค้า', item => item.condition || '—'],
-    ['ผู้ขาย', item => item.seller || '—'],
-    ['คะแนนผู้ขาย', item => item.feedback == null ? '—' : item.feedback + '%'],
-    ['ที่ตั้งสินค้า', item => item.location || '—'],
+    ['Condition', item => item.condition || '—'],
+    ['Seller', item => item.seller || '—'],
+    ['Seller feedback', item => item.feedback == null ? '—' : item.feedback + '%'],
+    ['Item location', item => item.location || '—'],
   ];
   for (const [label, getValue] of fields) {
     const row = element('tr'); row.append(element('th', label));
@@ -150,7 +150,7 @@ function saveLocalHistory() {
 }
 
 function formatTime(value) {
-  try { return new Intl.DateTimeFormat('th-TH', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)); }
+  try { return new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)); }
   catch { return ''; }
 }
 
@@ -163,7 +163,7 @@ function renderHistory() {
     const run = element('button', '', 'history-main');
     run.type = 'button';
     run.dataset.historyIndex = String(index);
-    run.title = 'ค้นหารายการนี้อีกครั้ง';
+    run.title = 'Search this listing again';
     run.append(element('span', item.title || ('Item ' + item.id), 'history-name'));
     const meta = element('span', '', 'history-meta');
     meta.append(element('span', formatTime(item.searchedAt)));
@@ -172,7 +172,7 @@ function renderHistory() {
     const remove = element('button', '×', 'history-remove');
     remove.type = 'button';
     remove.dataset.removeIndex = String(index);
-    remove.setAttribute('aria-label', 'ลบออกจากประวัติ');
+    remove.setAttribute('aria-label', 'Remove from history');
     row.append(run, remove);
     historyList.append(row);
   }
@@ -197,7 +197,7 @@ function updateWatchButton(button, id, current = false) {
   const saved = isWatchlisted(id);
   button.classList.toggle('is-saved', saved);
   button.setAttribute('aria-pressed', String(saved));
-  button.textContent = saved ? (current ? '✓ บันทึกแล้ว' : '✓ บันทึกแล้ว') : (current ? '☆ บันทึกไว้ดูทีหลัง' : '☆ บันทึกไว้ดูทีหลัง');
+  button.textContent = saved ? (current ? '✓ Saved' : '✓ Saved') : (current ? '☆ Save for later' : '☆ Save');
 }
 
 function refreshWatchButtons() {
@@ -215,14 +215,14 @@ function renderWatchlist() {
     const imageWrap = element('div', '', 'watchlist-image');
     const imageUrl = secureUrl(item.image);
     if (imageUrl) {
-      const image = element('img'); image.src = imageUrl; image.alt = item.title || 'สินค้า eBay'; image.loading = 'lazy'; imageWrap.append(image);
-    } else imageWrap.textContent = 'ไม่มีรูป';
+      const image = element('img'); image.src = imageUrl; image.alt = item.title || 'eBay item'; image.loading = 'lazy'; imageWrap.append(image);
+    } else imageWrap.textContent = 'No image';
     const copy = element('div', '', 'watchlist-copy');
     const open = element('button', item.title || ('Item ' + item.id), 'watchlist-open');
     open.type = 'button'; open.dataset.watchOpen = String(index); open.title = item.title || ('Item ' + item.id);
     copy.append(open);
     if (item.price) copy.append(element('p', money(item.price), 'watchlist-price'));
-    copy.append(element('p', 'บันทึกเมื่อ ' + formatTime(item.savedAt), 'watchlist-meta'));
+    copy.append(element('p', 'Saved on ' + formatTime(item.savedAt), 'watchlist-meta'));
     const actions = element('div', '', 'watchlist-actions');
     const url = secureUrl(item.link);
     if (url) {
@@ -230,7 +230,7 @@ function renderWatchlist() {
       ebayLink.href = url; ebayLink.target = '_blank'; ebayLink.rel = 'noopener noreferrer'; actions.append(ebayLink);
     }
     const remove = element('button', '×', 'watchlist-remove');
-    remove.type = 'button'; remove.dataset.watchRemove = String(index); remove.setAttribute('aria-label', 'นำสินค้าออกจากรายการบันทึก');
+    remove.type = 'button'; remove.dataset.watchRemove = String(index); remove.setAttribute('aria-label', 'Remove saved item');
     actions.append(remove); row.append(imageWrap, copy, actions); watchlistList.append(row);
   }
 }
@@ -271,8 +271,8 @@ function calculateProductCost() {
   costTotalNative.textContent = hasValue ? formatMoneyAmount(amount, currency) : '—';
   const exchangeRate = Number(costExchangeRateInput.value);
   costTotalThb.textContent = hasValue && Number.isFinite(exchangeRate) && exchangeRate > 0
-    ? 'ประมาณ ' + formatMoneyAmount(amount * exchangeRate, 'THB')
-    : 'กรอกอัตราแลกเปลี่ยนเพื่อแสดงยอดเงินบาท';
+    ? 'About ' + formatMoneyAmount(amount * exchangeRate, 'THB')
+    : 'Enter an exchange rate to show the total in Thai baht.';
 }
 
 function setCostCurrency(currency) {
@@ -309,51 +309,51 @@ function render(item) {
   currentListingItem = item;
   fillCostFromListing(item);
   const toolbar = element('div', '', 'result-toolbar');
-  toolbar.append(element('span', 'รายละเอียดสินค้า', 'result-title'));
+  toolbar.append(element('span', 'LISTING DETAILS', 'result-title'));
   const actions = element('div', '', 'result-actions');
-  actions.append(element('span', 'ตรวจสอบเมื่อ ' + formatTime(new Date().toISOString()), 'result-time'));
-  const copyId = element('button', 'คัดลอก Item ID', 'action-button');
+  actions.append(element('span', 'Checked ' + formatTime(new Date().toISOString()), 'result-time'));
+  const copyId = element('button', 'Copy item ID', 'action-button');
   copyId.type = 'button'; copyId.dataset.copyId = item.id ?? '';
   actions.append(copyId);
   const save = element('button', '', 'action-button watch-toggle');
   save.type = 'button'; save.dataset.watchCurrent = '';
   if (item.id) updateWatchButton(save, item.id, true);
-  else { save.textContent = '☆ บันทึกไว้ดูทีหลัง'; save.disabled = true; }
+  else { save.textContent = '☆ Save for later'; save.disabled = true; }
   actions.append(save); toolbar.append(actions);
 
   const card = element('article', '', 'listing-card');
   const image = secureUrl(item.image);
   if (image) {
     const photo = element('img'); photo.className = 'listing-photo';
-    photo.src = image; photo.alt = item.title ?? 'รูปสินค้า'; card.append(photo);
-  } else card.append(element('div', 'ไม่มีรูปสินค้า', 'listing-placeholder'));
+    photo.src = image; photo.alt = item.title ?? 'Product image'; card.append(photo);
+  } else card.append(element('div', 'No product image available', 'listing-placeholder'));
 
   const details = element('div', '', 'listing-content');
   const topLine = element('div', '', 'listing-topline');
-  topLine.append(element('span', item.market || 'รายการ eBay', 'market-badge'));
-  topLine.append(element('span', item.id ? 'Item ID ' + item.id : '', 'item-reference'));
-  details.append(topLine, element('h2', item.title ?? 'รายละเอียดสินค้า'));
+  topLine.append(element('span', item.market || 'eBay listing', 'market-badge'));
+  topLine.append(element('span', item.id ? 'ITEM ID ' + item.id : '', 'item-reference'));
+  details.append(topLine, element('h2', item.title ?? 'Listing details'));
   if (item.price) details.append(element('p', money(item.price), 'listing-price'));
   const fields = element('dl', '', 'listing-details');
   for (const [label, value] of [
-    ['สภาพสินค้า', item.condition], ['ผู้ขาย', item.seller],
-    ['คะแนนผู้ขาย', item.feedback == null ? '' : item.feedback + '%'],
-    ['ที่ตั้งสินค้า', item.location], ['ค่าจัดส่ง', money(item.shipping)],
-    ['จำนวนขายโดยประมาณ', item.soldQuantity == null ? '' : item.soldQuantity.toLocaleString()],
+    ['Condition', item.condition], ['Seller', item.seller],
+    ['Seller feedback', item.feedback == null ? '' : item.feedback + '%'],
+    ['Item location', item.location], ['Shipping', money(item.shipping)],
+    ['Estimated quantity sold', item.soldQuantity == null ? '' : item.soldQuantity.toLocaleString()],
   ]) if (value) fields.append(element('dt', label), element('dd', value));
   details.append(fields);
   if (item.vehicleFitment?.length) {
     const fitment = element('section', '', 'fitment-panel');
-    fitment.append(element('strong', 'ข้อมูลรุ่นรถที่รองรับจากรายการ eBay'));
+    fitment.append(element('strong', 'Vehicle fitment from eBay listing'));
     for (const field of item.vehicleFitment) fitment.append(element('span', field.name + ': ' + field.value, 'fitment-chip'));
     details.append(fitment);
-  } else if (isVehicleListing(item)) details.append(element('p', 'รายการ eBay นี้ไม่ได้ระบุข้อมูลรุ่นรถที่รองรับ', 'fitment-unavailable'));
+  } else if (isVehicleListing(item)) details.append(element('p', 'Vehicle fitment details are not provided by this eBay listing.', 'fitment-unavailable'));
   if (item.description) details.append(element('p', item.description, 'listing-description'));
   const footer = element('div', '', 'listing-footer');
-  footer.append(element('span', 'แหล่งข้อมูล: eBay Browse API', 'listing-source'));
+  footer.append(element('span', 'Source: eBay Browse API', 'listing-source'));
   const link = secureUrl(item.link);
   if (link) {
-    const visit = element('a', 'เปิดดูบน eBay ↗', 'open-ebay');
+    const visit = element('a', 'Open on eBay ↗', 'open-ebay');
     visit.href = link; visit.target = '_blank'; visit.rel = 'noopener noreferrer'; footer.append(visit);
   }
   details.append(footer); card.append(details); result.replaceChildren(toolbar, card);
@@ -374,18 +374,18 @@ function setSearchMode(mode) {
     tab.classList.toggle('is-active', active);
     tab.setAttribute('aria-selected', String(active));
   }
-  searchHeading.textContent = 'ค้นหา eBay';
-  searchDescription.textContent = 'ค้นหาด้วยคำทั่วไป ลิงก์สินค้า หรือ Item ID ได้ในช่องเดียว';
-  searchInputLabel.textContent = 'คำค้น ลิงก์ หรือ Item ID eBay';
-  input.placeholder = 'พิมพ์ชื่อสินค้า หรือวางลิงก์ eBay / Item ID';
-  input.setAttribute('aria-label', 'คำค้น ลิงก์ หรือ Item ID eBay');
-  searchButtonLabel.textContent = 'ค้นหา';
-  searchHint.textContent = 'พิมพ์คำค้นหรือวางลิงก์/Item ID ระบบค้นหาให้อัตโนมัติ';
-  marketNote.textContent = keyword ? 'เลือกตลาดสินค้าสำหรับคำค้น' : 'ลิงก์จะเลือกตลาดสินค้าตาม URL';
+  searchHeading.textContent = 'Search eBay';
+  searchDescription.textContent = 'Search by keyword, eBay link, or Item ID in one place.';
+  searchInputLabel.textContent = 'eBay keyword, link, or Item ID';
+  input.placeholder = 'Enter a keyword, paste an eBay link, or enter an Item ID';
+  input.setAttribute('aria-label', 'eBay keyword, link, or Item ID');
+  searchButtonLabel.textContent = 'Search';
+  searchHint.textContent = 'Enter a keyword, eBay link, or Item ID to search automatically.';
+  marketNote.textContent = keyword ? 'Choose a marketplace for your keyword search.' : 'The marketplace is selected from the eBay link.';
   keywordFilters.hidden = !keyword || !input.value.trim();
 }
 
-function renderDiscoveryCards(container, items, actionLabel = 'ดูรายละเอียด', marketMedian = null) {
+function renderDiscoveryCards(container, items, actionLabel = 'View details', marketMedian = null) {
   const grid = container;
   grid.replaceChildren();
   for (const item of items) {
@@ -393,33 +393,33 @@ function renderDiscoveryCards(container, items, actionLabel = 'ดูราย�
     const photoWrap = element('div', '', 'discovery-image');
     const imageUrl = secureUrl(item.image);
     if (imageUrl) {
-      const photo = element('img'); photo.src = imageUrl; photo.alt = item.title || 'รายการ eBay'; photo.loading = 'lazy';
+      const photo = element('img'); photo.src = imageUrl; photo.alt = item.title || 'eBay listing'; photo.loading = 'lazy';
       photoWrap.append(photo);
-    } else photoWrap.append(element('span', 'ไม่มีรูปภาพ', 'discovery-no-image'));
+    } else photoWrap.append(element('span', 'Image unavailable', 'discovery-no-image'));
     const copy = element('div', '', 'discovery-copy');
     copy.append(element('div', item.title || ('Item ' + item.id), 'discovery-title'));
     if (item.price) copy.append(element('p', money(item.price), 'discovery-price'));
     const metrics = element('div', '', 'discovery-metrics');
-    if (item.soldQuantity != null) metrics.append(element('span', 'ขายโดยประมาณ ' + Number(item.soldQuantity).toLocaleString(), 'sales-badge'));
-    else metrics.append(element('span', 'ไม่มีข้อมูลยอดขาย', 'sales-badge unavailable'));
+    if (item.soldQuantity != null) metrics.append(element('span', 'Est. sold ' + Number(item.soldQuantity).toLocaleString(), 'sales-badge'));
+    else metrics.append(element('span', 'Sales data unavailable', 'sales-badge unavailable'));
     const itemPrice = Number(item.price?.value), medianPrice = Number(marketMedian?.value);
     if (Number.isFinite(itemPrice) && Number.isFinite(medianPrice) && item.price?.currency === marketMedian.currency && medianPrice > 0) {
       const delta = itemPrice - medianPrice;
       const pct = Math.abs(delta / medianPrice * 100);
-      const label = delta === 0 ? 'เท่ากับราคากลาง' : (delta < 0 ? '−' : '+') + Math.abs(delta).toFixed(2) + ' (' + pct.toFixed(1) + '%) เทียบราคากลาง';
+      const label = delta === 0 ? 'At market median' : (delta < 0 ? '−' : '+') + Math.abs(delta).toFixed(2) + ' (' + pct.toFixed(1) + '%) vs median';
       metrics.append(element('span', label, 'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
     }
     copy.append(metrics);
     if (item.vehicleFitment?.length) {
       const fitmentText = item.vehicleFitment.map(field => field.name + ': ' + field.value).join(' · ');
-      copy.append(element('p', 'รุ่นรถที่รองรับ: ' + fitmentText, 'fitment-summary'));
-    } else if (isVehicleListing(item)) copy.append(element('p', 'ไม่มีข้อมูลรุ่นรถที่รองรับ', 'fitment-unavailable'));
+      copy.append(element('p', 'Compatible vehicle data: ' + fitmentText, 'fitment-summary'));
+    } else if (isVehicleListing(item)) copy.append(element('p', 'Vehicle fitment details unavailable', 'fitment-unavailable'));
     const meta = [item.condition, item.seller].filter(Boolean).join(' · ');
     if (meta) copy.append(element('p', meta, 'discovery-meta'));
     const actions = element('div', '', 'discovery-actions');
     const link = secureUrl(item.link);
     if (link) {
-      const open = element('a', 'เปิดดูบน eBay ↗'); open.href = link; open.target = '_blank'; open.rel = 'noopener noreferrer'; actions.append(open);
+      const open = element('a', 'Open on eBay ↗'); open.href = link; open.target = '_blank'; open.rel = 'noopener noreferrer'; actions.append(open);
     }
     if (item.id) {
       const view = element('button', actionLabel); view.type = 'button';
@@ -445,19 +445,19 @@ async function fetchKeywordResults(params, endpoint = '/api/search') {
 async function loadSimilar(item) {
   similarSection.hidden = false;
   similarResults.replaceChildren();
-  similarStatus.textContent = 'กำลังค้นหารายการใกล้เคียง…';
+  similarStatus.textContent = 'Finding similar listings…';
   delete similarStatus.dataset.error;
   try {
     const params = new URLSearchParams({ q: (item.title || '').slice(0, 120), market: item.market || marketplace.value, exclude: item.id || '' });
     if (item.categoryId) params.set('categoryId', item.categoryId);
     const data = await fetchKeywordResults(params, '/api/similar');
     const items = data.items || [];
-    renderDiscoveryCards(similarResults, items, 'ดูรายละเอียด', data.marketMedian);
+    renderDiscoveryCards(similarResults, items, 'View details', data.marketMedian);
     renderMarketSummary(data.marketMedian, item.price);
-    similarStatus.textContent = items.length ? 'ราคากลางคำนวณจากราคาเสนอขายปัจจุบันของรายการใกล้เคียง ' + (data.marketMedian?.sampleSize || 0) + ' รายการ; ไม่ใช่ราคาปิดการขาย' : 'ยังไม่พบรายการใกล้เคียงในตลาดสินค้านี้';
+    similarStatus.textContent = items.length ? 'The median is based on current asking prices from ' + (data.marketMedian?.sampleSize || 0) + ' similar listings, not completed sales.' : 'No similar listings were found in this marketplace.';
   } catch (error) {
     similarStatus.dataset.error = '';
-    similarStatus.textContent = error.message || 'ค้นหารายการใกล้เคียงไม่สำเร็จ';
+    similarStatus.textContent = error.message || 'Could not load similar listings.';
   }
 }
 
@@ -466,12 +466,12 @@ function renderMarketSummary(median, itemPrice) {
   target.replaceChildren();
   if (!median?.value) return;
   const price = Number(itemPrice?.value), mid = Number(median.value);
-  target.append(element('span', 'ราคากลางของรายการที่กำลังขาย: ' + median.value + ' ' + median.currency, 'market-median'));
-  target.append(element('span', 'ตัวอย่างรายการใกล้เคียง ' + median.sampleSize + ' รายการ', 'market-sample'));
+  target.append(element('span', 'Active listing median: ' + median.value + ' ' + median.currency, 'market-median'));
+  target.append(element('span', 'Sample: ' + median.sampleSize + ' similar listings', 'market-sample'));
   if (Number.isFinite(price) && itemPrice.currency === median.currency && mid > 0) {
     const delta = price - mid;
     const pct = delta / mid * 100;
-    const label = delta === 0 ? 'สินค้านี้มีราคาเท่ากับราคากลาง' : Math.abs(delta).toFixed(2) + ' ' + median.currency + ' (' + Math.abs(pct).toFixed(1) + '%) ' + (delta < 0 ? 'ต่ำกว่า' : 'สูงกว่า') + 'ราคากลาง';
+    const label = delta === 0 ? 'This item is at the median' : Math.abs(delta).toFixed(2) + ' ' + median.currency + ' (' + Math.abs(pct).toFixed(1) + '%) ' + (delta < 0 ? 'below' : 'above') + ' median';
     target.append(element('span', label, 'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
   }
 }
@@ -487,9 +487,9 @@ async function search(inputValue, requestedMarket = marketplace.value) {
   if (!inputValue || button.disabled) return;
   input.value = inputValue;
   setSearchMode(detectSearchMode(inputValue));
-  button.disabled = true; searchButtonLabel.textContent = 'กำลังค้นหา…';
+  button.disabled = true; searchButtonLabel.textContent = 'Searching…';
   result.replaceChildren(); similarSection.hidden = true; delete status.dataset.error;
-  status.textContent = searchMode === 'keyword' ? 'กำลังค้นหาสินค้าบน eBay…' : 'กำลังดึงข้อมูลรายการจาก eBay…';
+  status.textContent = searchMode === 'keyword' ? 'Searching eBay…' : 'Loading eBay listing details…';
   try {
     if (searchMode === 'keyword') {
       const params = new URLSearchParams({ q: inputValue, market: requestedMarket, sort: sortOrder.value });
@@ -501,15 +501,15 @@ async function search(inputValue, requestedMarket = marketplace.value) {
       const items = data.items || [];
       result.replaceChildren();
       if (items.length) {
-        result.append(element('div', 'ผลการค้นหา · ' + items.length + ' รายการ', 'result-title'));
+        result.append(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
         const summary = element('div', '', 'market-summary');
-        if (data.marketMedian?.value) summary.append(element('span', 'ราคากลางของรายการที่กำลังขาย: ' + data.marketMedian.value + ' ' + data.marketMedian.currency, 'market-median'), element('span', 'ตัวอย่าง ' + data.marketMedian.sampleSize + ' รายการ', 'market-sample'));
+        if (data.marketMedian?.value) summary.append(element('span', 'Active listing median: ' + data.marketMedian.value + ' ' + data.marketMedian.currency, 'market-median'), element('span', 'Sample: ' + data.marketMedian.sampleSize + ' listings', 'market-sample'));
         result.append(summary);
-        const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'ดูรายละเอียด', data.marketMedian); result.append(grid);
-        status.textContent = 'พบ ' + items.length + ' รายการใน ' + requestedMarket;
+        const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details', data.marketMedian); result.append(grid);
+        status.textContent = 'Found ' + items.length + ' listings on ' + requestedMarket;
       } else {
-        result.append(element('div', 'ไม่พบรายการที่ตรงกับคำค้น', 'empty-result'));
-        status.textContent = 'ไม่พบสินค้า ลองเปลี่ยนคำค้นหรือตลาดสินค้า';
+        result.append(element('div', 'No matching listings found', 'empty-result'));
+        status.textContent = 'No listings found. Try another keyword or marketplace.';
       }
     } else {
       const data = await fetchListing(inputValue, requestedMarket);
@@ -518,8 +518,8 @@ async function search(inputValue, requestedMarket = marketplace.value) {
       loadSimilar(data);
     }
   } catch (error) {
-    status.dataset.error = ''; status.textContent = error.message || 'ดึงข้อมูลไม่สำเร็จ ลองตรวจลิงก์หรือหมายเลขสินค้า';
-  } finally { button.disabled = false; searchButtonLabel.textContent = 'ค้นหา'; }
+    status.dataset.error = ''; status.textContent = error.message || 'Could not load listing details. Check the link or item number and try again.';
+  } finally { button.disabled = false; searchButtonLabel.textContent = 'Search'; }
 }
 
 input.addEventListener('input', () => setSearchMode(detectSearchMode(input.value)));
@@ -530,7 +530,7 @@ compareAddButton.addEventListener('click', () => {
   compareSlotCount += 1;
   addCompareSlot(compareSlotCount);
   compareAddButton.disabled = compareSlotCount >= 3;
-  if (compareSlotCount >= 3) compareAddButton.textContent = 'เปรียบเทียบได้สูงสุด 3 รายการ';
+  if (compareSlotCount >= 3) compareAddButton.textContent = 'Maximum of 3 listings';
 });
 
 compareForm.addEventListener('submit', async event => {
@@ -540,19 +540,19 @@ compareForm.addEventListener('submit', async event => {
     market: row.querySelector('[data-compare-market]').value,
   }));
   if (queries.some(query => !query.input)) return;
-  compareSubmit.disabled = true; compareSubmit.textContent = 'กำลังเปรียบเทียบ…';
-  compareResult.hidden = true; compareStatus.textContent = 'กำลังดึงข้อมูลสินค้าจาก eBay…';
+  compareSubmit.disabled = true; compareSubmit.textContent = 'Comparing…';
+  compareResult.hidden = true; compareStatus.textContent = 'Loading listing details from eBay…';
   delete compareStatus.dataset.error;
   try {
     const items = await Promise.all(queries.map(query => fetchListing(query.input, query.market)));
     renderCompareTable(items);
-    compareStatus.textContent = 'เปรียบเทียบ ' + items.length + ' รายการแล้ว';
+    compareStatus.textContent = 'Compared ' + items.length + ' listings.';
     for (let index = 0; index < items.length; index += 1) await saveHistory(items[index], queries[index].input);
   } catch (error) {
     compareStatus.dataset.error = '';
-    compareStatus.textContent = error.message || 'ดึงข้อมูลเปรียบเทียบไม่สำเร็จ ตรวจลิงก์หรือ Item ID แล้วลองใหม่';
+    compareStatus.textContent = error.message || 'Could not load comparison data. Check the links or Item IDs and try again.';
   } finally {
-    compareSubmit.disabled = false; compareSubmit.textContent = 'เปรียบเทียบสินค้า';
+    compareSubmit.disabled = false; compareSubmit.textContent = 'Compare listings';
   }
 });
 
@@ -611,11 +611,11 @@ result.addEventListener('click', async event => {
   const copy = event.target.closest('[data-copy-id]');
   if (!copy || !copy.dataset.copyId) return;
   try {
-    await navigator.clipboard.writeText(copy.dataset.copyId); copy.textContent = 'คัดลอกแล้ว';
-    setTimeout(() => { if (copy.isConnected) copy.textContent = 'คัดลอก Item ID'; }, 1400);
+    await navigator.clipboard.writeText(copy.dataset.copyId); copy.textContent = 'Copied';
+    setTimeout(() => { if (copy.isConnected) copy.textContent = 'Copy item ID'; }, 1400);
   } catch {
-    copy.textContent = 'ไม่สามารถคัดลอกได้';
-    setTimeout(() => { if (copy.isConnected) copy.textContent = 'คัดลอก Item ID'; }, 1600);
+    copy.textContent = 'Copy unavailable';
+    setTimeout(() => { if (copy.isConnected) copy.textContent = 'Copy item ID'; }, 1600);
   }
 });
 
