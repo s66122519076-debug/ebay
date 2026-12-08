@@ -377,7 +377,7 @@ function setSearchMode(mode) {
   searchHeading.textContent = 'Search eBay';
   searchDescription.textContent = 'Search by keyword, eBay link, or Item ID in one place.';
   searchInputLabel.textContent = 'eBay keyword, link, or Item ID';
-  input.placeholder = 'Enter a keyword, paste an eBay link, or enter an Item ID';
+  input.placeholder = 'Keyword, eBay link, or Item ID';
   input.setAttribute('aria-label', 'eBay keyword, link, or Item ID');
   searchButtonLabel.textContent = 'Search';
   searchHint.textContent = 'Enter a keyword, eBay link, or Item ID to search automatically.';
