@@ -59,6 +59,10 @@ function money(value) {
   return value?.value != null ? value.value + ' ' + (value.currency ?? '') : '';
 }
 
+function isVehicleListing(item) {
+  return /\b(auto(?:motive)?|car|truck|motorcycle|vehicle)\b|parts\s*&\s*accessories/i.test((item.categoryPath || '') + ' ' + (item.title || ''));
+}
+
 function addCompareSlot(slotNumber) {
   const row = element('div', '', 'compare-input-row');
   const number = element('span', String(slotNumber).padStart(2, '0'), 'compare-slot-number');
@@ -196,8 +200,15 @@ function render(item) {
     ['Condition', item.condition], ['Seller', item.seller],
     ['Seller feedback', item.feedback == null ? '' : item.feedback + '%'],
     ['Item location', item.location], ['Shipping', money(item.shipping)],
+    ['Estimated quantity sold', item.soldQuantity == null ? '' : item.soldQuantity.toLocaleString()],
   ]) if (value) fields.append(element('dt', label), element('dd', value));
   details.append(fields);
+  if (item.vehicleFitment?.length) {
+    const fitment = element('section', '', 'fitment-panel');
+    fitment.append(element('strong', 'Vehicle fitment from eBay listing'));
+    for (const field of item.vehicleFitment) fitment.append(element('span', field.name + ': ' + field.value, 'fitment-chip'));
+    details.append(fitment);
+  } else if (isVehicleListing(item)) details.append(element('p', 'Vehicle fitment details are not provided by this eBay listing.', 'fitment-unavailable'));
   if (item.description) details.append(element('p', item.description, 'listing-description'));
   const footer = element('div', '', 'listing-footer');
   footer.append(element('span', 'Source: eBay Browse API', 'listing-source'));
@@ -228,7 +239,7 @@ function setSearchMode(mode) {
   keywordFilters.hidden = !keyword;
 }
 
-function renderDiscoveryCards(container, items, actionLabel = 'View details') {
+function renderDiscoveryCards(container, items, actionLabel = 'View details', marketMedian = null) {
   const grid = container;
   grid.replaceChildren();
   for (const item of items) {
@@ -242,6 +253,21 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details') {
     const copy = element('div', '', 'discovery-copy');
     copy.append(element('div', item.title || ('Item ' + item.id), 'discovery-title'));
     if (item.price) copy.append(element('p', money(item.price), 'discovery-price'));
+    const metrics = element('div', '', 'discovery-metrics');
+    if (item.soldQuantity != null) metrics.append(element('span', 'Est. sold ' + Number(item.soldQuantity).toLocaleString(), 'sales-badge'));
+    else metrics.append(element('span', 'Sales data unavailable', 'sales-badge unavailable'));
+    const itemPrice = Number(item.price?.value), medianPrice = Number(marketMedian?.value);
+    if (Number.isFinite(itemPrice) && Number.isFinite(medianPrice) && item.price?.currency === marketMedian.currency && medianPrice > 0) {
+      const delta = itemPrice - medianPrice;
+      const pct = Math.abs(delta / medianPrice * 100);
+      const label = delta === 0 ? 'At market median' : (delta < 0 ? '−' : '+') + Math.abs(delta).toFixed(2) + ' (' + pct.toFixed(1) + '%) vs median';
+      metrics.append(element('span', label, 'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
+    }
+    copy.append(metrics);
+    if (item.vehicleFitment?.length) {
+      const fitmentText = item.vehicleFitment.map(field => field.name + ': ' + field.value).join(' · ');
+      copy.append(element('p', 'Compatible vehicle data: ' + fitmentText, 'fitment-summary'));
+    } else if (isVehicleListing(item)) copy.append(element('p', 'Vehicle fitment details unavailable', 'fitment-unavailable'));
     const meta = [item.condition, item.seller].filter(Boolean).join(' · ');
     if (meta) copy.append(element('p', meta, 'discovery-meta'));
     const actions = element('div', '', 'discovery-actions');
@@ -262,7 +288,7 @@ async function fetchKeywordResults(params, endpoint = '/api/search') {
   const response = await fetch(endpoint + '?' + params);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error);
-  return data.items || [];
+  return data;
 }
 
 async function loadSimilar(item) {
@@ -273,12 +299,29 @@ async function loadSimilar(item) {
   try {
     const params = new URLSearchParams({ q: (item.title || '').slice(0, 120), market: item.market || marketplace.value, exclude: item.id || '' });
     if (item.categoryId) params.set('categoryId', item.categoryId);
-    const items = await fetchKeywordResults(params, '/api/similar');
-    renderDiscoveryCards(similarResults, items, 'View details');
-    similarStatus.textContent = items.length ? 'แสดง ' + items.length + ' รายการที่ค้นพบจาก eBay Browse API' : 'ยังไม่พบรายการใกล้เคียงใน Marketplace นี้';
+    const data = await fetchKeywordResults(params, '/api/similar');
+    const items = data.items || [];
+    renderDiscoveryCards(similarResults, items, 'View details', data.marketMedian);
+    renderMarketSummary(data.marketMedian, item.price);
+    similarStatus.textContent = items.length ? 'ราคากลางคำนวณจากราคาเสนอขายปัจจุบันของรายการใกล้เคียง ' + (data.marketMedian?.sampleSize || 0) + ' รายการ; ไม่ใช่ราคาปิดการขาย' : 'ยังไม่พบรายการใกล้เคียงใน Marketplace นี้';
   } catch (error) {
     similarStatus.dataset.error = '';
     similarStatus.textContent = error.message || 'ค้นหารายการใกล้เคียงไม่สำเร็จ';
+  }
+}
+
+function renderMarketSummary(median, itemPrice) {
+  const target = document.querySelector('#similar-market-summary');
+  target.replaceChildren();
+  if (!median?.value) return;
+  const price = Number(itemPrice?.value), mid = Number(median.value);
+  target.append(element('span', 'Active listing median: ' + median.value + ' ' + median.currency, 'market-median'));
+  target.append(element('span', 'Sample: ' + median.sampleSize + ' similar listings', 'market-sample'));
+  if (Number.isFinite(price) && itemPrice.currency === median.currency && mid > 0) {
+    const delta = price - mid;
+    const pct = delta / mid * 100;
+    const label = delta === 0 ? 'This item is at the median' : Math.abs(delta).toFixed(2) + ' ' + median.currency + ' (' + Math.abs(pct).toFixed(1) + '%) ' + (delta < 0 ? 'below' : 'above') + ' median';
+    target.append(element('span', label, 'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
   }
 }
 
@@ -301,11 +344,15 @@ async function search(inputValue, requestedMarket = marketplace.value) {
       if (conditionFilter.value) params.set('condition', conditionFilter.value);
       if (minPriceInput.value) params.set('minPrice', minPriceInput.value);
       if (maxPriceInput.value) params.set('maxPrice', maxPriceInput.value);
-      const items = await fetchKeywordResults(params);
+      const data = await fetchKeywordResults(params);
+      const items = data.items || [];
       result.replaceChildren();
       if (items.length) {
         result.append(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
-        const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details'); result.append(grid);
+        const summary = element('div', '', 'market-summary');
+        if (data.marketMedian?.value) summary.append(element('span', 'Active listing median: ' + data.marketMedian.value + ' ' + data.marketMedian.currency, 'market-median'), element('span', 'Sample: ' + data.marketMedian.sampleSize + ' listings', 'market-sample'));
+        result.append(summary);
+        const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details', data.marketMedian); result.append(grid);
         status.textContent = 'พบ ' + items.length + ' รายการใน ' + requestedMarket;
       } else {
         result.append(element('div', 'No matching listings found', 'empty-result'));
