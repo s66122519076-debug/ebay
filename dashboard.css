@@ -26,7 +26,6 @@ body{font-size:15px}.topbar:before{font-size:11px}.drawer-section-title{font-siz
 .cost-calculator-panel .history-heading h2{font-size:22px;line-height:1.3;color:#202124}.cost-calculator-panel .history-heading p{font-size:13px;color:#5f646c}.cost-calculator-body{padding:20px}.cost-fields{gap:16px}.cost-fields label{color:#343941;font-size:13px;line-height:1.45}.cost-fields select{height:46px;margin-top:7px;border:1px solid #4b4c52;background:#171719;color:#fff;font-size:14px}.cost-input-row{min-height:46px;margin-top:7px;border-color:#4b4c52;background:#171719;color:#e3e4e7}.cost-input-row input{height:44px;font-size:14px}.cost-input-row input::placeholder{color:#a8abb2;opacity:1}.cost-input-row span{color:#d0d2d7;font-size:11px}.cost-total{padding:18px;border-color:#ead5d9;background:#fff5f6;color:#282b31}.cost-total>span{font-size:12px;color:#555a63}.cost-total strong{font-size:26px;color:#c81630}.cost-total small{font-size:13px;line-height:1.5;color:#4f555e}.cost-note{margin-top:12px;color:#626871;font-size:11px;line-height:1.55}
 @media(max-width:760px){.cost-calculator-panel .history-heading h2{font-size:20px}.cost-calculator-panel .history-heading p{font-size:12px}.cost-fields{gap:12px}.cost-fields label{font-size:12px}.cost-fields select{height:44px;font-size:13px}.cost-input-row,.cost-input-row input{height:42px;min-height:42px}.cost-input-row input{font-size:13px}.cost-total strong{font-size:23px}.cost-total small{font-size:12px}.cost-note{font-size:10px}}
 
-
 /* Slow crimson silk motion in the navigation rail, inspired by the supplied reference. */
 .app-drawer{isolation:isolate}
 .app-drawer:before,.app-drawer:after{position:absolute;z-index:0;inset:70px -48px -8% -74px;display:block;pointer-events:none;content:""}
@@ -40,10 +39,27 @@ body{font-size:15px}.topbar:before{font-size:11px}.drawer-section-title{font-siz
 @keyframes sidebar-silk-glint{0%{transform:translate3d(-2%,1%,0) skewY(-8deg);opacity:.34}100%{transform:translate3d(5%,-1%,0) skewY(-5deg);opacity:.58}}
 @media(prefers-reduced-motion:reduce){.app-drawer:before,.app-drawer:after{animation:none!important}.drawer-nav a .drawer-icon{transition:none}}
 
-
 /* Stronger, more fluid silk ribbons for the sidebar. */
 .app-drawer:before{inset:70px -125px -8% -150px;background:radial-gradient(ellipse 48% 27% at 23% 82%,rgba(255,10,55,.48),transparent 73%),radial-gradient(ellipse 48% 28% at 78% 62%,rgba(197,0,58,.5),transparent 75%),linear-gradient(119deg,transparent 34%,rgba(255,28,68,.1) 40%,rgba(255,18,60,.38) 46%,rgba(66,0,26,.58) 50%,rgba(255,27,72,.29) 55%,transparent 63%);background-size:150% 160%;filter:blur(9px) saturate(1.2);opacity:.9;animation:sidebar-silk-flow-strong 12s ease-in-out infinite alternate}
 .app-drawer:after{inset:62px -145px -5% -170px;background:radial-gradient(ellipse 58% 26% at 36% 72%,transparent 53%,rgba(255,26,66,.9) 56%,rgba(123,0,36,.72) 59%,transparent 64%),radial-gradient(ellipse 48% 23% at 73% 57%,transparent 54%,rgba(255,36,77,.78) 57%,rgba(90,0,30,.65) 60%,transparent 66%),linear-gradient(121deg,transparent 42%,rgba(255,28,68,.12) 46%,rgba(255,44,83,.42) 49%,rgba(107,0,34,.7) 51%,rgba(255,35,77,.36) 54%,transparent 60%);background-size:145% 155%;filter:blur(2px) saturate(1.25);opacity:.82;mix-blend-mode:screen;animation:sidebar-silk-ribbon 9s cubic-bezier(.45,0,.55,1) infinite alternate}
 @keyframes sidebar-silk-flow-strong{0%{background-position:0% 45%;transform:translate3d(-7%,2%,0) rotate(-7deg) scale(1.02)}50%{background-position:62% 35%;transform:translate3d(2%,-2%,0) rotate(-1deg) scale(1.08)}100%{background-position:100% 65%;transform:translate3d(8%,2%,0) rotate(-6deg) scale(1.04)}}
 @keyframes sidebar-silk-ribbon{0%{background-position:0% 42%;transform:translate3d(-6%,2%,0) rotate(-8deg) skewY(-6deg)}50%{background-position:55% 62%;transform:translate3d(2%,-2%,0) rotate(-1deg) skewY(-1deg)}100%{background-position:100% 42%;transform:translate3d(9%,1%,0) rotate(-6deg) skewY(-7deg)}}
 @media(prefers-reduced-motion:reduce){.app-drawer:before{animation:none!important}.app-drawer:after{animation:none!important}}
+
+/* Consistent, labeled data icons for listing details and comparison clues. */
+.data-icon{width:15px;height:15px;flex:0 0 15px;display:inline-block;color:currentColor;vertical-align:-3px}
+.detail-term{display:flex;align-items:center;gap:7px;color:#666c75!important}
+.detail-term .data-icon,.listing-metric-label .data-icon{color:#b91f35}
+.listing-metric-label{display:flex!important;align-items:center;gap:6px;margin:0 0 4px!important;color:#737881!important;font-size:10px!important;font-weight:700!important;letter-spacing:.045em!important;text-transform:uppercase}
+.listing-metric-label>span{display:inline!important;margin:0!important;color:inherit!important;font:inherit!important;letter-spacing:inherit!important;text-transform:inherit!important}
+.listing-metric-label .data-icon{width:14px;height:14px;flex-basis:14px}
+.market-summary .market-median,.market-summary .market-sample,.market-summary .market-delta,.discovery-metrics .sales-badge{display:inline-flex;align-items:center;gap:5px}
+.market-median .data-icon{color:#c8172d}.market-sample .data-icon{color:#777c84}.market-delta .data-icon{width:13px;height:13px;flex-basis:13px}
+.sales-badge .data-icon{width:13px;height:13px;flex-basis:13px;color:#777c84}.sales-badge.unavailable .data-icon{color:#858991}
+.discovery-meta{display:flex;flex-wrap:wrap;gap:7px 12px;margin:8px 0;color:#666c75;font-size:11px}
+.discovery-meta-item{display:inline-flex;align-items:center;gap:5px;min-width:0}
+.discovery-meta-item .data-icon{width:13px;height:13px;flex-basis:13px;color:#81868e}
+.fitment-accordion>summary{display:flex;align-items:center;gap:7px}.fitment-accordion>summary .data-icon,.fitment-title .data-icon,.fitment-summary .data-icon{color:#47735a}
+.fitment-title{display:flex;align-items:center;gap:7px}.fitment-title>span{display:inline}.fitment-summary{display:flex;align-items:flex-start;gap:6px}
+.compare-field-label{display:flex;align-items:center;gap:7px;color:inherit}.compare-field-label .data-icon{width:14px;height:14px;flex-basis:14px;color:#8a5660}
+@media(max-width:760px){.data-icon{width:14px;height:14px;flex-basis:14px}.listing-metric-label{font-size:9px!important}.discovery-meta{gap:6px 10px}}
