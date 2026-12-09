@@ -32,3 +32,11 @@
 หากต้องการแสดงรายชื่อรถที่รองรับแบบเต็ม ให้เพิ่ม `EBAY_USER_ACCESS_TOKEN` เป็น secret ใน Environment ของ Render ด้วย Trading API `GetItem` ต้องใช้ User Access Token; ถ้าไม่ได้ตั้งค่า เว็บยังค้นหาและแสดงรายละเอียดสินค้าตามเดิม แต่ไม่แสดงรายการรถเต็ม ห้ามใส่ Token ในโค้ดหรือส่งในแชต
 
 Production keyset ของ eBay ต้องเปิดใช้งานและมีสิทธิ์เรียก Browse API ก่อนจึงจะแสดงข้อมูลสินค้าได้
+
+## การอ่านง่ายและการป้องกันโควตา
+
+ปรับขนาดข้อความหลัก ป้ายกำกับ และปุ่มให้ชัดขึ้น เพิ่มไอคอนเฉพาะข้อมูลที่ช่วยแยกความหมาย เช่น ยอดขาย ผู้ขาย สภาพสินค้า และการจัดส่ง สีแดงใช้กับแบรนด์/การกระทำหลักและส่วนต่างที่สูงกว่าค่ากลาง ส่วนสีเขียวสื่อถึงราคาที่ต่ำกว่าค่ากลาง พร้อม focus state สำหรับคีย์บอร์ด และ animation สั้น ๆ ที่ปิดตาม `prefers-reduced-motion` ได้
+
+เซิร์ฟเวอร์ใช้ Access Token ซ้ำจนใกล้หมดอายุอยู่แล้ว และเพิ่มการป้องกันคำขอซ้ำด้วย cache ชั่วคราว 30 วินาที, จำกัด 12 API requests ต่อนาทีต่อ client และ 60 requests ต่อนาทีรวมทั้งแอป พร้อม safety budget ของ eBay API แยก Browse 4,500 calls/วัน, Trading 4,500 calls/วัน และ OAuth 900 token requests/วัน ค่าเหล่านี้ปรับได้ด้วย `API_RATE_LIMIT`, `API_RATE_WINDOW_MS`, `API_GLOBAL_RATE_LIMIT`, `EBAY_BROWSE_DAILY_BUDGET`, `EBAY_TRADING_DAILY_BUDGET` และ `EBAY_OAUTH_DAILY_BUDGET` ใน Environment ของ Render โดยให้ตั้ง daily budget ต่ำกว่าโควตาจริงที่แสดงใน Developer Dashboard
+
+ตัวนับและ cache ชุดนี้อยู่ในหน่วยความจำของ Node process จึงเหมาะกับการ deploy แบบ instance เดียว หากเพิ่มหลาย instance หรือจำเป็นต้องรักษายอดโควตาข้ามการ restart ให้ใช้ Redis/shared store สำหรับ rate limit, cache และ daily counter ก่อนขยายระบบ เพื่อไม่ให้แต่ละ instance นับโควตาแยกกัน
