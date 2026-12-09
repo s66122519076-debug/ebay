@@ -145,3 +145,6 @@ body{font-size:15px}.topbar:before{font-size:11px}.drawer-section-title{font-siz
 #watchlist-panel .watchlist-meta{font-size:12px!important;color:#59616b!important}
 #watchlist-panel .watchlist-remove{font-size:18px!important;color:#59616b!important}
 @media(max-width:760px){.listing-details{font-size:14px!important}.listing-details dt{font-size:13px!important}.listing-details dd{font-size:14px!important}.history-name{font-size:13px!important}.history-meta{font-size:12px!important}#watchlist-panel .watchlist-open{font-size:14px!important}}
+#watchlist-panel .watchlist-ebay{display:inline-flex!important;min-height:36px;align-items:center;justify-content:center;padding:0 13px;border:1px solid #c9152b;border-radius:6px;background:#e31b35;color:#fff!important;font-size:13px!important;font-weight:700;text-decoration:none;box-shadow:0 1px 3px rgba(120,10,30,.18)}
+#watchlist-panel .watchlist-ebay:hover{background:#c9152b;color:#fff!important}
+@media(max-width:600px){#watchlist-panel .watchlist-ebay{display:inline-flex!important;min-height:36px;font-size:12px!important}}
