@@ -68,6 +68,47 @@ function element(tag, text, className) {
   return node;
 }
 
+const ICON_PATHS = {
+  tag: ['M20 13 11 22 2 13V4h9l9 9Z', 'M7 8h.01'],
+  user: ['M20 21a8 8 0 0 0-16 0', 'M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z'],
+  star: ['m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z'],
+  pin: ['M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z', 'M12 10h.01'],
+  truck: ['M3 6h11v11H3z', 'M14 10h4l3 3v4h-7z', 'M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', 'M18 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z'],
+  package: ['m12 3 9 5-9 5-9-5 9-5Z', 'M3 8v9l9 5 9-5V8', 'M12 13v9'],
+  car: ['m5 11 1.5-5h11L19 11', 'M3 11h18v7H3z', 'M6.5 18v2', 'M17.5 18v2', 'M7 14h.01', 'M17 14h.01'],
+  chart: ['M4 19V5', 'M4 19h17', 'M8 15v-4', 'M13 15V8', 'M18 15V4'],
+  layers: ['m12 3 9 5-9 5-9-5 9-5Z', 'm3 12 9 5 9-5', 'm3 16 9 5 9-5'],
+  down: ['M12 4v15', 'm6 13 6 6 6-6'],
+  up: ['M12 20V5', 'm6 11 6-6 6 6'],
+  equal: ['M5 9h14', 'M5 15h14'],
+  info: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z', 'M12 11v5', 'M12 8h.01'],
+};
+
+function iconNode(name, className = 'data-icon') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', className);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.7');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  for (const d of ICON_PATHS[name] || []) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function iconText(name, text, className = 'icon-label') {
+  const label = element('span', '', className);
+  label.append(iconNode(name), element('span', text));
+  return label;
+}
+
 function secureUrl(value) {
   try {
     const url = new URL(value);
@@ -86,7 +127,8 @@ function isVehicleListing(item) {
 function appendCompatibleVehicles(parent, vehicles) {
   if (!Array.isArray(vehicles) || !vehicles.length) return false;
   const disclosure = element('details', '', 'fitment-accordion');
-  const summary = element('summary', `Compatible vehicles (${vehicles.length})`);
+  const summary = element('summary');
+  summary.append(iconNode('car'), element('span', `Compatible vehicles (${vehicles.length})`));
   const list = element('ul', '', 'fitment-vehicle-list');
   for (const vehicle of vehicles) list.append(element('li', vehicle));
   disclosure.append(summary, list);
@@ -147,7 +189,10 @@ function renderCompareTable(items) {
     ['Item location', item => item.location || '—'],
   ];
   for (const [label, getValue] of fields) {
-    const row = element('tr'); row.append(element('th', label));
+    const row = element('tr');
+    const term = element('th');
+    term.append(iconText(({Price:'tag',Shipping:'truck','Price + shipping':'chart',Condition:'tag',Seller:'user','Seller feedback':'star','Item location':'pin'})[label], label, 'compare-field-label'));
+    row.append(term);
     for (const item of items) row.append(element('td', getValue(item)));
     body.append(row);
   }
@@ -351,17 +396,18 @@ function render(item) {
   details.append(topLine, element('h2', item.title ?? 'Listing details'));
   if (item.price) details.append(element('p', money(item.price), 'listing-price'));
   const fields = element('dl', '', 'listing-details');
+  const detailIcons = { Condition: 'tag', Seller: 'user', 'Seller feedback': 'star', 'Item location': 'pin', Shipping: 'truck', 'Estimated quantity sold': 'package' };
   for (const [label, value] of [
     ['Condition', item.condition], ['Seller', item.seller],
     ['Seller feedback', item.feedback == null ? '' : item.feedback + '%'],
     ['Item location', item.location], ['Shipping', money(item.shipping)],
     ['Estimated quantity sold', item.soldQuantity == null ? '' : item.soldQuantity.toLocaleString()],
-  ]) if (value) fields.append(element('dt', label), element('dd', value));
+  ]) if (value) fields.append(iconText(detailIcons[label], label, 'detail-term'), element('dd', value));
   details.append(fields);
   appendCompatibleVehicles(details, item.compatibleVehicles);
   if (item.vehicleFitment?.length) {
     const fitment = element('section', '', 'fitment-panel');
-    fitment.append(element('strong', 'Vehicle fitment from eBay listing'));
+    fitment.append(iconText('car', 'Vehicle fitment from eBay listing', 'fitment-title'));
     for (const field of item.vehicleFitment) fitment.append(element('span', field.name + ': ' + field.value, 'fitment-chip'));
     details.append(fitment);
   } else if (isVehicleListing(item)) details.append(element('p', 'Vehicle fitment details are not provided by this eBay listing.', 'fitment-unavailable'));
@@ -375,14 +421,14 @@ function render(item) {
   }
   details.append(footer); card.append(details);
   const metrics = element('section', '', 'listing-metrics');
-  for (const [label, value] of [
-    ['Price', item.price ? money(item.price) : '—'],
-    ['Shipping', item.shipping != null ? money(item.shipping) : 'Not provided'],
-    ['Condition', item.condition || 'Not provided'],
-    ['Seller rating', item.feedback != null ? item.feedback + '%' : 'Not provided'],
+  for (const [label, value, icon] of [
+    ['Price', item.price ? money(item.price) : '—', 'tag'],
+    ['Shipping', item.shipping != null ? money(item.shipping) : 'Not provided', 'truck'],
+    ['Condition', item.condition || 'Not provided', 'tag'],
+    ['Seller rating', item.feedback != null ? item.feedback + '%' : 'Not provided', 'star'],
   ]) {
     const tile = element('div', '', 'listing-metric');
-    tile.append(element('span', label), element('strong', value));
+    tile.append(iconText(icon, label, 'listing-metric-label'), element('strong', value));
     metrics.append(tile);
   }
   result.replaceChildren(toolbar, card, metrics);
@@ -429,23 +475,25 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
     copy.append(element('div', item.title || ('Item ' + item.id), 'discovery-title'));
     if (item.price) copy.append(element('p', money(item.price), 'discovery-price'));
     const metrics = element('div', '', 'discovery-metrics');
-    if (item.soldQuantity != null) metrics.append(element('span', 'Est. sold ' + Number(item.soldQuantity).toLocaleString(), 'sales-badge'));
-    else metrics.append(element('span', 'Sales data unavailable', 'sales-badge unavailable'));
+    if (item.soldQuantity != null) metrics.append(iconText('package', 'Est. sold ' + Number(item.soldQuantity).toLocaleString(), 'sales-badge'));
+    else metrics.append(iconText('info', 'Sales data unavailable', 'sales-badge unavailable'));
     const itemPrice = Number(item.price?.value), medianPrice = Number(marketMedian?.value);
     if (Number.isFinite(itemPrice) && Number.isFinite(medianPrice) && item.price?.currency === marketMedian.currency && medianPrice > 0) {
       const delta = itemPrice - medianPrice;
       const pct = Math.abs(delta / medianPrice * 100);
       const label = delta === 0 ? 'At market median' : (delta < 0 ? '−' : '+') + Math.abs(delta).toFixed(2) + ' (' + pct.toFixed(1) + '%) vs median';
-      metrics.append(element('span', label, 'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
+      metrics.append(iconText(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', label, 'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
     }
     copy.append(metrics);
     appendCompatibleVehicles(copy, item.compatibleVehicles);
     if (item.vehicleFitment?.length) {
       const fitmentText = item.vehicleFitment.map(field => field.name + ': ' + field.value).join(' · ');
-      copy.append(element('p', 'Compatible vehicle data: ' + fitmentText, 'fitment-summary'));
+      copy.append(iconText('car', 'Compatible vehicles: ' + fitmentText, 'fitment-summary'));
     } else if (isVehicleListing(item)) copy.append(element('p', 'Vehicle fitment details unavailable', 'fitment-unavailable'));
-    const meta = [item.condition, item.seller].filter(Boolean).join(' · ');
-    if (meta) copy.append(element('p', meta, 'discovery-meta'));
+    const meta = element('div', '', 'discovery-meta');
+    if (item.condition) meta.append(iconText('tag', item.condition, 'discovery-meta-item'));
+    if (item.seller) meta.append(iconText('user', item.seller, 'discovery-meta-item'));
+    if (meta.childElementCount) copy.append(meta);
     const actions = element('div', '', 'discovery-actions');
     const link = secureUrl(item.link);
     if (link) {
@@ -496,13 +544,13 @@ function renderMarketSummary(median, itemPrice) {
   target.replaceChildren();
   if (!median?.value) return;
   const price = Number(itemPrice?.value), mid = Number(median.value);
-  target.append(element('span', 'Active listing median: ' + median.value + ' ' + median.currency, 'market-median'));
-  target.append(element('span', 'Sample: ' + median.sampleSize + ' similar listings', 'market-sample'));
+  target.append(iconText('chart', 'Active listing median: ' + median.value + ' ' + median.currency, 'market-median'));
+  target.append(iconText('layers', 'Sample: ' + median.sampleSize + ' similar listings', 'market-sample'));
   if (Number.isFinite(price) && itemPrice.currency === median.currency && mid > 0) {
     const delta = price - mid;
     const pct = delta / mid * 100;
     const label = delta === 0 ? 'This item is at the median' : Math.abs(delta).toFixed(2) + ' ' + median.currency + ' (' + Math.abs(pct).toFixed(1) + '%) ' + (delta < 0 ? 'below' : 'above') + ' median';
-    target.append(element('span', label, 'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
+    target.append(iconText(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', label, 'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
   }
 }
 
@@ -533,7 +581,7 @@ async function search(inputValue, requestedMarket = marketplace.value) {
       if (items.length) {
         result.append(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
         const summary = element('div', '', 'market-summary');
-        if (data.marketMedian?.value) summary.append(element('span', 'Active listing median: ' + data.marketMedian.value + ' ' + data.marketMedian.currency, 'market-median'), element('span', 'Sample: ' + data.marketMedian.sampleSize + ' listings', 'market-sample'));
+        if (data.marketMedian?.value) summary.append(iconText('chart', 'Active listing median: ' + data.marketMedian.value + ' ' + data.marketMedian.currency, 'market-median'), iconText('layers', 'Sample: ' + data.marketMedian.sampleSize + ' listings', 'market-sample'));
         result.append(summary);
         const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details', data.marketMedian); result.append(grid);
         status.textContent = 'Found ' + items.length + ' listings on ' + requestedMarket;
