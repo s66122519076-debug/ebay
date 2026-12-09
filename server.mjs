@@ -12,6 +12,12 @@ const markets = new Map(Object.entries({
 }));
 const marketIds = new Set(markets.values());
 const tradingSiteIds = new Map([['EBAY_US', '0'], ['EBAY_GB', '3'], ['EBAY_DE', '77'], ['EBAY_AU', '15'], ['EBAY_CA', '2'], ['EBAY_FR', '71'], ['EBAY_IT', '101'], ['EBAY_ES', '186']]);
+const dailyRequestLimit = Number.parseInt(process.env.EBAY_DAILY_REQUEST_LIMIT ?? '1000', 10);
+if (!Number.isSafeInteger(dailyRequestLimit) || dailyRequestLimit < 1) throw Error('EBAY_DAILY_REQUEST_LIMIT must be a positive integer');
+const responseCache = new Map();
+const rateWindows = new Map();
+let budgetDay = new Date().toISOString().slice(0, 10);
+let apiCallsToday = 0;
 const page = (await readFile(new URL('./index.html', import.meta.url), 'utf8')).replace('</head>', '<link rel="stylesheet" href="/dashboard.css"></head>');
 const client = await readFile(new URL('./client.js', import.meta.url));
 const searchPage = await readFile(new URL('./search.html', import.meta.url));
@@ -20,6 +26,55 @@ const searchStyles = await readFile(new URL('./search.css', import.meta.url));
 const dashboardStyles = await readFile(new URL('./dashboard.css', import.meta.url));
 let cached;
 let pending;
+
+function consumeEbayRequest() {
+  const today = new Date().toISOString().slice(0, 10);
+  if (today !== budgetDay) {
+    budgetDay = today;
+    apiCallsToday = 0;
+  }
+  if (apiCallsToday >= dailyRequestLimit) {
+    throw new ApiError(503, 'ถึงงบเรียก eBay API ประจำวันแล้ว ระบบจะเปิดให้ค้นหาอีกครั้งในวันถัดไป');
+  }
+  apiCallsToday += 1;
+}
+
+function checkRequestRate(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  const clientIp = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const window = rateWindows.get(clientIp);
+  if (!window || now - window.start >= 60_000) {
+    if (rateWindows.size >= 5000) {
+      for (const [ip, entry] of rateWindows) if (now - entry.start >= 60_000) rateWindows.delete(ip);
+      if (rateWindows.size >= 5000) rateWindows.delete(rateWindows.keys().next().value);
+    }
+    rateWindows.set(clientIp, { start: now, count: 1 });
+    return true;
+  }
+  window.count += 1;
+  return window.count <= 12;
+}
+
+function cachedResponse(url) {
+  const key = url.pathname + url.search;
+  const entry = responseCache.get(key);
+  if (!entry) return null;
+  if (entry.expires <= Date.now()) {
+    responseCache.delete(key);
+    return null;
+  }
+  responseCache.delete(key);
+  responseCache.set(key, entry);
+  return { key, body: entry.body };
+}
+
+function storeResponse(key, body, ttlMs) {
+  if (!key || !ttlMs) return;
+  responseCache.delete(key);
+  responseCache.set(key, { body, expires: Date.now() + ttlMs });
+  while (responseCache.size > 300) responseCache.delete(responseCache.keys().next().value);
+}
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -46,6 +101,7 @@ function parseListing(value, idMarket = 'EBAY_US') {
 
 async function mintToken() {
   const credentials = Buffer.from(EBAY_CLIENT_ID + ':' + EBAY_CLIENT_SECRET).toString('base64');
+  consumeEbayRequest();
   const response = await fetch(base + '/identity/v1/oauth2/token', {
     method: 'POST',
     headers: { Authorization: 'Basic ' + credentials, 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -70,10 +126,13 @@ async function listing({ id, market, variation }) {
   const url = new URL(base + '/buy/browse/v1/item/get_item_by_legacy_id');
   url.searchParams.set('legacy_item_id', id);
   if (variation) url.searchParams.set('legacy_variation_id', variation);
-  const call = bearer => fetch(url, {
-    headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market },
-    signal: AbortSignal.timeout(10000),
-  });
+  const call = bearer => {
+    consumeEbayRequest();
+    return fetch(url, {
+      headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market },
+      signal: AbortSignal.timeout(10000),
+    });
+  };
   const bearer = await token();
   let response = await call(bearer);
   if (response.status === 401) {
@@ -121,6 +180,7 @@ function xmlText(source, name) {
 async function getCompatibleVehicles(id, market) {
   if (!EBAY_USER_ACCESS_TOKEN || !tradingSiteIds.has(market)) return [];
   try {
+    consumeEbayRequest();
     const response = await fetch('https://api.ebay.com/ws/api.dll', {
       method: 'POST',
       headers: {
@@ -148,10 +208,13 @@ async function getCompatibleVehicles(id, market) {
 }
 
 async function browseGet(path, market) {
-  const call = bearer => fetch(base + path, {
-    headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market },
-    signal: AbortSignal.timeout(12000),
-  });
+  const call = bearer => {
+    consumeEbayRequest();
+    return fetch(base + path, {
+      headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market },
+      signal: AbortSignal.timeout(12000),
+    });
+  };
   const bearer = await token();
   let response = await call(bearer);
   if (response.status === 401) {
@@ -236,9 +299,11 @@ async function enrichListingMetrics(items, market, concurrency = 4) {
   return enriched;
 }
 
-function json(res, status, data) {
+function json(res, status, data, cacheKey = null, cacheTtl = 0) {
+  const body = JSON.stringify(data);
+  if (status === 200) storeResponse(cacheKey, body, cacheTtl);
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(data));
+  res.end(body);
 }
 
 if (process.argv.includes('--check-token')) {
@@ -270,6 +335,14 @@ if (process.argv.includes('--check-token')) {
       return res.end(assets[url.pathname][0]);
     }
     try {
+      if (url.pathname.startsWith('/api/')) {
+        if (!checkRequestRate(req)) return json(res, 429, { error: 'ค้นหาถี่เกินไป กรุณารอสักครู่แล้วลองใหม่' });
+        const hit = cachedResponse(url);
+        if (hit) {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Response-Cache': 'HIT' });
+          return res.end(hit.body);
+        }
+      }
       if (url.pathname === '/api/search') {
         const query = url.searchParams.get('q')?.trim() ?? '';
         if (query.length < 2 || query.length > 2048) throw new ApiError(400, 'คำค้นหาหรือลิงก์ต้องมีความยาวไม่เกิน 2,048 ตัวอักษร');
@@ -295,12 +368,12 @@ if (process.argv.includes('--check-token')) {
           const comparable = similar.items.filter(item => item.id !== exact.id);
           const enriched = await enrichListingMetrics(comparable, target.market);
           const items = [exact, ...enriched].slice(0, 12);
-          return json(res, 200, { items, total: similar.total, marketMedian: marketMedian(items), matchedInput: 'listing', listingTitle: exact.title });
+          return json(res, 200, { items, total: similar.total, marketMedian: marketMedian(items), matchedInput: 'listing', listingTitle: exact.title }, url.pathname + url.search, 300_000);
         }
         if (query.length > 120) throw new ApiError(400, 'คำค้นต้องไม่เกิน 120 ตัวอักษร');
         const result = await searchItems({ query, market, categoryId, condition, minPrice, maxPrice, sort });
         result.items = await enrichListingMetrics(result.items, market);
-        return json(res, 200, { ...result, marketMedian: marketMedian(result.items), matchedInput: 'keywords' });
+        return json(res, 200, { ...result, marketMedian: marketMedian(result.items), matchedInput: 'keywords' }, url.pathname + url.search, 60_000);
       }
       if (url.pathname === '/api/similar') {
         const query = url.searchParams.get('q')?.trim() ?? '';
@@ -312,13 +385,13 @@ if (process.argv.includes('--check-token')) {
         if (categoryId && !/^\d{1,12}$/.test(categoryId)) throw new ApiError(400, 'Category ID ต้องเป็นตัวเลข');
         const result = await searchItems({ query, market, categoryId, limit: 8 });
         const items = await enrichListingMetrics(result.items.filter(item => item.id !== excludeId).slice(0, 6), market);
-        return json(res, 200, { items, marketMedian: marketMedian(items) });
+        return json(res, 200, { items, marketMedian: marketMedian(items) }, url.pathname + url.search, 60_000);
       }
       if (url.pathname !== '/api/listing') return json(res, 404, { error: 'ไม่พบหน้านี้' });
       const input = url.searchParams.get('input')?.trim() ?? '';
       if (input.length > 2048) throw new ApiError(400, 'ลิงก์ยาวเกินไป');
       const market = url.searchParams.get('market') ?? 'EBAY_US';
-      json(res, 200, await listing(parseListing(input, market)));
+      json(res, 200, await listing(parseListing(input, market)), url.pathname + url.search, 300_000);
     } catch (error) {
       json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'เชื่อมต่อ eBay ไม่สำเร็จ ลองใหม่อีกครั้ง' });
     }
