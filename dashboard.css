@@ -102,3 +102,16 @@ body{font-size:15px}.topbar:before{font-size:11px}.drawer-section-title{font-siz
 .listing-details dt{font-size:13px;color:#626871}
 .listing-details dd{font-size:14px;font-weight:600;color:#292d33}
 @media(max-width:760px){.listing-details{grid-template-columns:128px minmax(0,1fr);gap:9px 10px;font-size:13px!important}.listing-details dt{font-size:12px}.listing-details dd{font-size:13px}}
+
+/* Clearer type and a compact price sort for related listings. */
+.listing-details dt{color:#4f5660!important;font-weight:500}
+.listing-details dd{color:#20242a!important;font-weight:600}
+.discovery-title{min-height:0;font-size:15px!important;line-height:1.5!important;color:#20242a!important;-webkit-line-clamp:3}
+.discovery-price{font-size:24px!important;line-height:1.2;color:#20242a!important}
+.discovery-meta{font-size:13px!important;color:#535b65!important}
+.fitment-summary,.fitment-unavailable{font-size:13px!important;line-height:1.5;color:#46525e!important}
+.sales-badge,.market-delta{font-size:11px!important;line-height:1.4}
+.similar-sort{display:flex;align-items:center;gap:8px;color:#4f5660;font-size:12px;font-weight:600;white-space:nowrap}
+.similar-sort select{min-height:38px;padding:0 30px 0 10px;border:1px solid #b9c2cd;border-radius:7px;background:#fff;color:#252a31;font:500 13px "IBM Plex Sans","IBM Plex Sans Thai",sans-serif;cursor:pointer}
+.similar-sort select:focus{outline:2px solid #dfe6ef;border-color:#7c8999}
+@media(max-width:760px){.discovery-title{font-size:14px!important}.discovery-price{font-size:22px!important}.discovery-meta,.fitment-summary,.fitment-unavailable{font-size:12px!important}.similar-sort{flex-wrap:wrap}.similar-sort select{min-height:40px;font-size:12px}}
