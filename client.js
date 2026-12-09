@@ -418,13 +418,17 @@ function setSearchMode(mode) {
     tab.classList.toggle('is-active', active);
     tab.setAttribute('aria-selected', String(active));
   }
-  searchHeading.textContent = 'Search eBay';
-  searchDescription.textContent = 'Search by keyword, eBay link, or Item ID in one place.';
-  searchInputLabel.textContent = 'eBay keyword, link, or Item ID';
-  input.placeholder = 'Keyword, eBay link, or Item ID';
-  input.setAttribute('aria-label', 'eBay keyword, link, or Item ID');
+  searchHeading.textContent = keyword ? 'Search all eBay' : 'Look up a listing';
+  searchDescription.textContent = keyword
+    ? 'Find current eBay listings by product name, model, or part number.'
+    : 'Paste an eBay listing link or enter an Item ID to see its details.';
+  searchInputLabel.textContent = keyword ? 'Product name or keywords' : 'eBay listing URL or Item ID';
+  input.placeholder = keyword ? 'Search any product, model, or part number' : 'Paste an eBay link or enter an Item ID';
+  input.setAttribute('aria-label', keyword ? 'Product name or keywords' : 'eBay listing URL or Item ID');
   searchButtonLabel.textContent = 'Search';
-  searchHint.textContent = 'Enter a keyword, eBay link, or Item ID to search automatically.';
+  searchHint.textContent = keyword
+    ? 'Use filters below to narrow results by category, condition, and price.'
+    : 'Search by listing link or Item ID. Paste either directly into this field.';
   marketNote.textContent = keyword ? 'Choose a marketplace for your keyword search.' : 'The marketplace is selected from the eBay link.';
   keywordFilters.hidden = !keyword || !input.value.trim();
 }
@@ -571,6 +575,11 @@ async function search(inputValue, requestedMarket = marketplace.value) {
 }
 
 input.addEventListener('input', () => setSearchMode(detectSearchMode(input.value)));
+searchModes.forEach(tab => tab.addEventListener('click', () => {
+  input.value = '';
+  setSearchMode(tab.dataset.searchMode);
+  input.focus();
+}));
 form.addEventListener('submit', event => { event.preventDefault(); search(input.value.trim(), marketplace.value); });
 
 compareAddButton.addEventListener('click', () => {
