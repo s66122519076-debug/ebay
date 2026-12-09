@@ -17,6 +17,7 @@ const client = await readFile(new URL('./client.js', import.meta.url));
 const searchPage = await readFile(new URL('./search.html', import.meta.url));
 const searchClient = await readFile(new URL('./search.js', import.meta.url));
 const searchStyles = await readFile(new URL('./search.css', import.meta.url));
+const redesignStyles = await readFile(new URL('./redesign.css', import.meta.url));
 let cached;
 let pending;
 const { API_RATE_LIMIT = '12', API_RATE_WINDOW_MS = '60000', API_GLOBAL_RATE_LIMIT = '60', EBAY_BROWSE_DAILY_BUDGET = '4500', EBAY_TRADING_DAILY_BUDGET = '4500', EBAY_OAUTH_DAILY_BUDGET = '900' } = process.env;
@@ -345,10 +346,11 @@ if (process.argv.includes('--check-token')) {
       res.writeHead(302, { Location: '/?mode=keyword#search-panel', 'Cache-Control': 'no-store' });
       return res.end();
     }
-    if (url.pathname === '/' || url.pathname === '/client.js' || url.pathname === '/search' || url.pathname === '/search.js' || url.pathname === '/search.css') {
+    if (url.pathname === '/' || url.pathname === '/client.js' || url.pathname === '/redesign.css' || url.pathname === '/search' || url.pathname === '/search.js' || url.pathname === '/search.css') {
       const assets = {
         '/': [page, 'text/html; charset=utf-8'],
         '/client.js': [client, 'text/javascript; charset=utf-8'],
+        '/redesign.css': [redesignStyles, 'text/css; charset=utf-8'],
         '/search': [searchPage, 'text/html; charset=utf-8'],
         '/search.js': [searchClient, 'text/javascript; charset=utf-8'],
         '/search.css': [searchStyles, 'text/css; charset=utf-8'],
