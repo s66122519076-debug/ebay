@@ -171,3 +171,11 @@ main:after{background-image:radial-gradient(ellipse 64% 18% at 94% 23%,rgba(225,
 .result-time{color:#505762!important;font-size:12px!important}
 .similar-status{color:#4f5660!important;font-size:12px!important}
 @media(max-width:760px){.intro{padding:13px 14px!important;margin-bottom:13px!important}.result-toolbar{padding:8px 10px}}
+
+/* Black page canvas with flowing red light behind the white content frames. */
+body{background:#070707!important;color:#f3f4f6}
+main{background:transparent!important;color:#f3f4f6}
+main:before{background-image:radial-gradient(ellipse 52% 15% at 89% 8%,transparent 58%,rgba(255,22,54,.9) 60%,rgba(104,0,18,.76) 61.5%,transparent 66%),radial-gradient(ellipse 47% 19% at 12% 31%,transparent 60%,rgba(247,18,48,.83) 62%,rgba(117,0,21,.72) 63.5%,transparent 68%),radial-gradient(ellipse 48% 18% at 88% 71%,transparent 59%,rgba(255,22,54,.82) 61%,rgba(111,0,18,.7) 62.5%,transparent 67%),radial-gradient(ellipse 55% 22% at 8% 93%,transparent 61%,rgba(245,19,49,.8) 63%,rgba(117,0,21,.68) 64.5%,transparent 69%);background-size:140% 140%;filter:blur(2px);opacity:.86}
+main:after{background-image:radial-gradient(ellipse 64% 18% at 94% 23%,rgba(226,0,32,.18),transparent 71%),radial-gradient(ellipse 60% 16% at 4% 63%,rgba(226,0,32,.2),transparent 72%),linear-gradient(112deg,transparent 42%,rgba(255,26,53,.08) 47%,rgba(241,13,42,.55) 49%,rgba(80,0,13,.64) 50%,rgba(255,30,58,.28) 53%,transparent 58%);background-size:150% 140%;filter:blur(5px);opacity:.72}
+.search-panel{border:1px solid #363638;background:#171719;box-shadow:0 8px 22px rgba(0,0,0,.28)}
+@media(max-width:760px){main:before{opacity:.7}main:after{opacity:.58}}
