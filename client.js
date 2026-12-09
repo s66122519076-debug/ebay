@@ -11,7 +11,6 @@ listingSearchMode?.remove();
 if (listingSearchMode) searchModes.splice(searchModes.indexOf(listingSearchMode), 1);
 if (productResearchMode) productResearchMode.textContent = 'Product Research';
 const searchHeading = document.querySelector('#search-heading');
-const searchDescription = document.querySelector('#search-description');
 const searchInputLabel = document.querySelector('#search-input-label');
 const searchButtonLabel = document.querySelector('#search-button-label');
 const searchHint = document.querySelector('#search-hint');
@@ -442,7 +441,6 @@ function setSearchMode(mode) {
     tab.setAttribute('aria-selected', String(active));
   }
   searchHeading.textContent = 'Search eBay';
-  searchDescription.textContent = 'Search by keyword, eBay link, or Item ID in one place.';
   searchInputLabel.textContent = 'eBay keyword, link, or Item ID';
   input.placeholder = 'Keyword, eBay link, or Item ID';
   input.setAttribute('aria-label', 'eBay keyword, link, or Item ID');
