@@ -115,3 +115,10 @@ body{font-size:15px}.topbar:before{font-size:11px}.drawer-section-title{font-siz
 .similar-sort select{min-height:38px;padding:0 30px 0 10px;border:1px solid #b9c2cd;border-radius:7px;background:#fff;color:#252a31;font:500 13px "IBM Plex Sans","IBM Plex Sans Thai",sans-serif;cursor:pointer}
 .similar-sort select:focus{outline:2px solid #dfe6ef;border-color:#7c8999}
 @media(max-width:760px){.discovery-title{font-size:14px!important}.discovery-price{font-size:22px!important}.discovery-meta,.fitment-summary,.fitment-unavailable{font-size:12px!important}.similar-sort{flex-wrap:wrap}.similar-sort select{min-height:40px;font-size:12px}}
+
+/* Show related listings as a clear, full-width vertical list. */
+.similar-section #similar-results{grid-template-columns:minmax(0,1fr)!important;gap:12px}
+.similar-section #similar-results .discovery-card{display:grid;grid-template-columns:180px minmax(0,1fr);min-height:174px}
+.similar-section #similar-results .discovery-image{height:auto;min-height:174px;border-right:1px solid #d1d6de;border-bottom:0}
+.similar-section #similar-results .discovery-copy{padding:15px 17px}
+@media(max-width:520px){.similar-section #similar-results .discovery-card{grid-template-columns:112px minmax(0,1fr);min-height:150px}.similar-section #similar-results .discovery-image{min-height:150px;padding:7px}.similar-section #similar-results .discovery-copy{padding:10px}.similar-section #similar-results .discovery-price{margin-top:5px}.similar-section #similar-results .discovery-actions{gap:5px;margin-top:9px}.similar-section #similar-results .discovery-actions>a,.similar-section #similar-results .discovery-actions>button{padding:0 7px!important;font-size:11px!important}}
