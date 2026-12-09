@@ -63,6 +63,35 @@ function element(tag, text, className) {
   return node;
 }
 
+const iconPaths = {
+  chart: '<path d="M4 19V5m0 14h16M8 15l3-4 3 2 5-6"/>',
+  tag: '<path d="M20 13 11 22l-9-9V2h11l9 9a2 2 0 0 1-2 2Z"/><circle cx="7" cy="7" r="1"/>',
+  store: '<path d="M3 10v10h18V10M3 10l2-6h14l2 6M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M9 20v-5h6v5"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>',
+  pin: '<path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
+  truck: '<path d="M3 6h11v12H3zM14 10h4l3 3v5h-7z"/><circle cx="7.5" cy="18" r="1.8"/><circle cx="17.5" cy="18" r="1.8"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  bookmark: '<path d="M6 4h12v17l-6-4-6 4z"/>',
+  compare: '<path d="M4 7h15l-3-3m4 13H5l3 3"/>',
+  down: '<path d="M12 4v15m-6-6 6 6 6-6"/>',
+  up: '<path d="M12 20V5m-6 6 6-6 6 6"/>',
+  equal: '<path d="M5 9h14M5 15h14"/>',
+};
+
+function icon(name, className = 'ui-icon') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false'); svg.classList.add(className);
+  svg.innerHTML = iconPaths[name] || iconPaths.chart;
+  return svg;
+}
+
+function iconLabel(name, text, className = 'icon-label') {
+  const label = element('span', '', className);
+  label.append(icon(name), element('span', text));
+  return label;
+}
+
 function secureUrl(value) {
   try {
     const url = new URL(value);
@@ -349,12 +378,12 @@ function render(item) {
   details.append(topLine, element('h2', item.title ?? 'Listing details'));
   if (item.price) details.append(element('p', money(item.price), 'listing-price'));
   const fields = element('dl', '', 'listing-details');
-  for (const [label, value] of [
-    ['Condition', item.condition], ['Seller', item.seller],
-    ['Seller feedback', item.feedback == null ? '' : item.feedback + '%'],
-    ['Item location', item.location], ['Shipping', money(item.shipping)],
-    ['Estimated quantity sold', item.soldQuantity == null ? '' : item.soldQuantity.toLocaleString()],
-  ]) if (value) fields.append(element('dt', label), element('dd', value));
+  for (const [name, label, value] of [
+    ['tag', 'Condition', item.condition], ['store', 'Seller', item.seller],
+    ['check', 'Seller feedback', item.feedback == null ? '' : item.feedback + '%'],
+    ['pin', 'Item location', item.location], ['truck', 'Shipping', money(item.shipping)],
+    ['chart', 'Estimated quantity sold', item.soldQuantity == null ? '' : item.soldQuantity.toLocaleString()],
+  ]) if (value) fields.append(iconLabel(name, label, 'detail-label'), element('dd', value));
   details.append(fields);
   appendCompatibleVehicles(details, item.compatibleVehicles);
   if (item.vehicleFitment?.length) {
@@ -415,14 +444,14 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
     copy.append(element('div', item.title || ('Item ' + item.id), 'discovery-title'));
     if (item.price) copy.append(element('p', money(item.price), 'discovery-price'));
     const metrics = element('div', '', 'discovery-metrics');
-    if (item.soldQuantity != null) metrics.append(element('span', 'Est. sold ' + Number(item.soldQuantity).toLocaleString(), 'sales-badge'));
-    else metrics.append(element('span', 'Sales data unavailable', 'sales-badge unavailable'));
+    if (item.soldQuantity != null) metrics.append(iconLabel('chart', 'Est. sold ' + Number(item.soldQuantity).toLocaleString(), 'sales-badge'));
+    else metrics.append(iconLabel('chart', 'Sales data unavailable', 'sales-badge unavailable'));
     const itemPrice = Number(item.price?.value), medianPrice = Number(marketMedian?.value);
     if (Number.isFinite(itemPrice) && Number.isFinite(medianPrice) && item.price?.currency === marketMedian.currency && medianPrice > 0) {
       const delta = itemPrice - medianPrice;
       const pct = Math.abs(delta / medianPrice * 100);
       const label = delta === 0 ? 'At market median' : (delta < 0 ? '−' : '+') + Math.abs(delta).toFixed(2) + ' (' + pct.toFixed(1) + '%) vs median';
-      metrics.append(element('span', label, 'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
+      metrics.append(iconLabel(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', label, 'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
     }
     copy.append(metrics);
     appendCompatibleVehicles(copy, item.compatibleVehicles);
@@ -430,8 +459,11 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
       const fitmentText = item.vehicleFitment.map(field => field.name + ': ' + field.value).join(' · ');
       copy.append(element('p', 'Compatible vehicle data: ' + fitmentText, 'fitment-summary'));
     } else if (isVehicleListing(item)) copy.append(element('p', 'Vehicle fitment details unavailable', 'fitment-unavailable'));
-    const meta = [item.condition, item.seller].filter(Boolean).join(' · ');
-    if (meta) copy.append(element('p', meta, 'discovery-meta'));
+    const meta = element('div', '', 'discovery-meta');
+    if (item.condition) meta.append(iconLabel('tag', item.condition));
+    if (item.seller) meta.append(iconLabel('store', item.seller));
+    if (item.location) meta.append(iconLabel('pin', item.location));
+    if (meta.childElementCount) copy.append(meta);
     const actions = element('div', '', 'discovery-actions');
     const link = secureUrl(item.link);
     if (link) {
