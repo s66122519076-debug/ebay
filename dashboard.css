@@ -70,3 +70,15 @@ body{font-size:15px}.topbar:before{font-size:11px}.drawer-section-title{font-siz
 .api-panel p:not(.api-panel-label){display:none!important}
 .api-panel{justify-content:space-between}
 .similar-heading p:not(.section-kicker){display:none!important}
+
+/* Increase separation between white cards and the light-gray workspace. */
+.api-panel,.empty-result,.listing-card,.listing-metric,.similar-section,.compare-search-panel,.history-panel,.compare-input-row,.compare-table-wrap{border-color:#c8cfd8!important}
+.api-panel,.empty-result{border-width:1.5px!important;box-shadow:0 2px 7px rgba(28,38,54,.055)!important}
+.listing-card{border-width:1.5px!important;box-shadow:0 3px 10px rgba(28,38,54,.07)!important}
+.listing-metric{border-width:1.5px!important;box-shadow:0 2px 6px rgba(28,38,54,.05)!important}
+.similar-section,.compare-search-panel,.history-panel{border-width:1.5px!important;box-shadow:0 3px 10px rgba(28,38,54,.06)!important}
+.discovery-card{border:1.5px solid #c8cfd8!important;box-shadow:0 2px 6px rgba(28,38,54,.05)!important}
+.discovery-card:hover{box-shadow:0 7px 16px rgba(28,38,54,.11)!important}
+.discovery-image{border-bottom:1px solid #d1d6de}
+.market-summary,.compare-input-row,.compare-table-wrap{border-width:1.5px!important}
+.compare-input-row{box-shadow:0 1px 3px rgba(28,38,54,.035)}
