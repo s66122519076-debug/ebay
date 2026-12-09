@@ -14,3 +14,6 @@ main{width:auto;max-width:none;margin:0 0 0 252px;padding:26px 34px 64px}.intro{
 /* Alignment refinements */
 .topbar .brand{left:-252px}.topnav a{color:#535760!important}.topnav a:hover,.topnav a[aria-current="page"]{color:#d51b34!important}.topnav button{border:1px solid #e0e2e5;border-radius:7px;background:#fff;color:#444951}.intro .eyebrow{font-size:0}.intro .eyebrow:after{content:"PRODUCT RESEARCH  /  SEARCH";font-size:9px}
 @media(max-width:760px){.topbar .brand{left:auto}}
+/* Keep the utility header quiet and make the marketplace control legible. */
+.topnav{display:none!important}.marketplace-picker{display:flex;align-items:center;gap:9px;color:#777c84;font-size:10px}.marketplace-picker label,.marketplace-picker span{color:#777c84}.marketplace-picker select,#marketplace{height:40px;min-width:165px;padding:0 11px;border:1px solid #e0e2e5;border-radius:9px;background:#fff;color:#262a30;font:500 12px "IBM Plex Sans","IBM Plex Sans Thai",sans-serif}.intro .eyebrow{display:none!important}
+@media(max-width:760px){.topnav{display:flex!important}}
