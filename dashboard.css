@@ -148,3 +148,13 @@ body{font-size:15px}.topbar:before{font-size:11px}.drawer-section-title{font-siz
 #watchlist-panel .watchlist-ebay{display:inline-flex!important;min-height:36px;align-items:center;justify-content:center;padding:0 13px;border:1px solid #c9152b;border-radius:6px;background:#e31b35;color:#fff!important;font-size:13px!important;font-weight:700;text-decoration:none;box-shadow:0 1px 3px rgba(120,10,30,.18)}
 #watchlist-panel .watchlist-ebay:hover{background:#c9152b;color:#fff!important}
 @media(max-width:600px){#watchlist-panel .watchlist-ebay{display:inline-flex!important;min-height:36px;font-size:12px!important}}
+
+/* Moving crimson light ribbons behind the content cards. */
+main{position:relative;isolation:isolate;background:transparent!important}
+main:before,main:after{content:"";position:absolute;z-index:-1;inset:0 -28px 0;display:block;pointer-events:none;border-radius:24px;background-repeat:no-repeat}
+main:before{background-image:radial-gradient(ellipse 52% 15% at 89% 8%,transparent 60%,rgba(223,21,48,.42) 61%,rgba(104,0,18,.2) 62%,transparent 66%),radial-gradient(ellipse 47% 19% at 12% 31%,transparent 62%,rgba(235,25,53,.34) 63%,rgba(117,0,21,.17) 64%,transparent 68%),radial-gradient(ellipse 48% 18% at 88% 71%,transparent 61%,rgba(220,20,47,.34) 62%,rgba(111,0,18,.16) 63%,transparent 67%),radial-gradient(ellipse 55% 22% at 8% 93%,transparent 63%,rgba(235,25,53,.3) 64%,rgba(117,0,21,.16) 65%,transparent 69%);background-size:125% 125%;filter:blur(1.5px);opacity:.72;transform:translate3d(0,0,0);animation:research-ribbon-drift 24s ease-in-out infinite alternate}
+main:after{background-image:radial-gradient(ellipse 64% 18% at 94% 23%,rgba(225,18,43,.1),transparent 71%),radial-gradient(ellipse 60% 16% at 4% 63%,rgba(225,18,43,.11),transparent 72%),linear-gradient(112deg,transparent 43%,rgba(255,255,255,.22) 47%,rgba(228,19,46,.15) 49%,rgba(80,0,13,.08) 50%,rgba(255,255,255,.16) 53%,transparent 58%);background-size:140% 130%;filter:blur(8px);opacity:.62;animation:research-glow-sweep 18s ease-in-out infinite alternate}
+@keyframes research-ribbon-drift{0%{background-position:0% 8%;transform:translate3d(-.4%,0,0) scale(1)}50%{background-position:45% 48%;transform:translate3d(.3%,-.4%,0) scale(1.012)}100%{background-position:100% 88%;transform:translate3d(.5%,.2%,0) scale(1.005)}}
+@keyframes research-glow-sweep{0%{background-position:0% 35%;transform:translate3d(-.4%,0,0)}100%{background-position:100% 65%;transform:translate3d(.5%,0,0)}}
+@media(max-width:760px){main:before,main:after{inset:0 -12px 0;border-radius:16px}main:before{opacity:.5}main:after{opacity:.4}}
+@media(prefers-reduced-motion:reduce){main:before,main:after{animation:none!important}}
