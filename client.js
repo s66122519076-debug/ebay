@@ -405,6 +405,7 @@ function render(item) {
 
 function detectSearchMode(value) {
   const query = String(value || '').trim();
+  if (!query) return 'listing';
   if (/^\d{9,15}$/.test(query)) return 'listing';
   if (/^(?:https?:\/\/)?(?:www\.)?ebay\.[a-z.]+\/itm\//i.test(query)) return 'listing';
   return 'keyword';
