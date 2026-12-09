@@ -25,6 +25,9 @@ const sortOrder = document.querySelector('#sort-order');
 const similarSection = document.querySelector('#similar-section');
 const similarResults = document.querySelector('#similar-results');
 const similarStatus = document.querySelector('#similar-status');
+const similarHeading = document.querySelector('.similar-heading');
+let similarItems = [];
+let similarMedian = null;
 const compareForm = document.querySelector('#compare-form');
 const compareInputGrid = document.querySelector('#compare-input-grid');
 const compareAddButton = document.querySelector('#compare-add');
@@ -502,6 +505,39 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
   }
 }
 
+function renderSortedSimilar() {
+  const sort = document.querySelector('#similar-sort')?.value || 'recommended';
+  const items = [...similarItems];
+  if (sort === 'price-asc' || sort === 'price-desc') {
+    const direction = sort === 'price-asc' ? 1 : -1;
+    items.sort((a, b) => {
+      const priceA = Number(a.price?.value), priceB = Number(b.price?.value);
+      const validA = Number.isFinite(priceA), validB = Number.isFinite(priceB);
+      if (validA !== validB) return validA ? -1 : 1;
+      return validA ? (priceA - priceB) * direction : 0;
+    });
+  }
+  renderDiscoveryCards(similarResults, items, 'View details', similarMedian);
+}
+
+function setupSimilarSort() {
+  if (!similarHeading || document.querySelector('#similar-sort')) return;
+  const controls = element('label', '', 'similar-sort');
+  controls.append(element('span', 'Sort by'));
+  const select = element('select');
+  select.id = 'similar-sort';
+  select.setAttribute('aria-label', 'Sort similar listings');
+  for (const [value, label] of [['recommended', 'Recommended'], ['price-asc', 'Price: low to high'], ['price-desc', 'Price: high to low']]) {
+    const option = element('option', label);
+    option.value = value;
+    select.append(option);
+  }
+  select.addEventListener('change', renderSortedSimilar);
+  controls.append(select);
+  similarHeading.insertBefore(controls, similarHeading.querySelector('.subtle-tag'));
+}
+setupSimilarSort();
+
 async function fetchKeywordResults(params, endpoint = '/api/search') {
   const response = await fetch(endpoint + '?' + params);
   const data = await response.json();
@@ -519,7 +555,9 @@ async function loadSimilar(item) {
     if (item.categoryId) params.set('categoryId', item.categoryId);
     const data = await fetchKeywordResults(params, '/api/similar');
     const items = data.items || [];
-    renderDiscoveryCards(similarResults, items, 'View details', data.marketMedian);
+    similarItems = items;
+    similarMedian = data.marketMedian;
+    renderSortedSimilar();
     renderMarketSummary(data.marketMedian, item.price);
     similarStatus.textContent = items.length ? 'The median is based on current asking prices from ' + (data.marketMedian?.sampleSize || 0) + ' similar listings, not completed sales.' : 'No similar listings were found in this marketplace.';
   } catch (error) {
