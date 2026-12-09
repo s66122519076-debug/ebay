@@ -420,18 +420,7 @@ function render(item) {
     visit.href = link; visit.target = '_blank'; visit.rel = 'noopener noreferrer'; footer.append(visit);
   }
   details.append(footer); card.append(details);
-  const metrics = element('section', '', 'listing-metrics');
-  for (const [label, value, icon] of [
-    ['Price', item.price ? money(item.price) : '—', 'tag'],
-    ['Shipping', item.shipping != null ? money(item.shipping) : 'Not provided', 'truck'],
-    ['Condition', item.condition || 'Not provided', 'tag'],
-    ['Seller rating', item.feedback != null ? item.feedback + '%' : 'Not provided', 'star'],
-  ]) {
-    const tile = element('div', '', 'listing-metric');
-    tile.append(iconText(icon, label, 'listing-metric-label'), element('strong', value));
-    metrics.append(tile);
-  }
-  result.replaceChildren(toolbar, card, metrics);
+  result.replaceChildren(toolbar, card);
 }
 
 function detectSearchMode(value) {
