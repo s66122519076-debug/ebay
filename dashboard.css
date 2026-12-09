@@ -122,3 +122,26 @@ body{font-size:15px}.topbar:before{font-size:11px}.drawer-section-title{font-siz
 .similar-section #similar-results .discovery-image{height:auto;min-height:174px;border-right:1px solid #d1d6de;border-bottom:0}
 .similar-section #similar-results .discovery-copy{padding:15px 17px}
 @media(max-width:520px){.similar-section #similar-results .discovery-card{grid-template-columns:112px minmax(0,1fr);min-height:150px}.similar-section #similar-results .discovery-image{min-height:150px;padding:7px}.similar-section #similar-results .discovery-copy{padding:10px}.similar-section #similar-results .discovery-price{margin-top:5px}.similar-section #similar-results .discovery-actions{gap:5px;margin-top:9px}.similar-section #similar-results .discovery-actions>a,.similar-section #similar-results .discovery-actions>button{padding:0 7px!important;font-size:11px!important}}
+
+/* Larger, higher-contrast text for listing details, saved items, and history. */
+.listing-details{font-size:15px!important;line-height:1.55}
+.listing-details dt{font-size:14px!important}
+.listing-details dd{font-size:15px!important}
+.listing-description{font-size:14px!important;line-height:1.65;color:#4e555f!important}
+.listing-source{font-size:12px!important;color:#555d67!important}
+.fitment-title{font-size:14px!important;font-weight:600}
+.fitment-chip{font-size:13px!important}
+.fitment-unavailable{font-size:14px!important;color:#4e555f!important}
+.history-heading h2{font-size:23px!important}
+.history-heading p{font-size:13px!important;color:#59616b!important}
+.history-name{font-size:14px!important;line-height:1.45;color:#262b31!important;white-space:normal;text-overflow:clip;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.history-meta{font-size:12px!important;line-height:1.45;color:#59616b!important}
+.history-price{font-size:13px!important;color:#a9142b!important;font-weight:700}
+.history-remove,.text-button{font-size:13px!important}
+.history-foot{font-size:12px!important;color:#444b54!important}
+#watchlist-panel .watchlist-open{font-size:15px!important;line-height:1.45;color:#252a30!important;white-space:normal;text-overflow:clip;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+#watchlist-panel .watchlist-open:hover{color:#a9142b!important}
+#watchlist-panel .watchlist-price{font-size:14px!important;color:#a9142b!important}
+#watchlist-panel .watchlist-meta{font-size:12px!important;color:#59616b!important}
+#watchlist-panel .watchlist-remove{font-size:18px!important;color:#59616b!important}
+@media(max-width:760px){.listing-details{font-size:14px!important}.listing-details dt{font-size:13px!important}.listing-details dd{font-size:14px!important}.history-name{font-size:13px!important}.history-meta{font-size:12px!important}#watchlist-panel .watchlist-open{font-size:14px!important}}
