@@ -17,6 +17,30 @@ function node(tag, text, className) {
   return item;
 }
 
+const iconPaths = {
+  chart: '<path d="M4 19V5m0 14h16M8 15l3-4 3 2 5-6"/>',
+  tag: '<path d="M20 13 11 22l-9-9V2h11l9 9a2 2 0 0 1-2 2Z"/><circle cx="7" cy="7" r="1"/>',
+  store: '<path d="M3 10v10h18V10M3 10l2-6h14l2 6M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M9 20v-5h6v5"/>',
+  pin: '<path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
+  down: '<path d="M12 4v15m-6-6 6 6 6-6"/>',
+  up: '<path d="M12 20V5m-6 6 6-6 6 6"/>',
+  equal: '<path d="M5 9h14M5 15h14"/>',
+};
+
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false'); svg.classList.add('ui-icon');
+  svg.innerHTML = iconPaths[name] || iconPaths.chart;
+  return svg;
+}
+
+function iconLabel(name, text, className = 'icon-label') {
+  const label = node('span', null, className);
+  label.append(icon(name), node('span', text));
+  return label;
+}
+
 function safeUrl(value) {
   try { const url = new URL(value); return url.protocol === 'https:' ? url.href : null; }
   catch { return null; }
@@ -75,17 +99,20 @@ function renderCards(items, median) {
     else copy.append(node('div', item.title || `Item ${item.id}`, 'title'));
     copy.append(node('p', price(item.price), 'price'));
     const line = node('div', null, 'line-meta');
-    line.append(node('span', item.soldQuantity == null ? 'Sales data unavailable' : `Estimated sold: ${Number(item.soldQuantity).toLocaleString()}`, `pill ${item.soldQuantity == null ? 'no-data' : 'sales'}`));
+    line.append(iconLabel('chart', item.soldQuantity == null ? 'Sales data unavailable' : `Estimated sold: ${Number(item.soldQuantity).toLocaleString()}`, `pill ${item.soldQuantity == null ? 'no-data' : 'sales'}`));
     const amount = Number(item.price?.value), mid = Number(median?.value);
     if (Number.isFinite(amount) && Number.isFinite(mid) && item.price.currency === median.currency && mid > 0) {
       const delta = amount - mid;
       const percent = Math.abs(delta / mid * 100);
       const text = delta === 0 ? 'At market median' : `${delta < 0 ? '−' : '+'}${Math.abs(delta).toFixed(2)} (${percent.toFixed(1)}%) vs median`;
-      line.append(node('span', text, `delta ${delta < 0 ? 'below' : delta > 0 ? 'above' : 'at'}`));
+      line.append(iconLabel(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', text, `delta ${delta < 0 ? 'below' : delta > 0 ? 'above' : 'at'}`));
     }
     copy.append(line);
-    const meta = [item.condition, item.seller, item.location].filter(Boolean).join(' · ');
-    if (meta) copy.append(node('p', meta, 'meta'));
+    const meta = node('div', null, 'meta');
+    if (item.condition) meta.append(iconLabel('tag', item.condition));
+    if (item.seller) meta.append(iconLabel('store', item.seller));
+    if (item.location) meta.append(iconLabel('pin', item.location));
+    if (meta.childElementCount) copy.append(meta);
     appendCompatibleVehicles(copy, item.compatibleVehicles);
     if (item.vehicleFitment?.length) {
       copy.append(node('p', `Vehicle fitment from listing: ${item.vehicleFitment.map(field => `${field.name}: ${field.value}`).join(' · ')}`, 'fitment'));
