@@ -158,3 +158,6 @@ main:after{background-image:radial-gradient(ellipse 64% 18% at 94% 23%,rgba(225,
 @keyframes research-glow-sweep{0%{background-position:0% 35%;transform:translate3d(-.4%,0,0)}100%{background-position:100% 65%;transform:translate3d(.5%,0,0)}}
 @media(max-width:760px){main:before,main:after{inset:0 -12px 0;border-radius:16px}main:before{opacity:.5}main:after{opacity:.4}}
 @media(prefers-reduced-motion:reduce){main:before,main:after{animation:none!important}}
+/* Keep the navigation rail solid black; motion is limited to the page backdrop. */
+.app-drawer{background:#111!important;background-image:none!important}
+.app-drawer:before,.app-drawer:after{display:none!important;animation:none!important;background:none!important}
