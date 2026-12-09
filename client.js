@@ -5,6 +5,11 @@ const button = form.querySelector('button');
 const input = form.querySelector('input[name="input"]');
 const marketplace = document.querySelector('#marketplace');
 const searchModes = [...document.querySelectorAll('[data-search-mode]')];
+const listingSearchMode = searchModes.find(tab => tab.dataset.searchMode === 'listing');
+const productResearchMode = searchModes.find(tab => tab.dataset.searchMode === 'keyword');
+listingSearchMode?.remove();
+if (listingSearchMode) searchModes.splice(searchModes.indexOf(listingSearchMode), 1);
+if (productResearchMode) productResearchMode.textContent = 'Product Research';
 const searchHeading = document.querySelector('#search-heading');
 const searchDescription = document.querySelector('#search-description');
 const searchInputLabel = document.querySelector('#search-input-label');
@@ -394,7 +399,7 @@ function setSearchMode(mode) {
   searchMode = mode;
   const keyword = mode === 'keyword';
   for (const tab of searchModes) {
-    const active = tab.dataset.searchMode === mode;
+    const active = searchModes.length === 1 || tab.dataset.searchMode === mode;
     tab.classList.toggle('is-active', active);
     tab.setAttribute('aria-selected', String(active));
   }
