@@ -517,3 +517,25 @@ body.feature-mode .feature-banner .feature-close:focus-visible{outline:3px solid
 /* Give the Product Finder name clear hierarchy in the header. */
 .brand-copy strong{font-size:24px!important;font-weight:800!important;letter-spacing:.015em!important;line-height:1.12!important;color:#171916!important}
 @media(max-width:680px){.brand-copy strong{font-size:19px!important;letter-spacing:.01em!important}}
+
+
+/* Improve readability for product facts and supporting details. */
+.section-kicker{font-size:12px!important}
+.listing-placeholder{font-size:14px!important;line-height:1.55!important}
+.listing-details dt{font-size:14px!important}
+.listing-details dd{font-size:15px!important}
+.listing-description{font-size:15px!important;line-height:1.7!important}
+.listing-source{font-size:13px!important}
+.listing-metric-label{font-size:14px!important}
+.listing-metric strong{font-size:17px!important}
+.similar-heading p:not(.section-kicker),.compare-intro{font-size:14px!important}
+.similar-status{font-size:14px!important}
+.discovery-meta{font-size:14px!important;line-height:1.5!important}
+.sales-badge,.market-delta{font-size:13px!important}
+.result-title{font-size:14px!important;line-height:1.45!important}
+.result-time{font-size:13px!important}
+.market-badge{font-size:12px!important}
+.history-name{font-size:14px!important}
+.history-meta,.watchlist-meta,.history-foot{font-size:13px!important;line-height:1.5!important}
+.empty-result p{font-size:14px!important;line-height:1.55!important}
+.similar-heading select{font-size:14px!important}
