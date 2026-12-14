@@ -737,3 +737,69 @@ calculateProductCost();
 addCompareSlot(1);
 addCompareSlot(2);
 setSearchMode(detectSearchMode(input.value));
+
+
+/* Add sold counts and an explicit difference column to listing comparisons. */
+const renderCompareTableBase = renderCompareTable;
+renderCompareTable = function renderCompareTableWithDifferences(items) {
+  renderCompareTableBase(items);
+  const table = compareResult.querySelector('.compare-table');
+  if (!table || !Array.isArray(items) || items.length < 2) return;
+  const headerRow = table.querySelector('thead tr');
+  headerRow.append(element('th', 'Difference', 'compare-difference-heading'));
+  const body = table.querySelector('tbody');
+  const itemRows = [...body.querySelectorAll('tr')];
+  const rowLabel = row => row.querySelector('th')?.textContent.replace(/\s+/g, ' ').trim().toLowerCase() || '';
+  const soldRow = element('tr');
+  const soldTerm = element('th');
+  soldTerm.append(iconText('package', 'Sold', 'compare-field-label'));
+  soldRow.append(soldTerm);
+  for (const item of items) {
+    const sold = Number(item.soldQuantity);
+    soldRow.append(element('td', item.soldQuantity == null || !Number.isFinite(sold) ? 'Not provided' : sold.toLocaleString() + ' sold'));
+  }
+  const locationRow = itemRows.find(row => rowLabel(row) === 'item location');
+  if (locationRow) body.insertBefore(soldRow, locationRow); else body.append(soldRow);
+  const allRows = [...body.querySelectorAll('tr')];
+  const numericDiff = (entries, format, higherText) => {
+    const valid = entries.map((entry, index) => entry && Number.isFinite(entry.value) ? { ...entry, index } : null).filter(Boolean);
+    if (valid.length < 2) return { value: 'Not provided', note: '' };
+    const currencies = new Set(valid.map(entry => entry.currency || ''));
+    if (currencies.size > 1) return { value: 'Mixed currencies', note: 'Convert before comparing' };
+    valid.sort((a, b) => a.value - b.value);
+    const low = valid[0], high = valid[valid.length - 1], delta = high.value - low.value;
+    if (!delta) return { value: format(0, low.currency), note: 'Same value' };
+    return { value: format(delta, low.currency), note: higherText(high.index) };
+  };
+  const moneyEntry = value => value?.value != null && Number.isFinite(Number(value.value)) ? { value: Number(value.value), currency: value.currency || '' } : null;
+  const totalEntry = item => {
+    const price = Number(item.price?.value), shipping = Number(item.shipping?.value);
+    if (!Number.isFinite(price) || !Number.isFinite(shipping) || item.price?.currency !== item.shipping?.currency) return null;
+    return { value: price + shipping, currency: item.price.currency || '' };
+  };
+  const differenceFor = label => {
+    const productName = index => 'Product ' + String(index + 1).padStart(2, '0');
+    const currencyMoney = value => value.toFixed(2) + (arguments[1] ? ' ' + arguments[1] : '');
+    if (label === 'price') return numericDiff(items.map(item => moneyEntry(item.price)), (value, currency) => value.toFixed(2) + (currency ? ' ' + currency : ''), index => productName(index) + ' costs more');
+    if (label === 'shipping') return numericDiff(items.map(item => moneyEntry(item.shipping)), (value, currency) => value.toFixed(2) + (currency ? ' ' + currency : ''), index => productName(index) + ' shipping is higher');
+    if (label === 'price + shipping') return numericDiff(items.map(totalEntry), (value, currency) => value.toFixed(2) + (currency ? ' ' + currency : ''), index => productName(index) + ' total is higher');
+    if (label === 'seller feedback') return numericDiff(items.map(item => item.feedback == null || !Number.isFinite(Number(item.feedback)) ? null : { value: Number(item.feedback), currency: '%' }), (value) => value.toFixed(1) + ' pp', index => productName(index) + ' feedback is higher');
+    if (label === 'sold') return numericDiff(items.map(item => item.soldQuantity == null || !Number.isFinite(Number(item.soldQuantity)) ? null : { value: Number(item.soldQuantity), currency: 'sold' }), value => Math.round(value).toLocaleString() + ' sold', index => productName(index) + ' has more sold');
+    const values = items.map(item => {
+      if (label === 'condition') return item.condition || '';
+      if (label === 'seller') return item.seller || '';
+      if (label === 'item location') return item.location || '';
+      return '';
+    });
+    const same = values.every(value => value.toLowerCase() === values[0].toLowerCase());
+    return { value: same ? 'Same' : 'Different', note: '' };
+  };
+  for (const row of allRows) {
+    const label = rowLabel(row);
+    const diff = differenceFor(label);
+    const cell = element('td', '', 'compare-difference-cell');
+    cell.append(element('strong', diff.value, 'compare-difference-value'));
+    if (diff.note) cell.append(element('span', diff.note, 'compare-difference-direction'));
+    row.append(cell);
+  }
+};
