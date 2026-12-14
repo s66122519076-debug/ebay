@@ -255,3 +255,6 @@ main:after{background-image:linear-gradient(112deg,transparent 42%,rgba(255,26,5
 
 /* Remove the copy shadow as requested. */
 .hero-landing h1,.intro.hero-landing h1,.hero-landing .intro-copy{text-shadow:none!important}
+
+/* The replacement photo already has the intended exposure. */
+.hero-landing .hero-car{filter:none!important}
