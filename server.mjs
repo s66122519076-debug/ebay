@@ -24,6 +24,7 @@ const searchPage = await readFile(new URL('./search.html', import.meta.url));
 const searchClient = await readFile(new URL('./search.js', import.meta.url));
 const searchStyles = await readFile(new URL('./search.css', import.meta.url));
 const dashboardStyles = await readFile(new URL('./dashboard.css', import.meta.url));
+const heroCar = Buffer.from((await readFile(new URL('./hero-car.webp.base64', import.meta.url), 'utf8')).trim(), 'base64');
 let cached;
 let pending;
 
@@ -322,7 +323,7 @@ if (process.argv.includes('--check-token')) {
       res.writeHead(302, { Location: '/?mode=keyword#search-panel', 'Cache-Control': 'no-store' });
       return res.end();
     }
-    if (url.pathname === '/' || url.pathname === '/client.js' || url.pathname === '/search' || url.pathname === '/search.js' || url.pathname === '/search.css' || url.pathname === '/dashboard.css') {
+    if (url.pathname === '/' || url.pathname === '/client.js' || url.pathname === '/search' || url.pathname === '/search.js' || url.pathname === '/search.css' || url.pathname === '/dashboard.css' || url.pathname === '/hero-car.webp') {
       const assets = {
         '/': [page, 'text/html; charset=utf-8'],
         '/client.js': [client, 'text/javascript; charset=utf-8'],
@@ -330,6 +331,7 @@ if (process.argv.includes('--check-token')) {
         '/search.js': [searchClient, 'text/javascript; charset=utf-8'],
         '/search.css': [searchStyles, 'text/css; charset=utf-8'],
         '/dashboard.css': [dashboardStyles, 'text/css; charset=utf-8'],
+        '/hero-car.webp': [heroCar, 'image/webp'],
       };
       res.writeHead(200, { 'Content-Type': assets[url.pathname][1] });
       return res.end(assets[url.pathname][0]);
