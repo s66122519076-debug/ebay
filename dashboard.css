@@ -496,3 +496,19 @@ body.feature-mode #cost-calculator-panel input::placeholder{color:#59636e!import
 body.feature-mode .feature-banner .feature-close{position:absolute;z-index:5;top:14px;right:18px;width:40px;height:40px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.8);border-radius:50%;background:#f5f9d8;color:#202329;font:400 26px/1 Arial,sans-serif;text-decoration:none;box-shadow:0 2px 8px rgba(16,24,40,.16);transition:transform .18s,background .18s}
 body.feature-mode .feature-banner .feature-close:hover{transform:scale(1.06);background:#d7ff00}
 body.feature-mode .feature-banner .feature-close:focus-visible{outline:3px solid #d7ff00;outline-offset:2px}
+
+
+/* Visible loading feedback when navigating between pages */
+.pf-page-loading{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;gap:12px;background:rgba(238,240,242,.8);backdrop-filter:blur(3px);color:#202329;font-size:15px;font-weight:700;letter-spacing:.03em}
+.pf-page-loading[hidden]{display:none!important}
+.pf-page-loading__spinner{width:34px;height:34px;flex:0 0 34px;border:4px solid #dce2e7;border-top-color:#d7ff00;border-right-color:#d7ff00;border-radius:50%;animation:pf-page-spin .72s linear infinite}
+@keyframes pf-page-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.pf-page-loading__spinner{animation-duration:1.6s}}
+
+
+/* Visible loading feedback when navigating between pages */
+.pf-page-loading{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;gap:12px;background:rgba(238,240,242,.8);backdrop-filter:blur(3px);color:#202329;font-size:15px;font-weight:700;letter-spacing:.03em}
+.pf-page-loading[hidden]{display:none!important}
+.pf-page-loading__spinner{width:34px;height:34px;flex:0 0 34px;border:4px solid #dce2e7;border-top-color:#d7ff00;border-right-color:#d7ff00;border-radius:50%;animation:pf-page-spin .72s linear infinite}
+@keyframes pf-page-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.pf-page-loading__spinner{animation-duration:1.6s}}
