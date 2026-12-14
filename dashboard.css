@@ -464,3 +464,9 @@ main,.history-only main{background:transparent!important}
 .hero-actions .hero-primary{min-width:210px!important;min-height:60px!important;padding:0 22px!important;gap:30px!important;font-size:13px!important;font-weight:800!important;letter-spacing:.09em!important}
 .hero-actions .hero-primary span{font-size:18px!important;font-weight:700!important}
 @media(max-width:760px){.hero-actions .hero-primary{min-width:180px!important;min-height:54px!important;padding:0 18px!important;gap:23px!important;font-size:12px!important}.hero-actions .hero-primary span{font-size:17px!important}}
+
+
+/* Use cyan for sold quantity, while seller feedback stays lime. */
+.listing-details .detail-highlight.detail-sold{border-color:#58cde4!important;background:rgba(35,151,181,.2)!important;color:#a1efff!important}
+.listing-details dd.detail-highlight.detail-sold{color:#76e0f5!important}
+.listing-details .detail-term.detail-highlight.detail-sold .data-icon{color:#76e0f5!important}
