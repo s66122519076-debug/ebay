@@ -189,3 +189,23 @@ window.addEventListener('resize',()=>{if(!drawer.classList.contains('is-open')){
  }
 })();
 </script>
+
+<script>
+(()=>{
+ const shortcuts=document.querySelector('.tool-shortcuts');
+ if(!shortcuts)return;
+ const tools=[
+  ['a[href="#compare-panel"]','Compare listings','Compare eBay items side by side','<path d="M7 7h13m-3-3 3 3-3 3M17 17H4m3-3-3 3 3 3"/>'],
+  ['a[data-open-history]','Search history','Review searches on this device','<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>'],
+  ['a[data-open-watchlist]','Saved items','Save items to view again later','<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1-4.4-4.3 6.1-.9z"/>'],
+  ['a[data-open-cost]','Cost calculator','Estimate item price and shipping','<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8v3H8zM8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01M16 17h.01"/>']
+ ];
+ for(const [selector,label,description,shape] of tools){
+  const link=shortcuts.querySelector(selector);
+  if(!link)continue;
+  link.setAttribute('aria-label',label+'. '+description);
+  link.setAttribute('title',label+'. '+description);
+  link.innerHTML='<span class="shortcut-icon" aria-hidden="true"><svg viewBox="0 0 24 24">'+shape+'</svg></span><span class="shortcut-copy"><strong>'+label+'</strong><span>'+description+'</span></span>';
+ }
+})();
+</script>
