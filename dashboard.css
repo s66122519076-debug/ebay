@@ -441,3 +441,20 @@ main,.history-only main{background:transparent!important}
 .listing-description{color:#edf1f4!important;font-size:14px!important;line-height:1.65!important}
 .listing-source{color:#d4dce1!important;font-size:12px!important}
 @media(max-width:760px){.listing-details{grid-template-columns:minmax(130px,40%) minmax(0,1fr)!important;gap:8px 10px!important}.listing-details .detail-term{font-size:14px!important}.listing-details dd{font-size:15px!important}.listing-details dd.detail-highlight{font-size:17px!important}}
+
+
+/* Make the listing toolbar and card-level save action easy to see. */
+.result-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px!important;padding:11px 14px!important;border:1px solid #9ba5ae!important;border-radius:8px!important;background:#f7f9fa!important;box-shadow:0 1px 3px rgba(24,34,43,.08)!important}
+.result-title{color:#26313a!important;font-size:13px!important;font-weight:800!important;letter-spacing:.07em!important}
+.result-time{color:#424c55!important;font-size:13px!important;font-weight:600!important}
+.result-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.result-toolbar .action-button{min-height:38px!important;padding:0 12px!important;border:1px solid #717d87!important;border-radius:6px!important;background:#fff!important;color:#26313a!important;box-shadow:none!important;font-size:13px!important;font-weight:700!important}
+.result-toolbar .watch-toggle{border-color:#c6df00!important;background:#dcf500!important;color:#20260e!important;font-weight:800!important}
+.result-toolbar .watch-toggle.is-saved{border-color:#78910b!important;background:#e8f4b8!important;color:#34420b!important}
+.listing-footer{align-items:center!important}
+.listing-footer-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.listing-save-button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 16px!important;border:1px solid #d2ef00!important;border-radius:5px!important;background:#d8f300!important;color:#20260e!important;font-size:14px!important;font-weight:800!important;text-decoration:none;cursor:pointer;box-shadow:0 1px 3px rgba(30,42,0,.18)}
+.listing-save-button:hover{border-color:#bcd800!important;background:#e5fa45!important;color:#20260e!important}
+.listing-save-button.is-saved{border-color:#849d12!important;background:#eef7ce!important;color:#34420b!important}
+.listing-save-button:focus-visible,.result-toolbar .action-button:focus-visible{outline:3px solid #829b00!important;outline-offset:2px}
+@media(max-width:760px){.result-toolbar{align-items:flex-start!important;flex-direction:column!important}.result-actions{width:100%}.listing-footer{align-items:flex-start!important;flex-direction:column!important}.listing-footer-actions{width:100%}.listing-footer-actions .listing-save-button,.listing-footer-actions .open-ebay{min-height:44px}}
