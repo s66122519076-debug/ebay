@@ -567,3 +567,7 @@ body.feature-mode .feature-banner .feature-close:focus-visible{outline:3px solid
 
 /* Keep listing details and related listing text in the same sans-serif family. */
 #result,#result *,#listing-details,#listing-details *,.listing-content,.listing-content *,.listing-details,.listing-details *,.similar-section,.similar-section *,#similar-results,#similar-results *, .discovery-card,.discovery-card *{font-family:"IBM Plex Sans","IBM Plex Sans Thai",Arial,sans-serif!important}
+
+
+/* Use one consistent sans-serif family for all interface text. Keep the eBay wordmark unchanged. */
+main,main *,.topbar .brand-copy,.topbar .brand-copy *,.topbar .header-actions,.topbar .header-actions *,.app-drawer,.app-drawer *{font-family:"IBM Plex Sans","IBM Plex Sans Thai",Arial,sans-serif!important}
