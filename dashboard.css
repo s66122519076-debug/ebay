@@ -470,3 +470,23 @@ main,.history-only main{background:transparent!important}
 .listing-details .detail-highlight.detail-sold{border-color:#58cde4!important;background:rgba(35,151,181,.2)!important;color:#a1efff!important}
 .listing-details dd.detail-highlight.detail-sold{color:#76e0f5!important}
 .listing-details .detail-term.detail-highlight.detail-sold .data-icon{color:#76e0f5!important}
+
+
+/* Clear, high-contrast fields on the Compare page */
+body.feature-mode #compare-panel .compare-input-label{color:#252a30!important;font-size:14px!important;font-weight:700!important}
+body.feature-mode #compare-panel .compare-input-label input,body.feature-mode #compare-panel .compare-input-label select{background:#fff!important;color:#202329!important;border:1px solid #8b949e!important;opacity:1!important}
+body.feature-mode #compare-panel .compare-input-label input::placeholder{color:#59636e!important;opacity:1!important}
+
+/* Full-width, readable layout for all four tool pages */
+body.feature-mode main{width:100%!important;max-width:none!important;margin:0!important;padding:0 0 36px!important}
+body.feature-mode .feature-pages{width:100%!important;max-width:none!important;border-radius:0!important;border-left:0!important;border-right:0!important}
+body.feature-mode .feature-banner,body.feature-mode .feature-tabs{width:100%!important;border-radius:0!important}
+body.feature-mode .feature-content{color:#202329!important;padding:clamp(20px,3vw,40px) clamp(18px,3vw,48px)!important}
+body.feature-mode .feature-content h2,body.feature-mode .feature-content h3,body.feature-mode .feature-content strong{color:#171a1e!important}
+body.feature-mode #history-panel .history-entry,body.feature-mode #history-panel .history-name{color:#202329!important}
+body.feature-mode #history-panel .history-meta{color:#59636e!important}
+body.feature-mode #watchlist-panel .watchlist-open{color:#202329!important}
+body.feature-mode #watchlist-panel .watchlist-meta{color:#59636e!important}
+body.feature-mode #cost-calculator-panel .cost-fields label{color:#303840!important}
+body.feature-mode #cost-calculator-panel input,body.feature-mode #cost-calculator-panel select{color:#202329!important;background:#fff!important;border-color:#a8b0b8!important}
+body.feature-mode #cost-calculator-panel input::placeholder{color:#59636e!important;opacity:1!important}
