@@ -431,12 +431,6 @@ function render(item) {
   const footer = element('div', '', 'listing-footer');
   footer.append(element('span', item.compatibleVehicles?.length ? 'Source: eBay Browse API and Trading API' : 'Source: eBay Browse API', 'listing-source'));
   const footerActions = element('div', '', 'listing-footer-actions');
-  const saveInCard = element('button', '', 'listing-save-button watch-toggle');
-  saveInCard.type = 'button';
-  saveInCard.dataset.watchCurrent = '';
-  if (item.id) updateWatchButton(saveInCard, item.id, true);
-  else { saveInCard.textContent = '☆ Save item'; saveInCard.disabled = true; }
-  footerActions.append(saveInCard);
   const link = secureUrl(item.link);
   if (link) {
     const visit = element('a', 'Open on eBay ↗', 'open-ebay');
