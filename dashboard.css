@@ -342,3 +342,15 @@ main:before,main:after,.app-drawer:before,.app-drawer:after{display:none!importa
 
 /* Cool mountain-sky tones connect the workspace to the hero image. */
 body{background:radial-gradient(ellipse at 82% 0%,rgba(199,156,159,.12),transparent 42%),linear-gradient(180deg,#dce5ec 0%,#e6e8e6 48%,#dbe3e9 100%)!important}
+
+
+/* Fit two listings and their difference into one comparison table. */
+.compare-difference-card{display:none!important}
+.compare-table{width:100%;min-width:820px;table-layout:fixed}
+.compare-table th:first-child,.compare-table td:first-child{width:128px}
+.compare-table th.compare-difference-heading,.compare-table td.compare-difference-cell{width:210px}
+.compare-table th.compare-difference-heading{color:#59651a;font-size:11px;letter-spacing:.08em}
+.compare-table td.compare-difference-cell{background:#f4f7e6;vertical-align:middle}
+.compare-difference-value{display:block;color:#26300c;font-size:13px;font-weight:700;line-height:1.4}
+.compare-difference-direction{display:block;margin-top:3px;color:#6d7068;font-size:10px;line-height:1.4}
+@media(max-width:680px){.compare-table{min-width:780px}.compare-table th:first-child,.compare-table td:first-child{width:105px}.compare-table th.compare-difference-heading,.compare-table td.compare-difference-cell{width:190px}.compare-difference-value{font-size:12px}}
