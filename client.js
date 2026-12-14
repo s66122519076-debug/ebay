@@ -401,10 +401,19 @@ function render(item) {
   const detailIcons = { Condition: 'tag', Seller: 'user', 'Seller feedback': 'star', 'Item location': 'pin', Shipping: 'truck', 'Estimated quantity sold': 'package' };
   for (const [label, value] of [
     ['Condition', item.condition], ['Seller', item.seller],
-    ['Seller feedback', item.feedback == null ? '' : item.feedback + '%'],
     ['Item location', item.location], ['Shipping', money(item.shipping)],
     ['Estimated quantity sold', item.soldQuantity == null ? '' : item.soldQuantity.toLocaleString()],
-  ]) if (value) fields.append(iconText(detailIcons[label], label, 'detail-term'), element('dd', value));
+    ['Seller feedback', item.feedback == null ? '' : item.feedback + '%'],
+  ]) if (value) {
+    const emphasized = label === 'Seller feedback' || label === 'Estimated quantity sold';
+    const term = iconText(detailIcons[label], label, 'detail-term');
+    const data = element('dd', value);
+    if (emphasized) {
+      term.classList.add('detail-highlight');
+      data.classList.add('detail-highlight');
+    }
+    fields.append(term, data);
+  }
   details.append(fields);
   appendCompatibleVehicles(details, item.compatibleVehicles);
   if (item.vehicleFitment?.length) {
