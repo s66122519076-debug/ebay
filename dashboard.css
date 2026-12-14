@@ -490,3 +490,9 @@ body.feature-mode #watchlist-panel .watchlist-meta{color:#59636e!important}
 body.feature-mode #cost-calculator-panel .cost-fields label{color:#303840!important}
 body.feature-mode #cost-calculator-panel input,body.feature-mode #cost-calculator-panel select{color:#202329!important;background:#fff!important;border-color:#a8b0b8!important}
 body.feature-mode #cost-calculator-panel input::placeholder{color:#59636e!important;opacity:1!important}
+
+
+/* Clear X control for tool pages */
+body.feature-mode .feature-banner .feature-close{position:absolute;z-index:5;top:14px;right:18px;width:40px;height:40px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.8);border-radius:50%;background:#f5f9d8;color:#202329;font:400 26px/1 Arial,sans-serif;text-decoration:none;box-shadow:0 2px 8px rgba(16,24,40,.16);transition:transform .18s,background .18s}
+body.feature-mode .feature-banner .feature-close:hover{transform:scale(1.06);background:#d7ff00}
+body.feature-mode .feature-banner .feature-close:focus-visible{outline:3px solid #d7ff00;outline-offset:2px}
