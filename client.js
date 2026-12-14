@@ -413,6 +413,10 @@ function render(item) {
       term.classList.add('detail-highlight');
       data.classList.add('detail-highlight');
     }
+    if (label === 'Estimated quantity sold') {
+      term.classList.add('detail-sold');
+      data.classList.add('detail-sold');
+    }
     fields.append(term, data);
   }
   details.append(fields);
