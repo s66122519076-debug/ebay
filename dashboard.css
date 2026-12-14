@@ -382,3 +382,12 @@ input,select,textarea{font-size:15px;line-height:1.5}
 .compare-table tbody tr:first-child td:not(.compare-difference-cell),.compare-table tbody tr:nth-child(3) td:not(.compare-difference-cell){font-weight:700;color:#252a2d}
 .listing-price,.discovery-price{font-size:28px;line-height:1.2;font-weight:800}
 @media(max-width:680px){body{font-size:15px}.panel-heading h2{font-size:24px}.panel-heading p,.intro-copy,.compare-intro,.similar-heading p:not(.section-kicker),.history-heading p,.empty-result p,.listing-description{font-size:14px}.field-label,.compare-input-label{font-size:13px}.compare-table{font-size:14px}.compare-table tbody td{font-size:14px}.compare-product-link{font-size:14px}.compare-difference-value{font-size:14px}.compare-difference-direction{font-size:12px}.tool-shortcut--icon .shortcut-copy strong{font-size:14px}.tool-shortcut--icon .shortcut-copy span{font-size:12px}.listing-price,.discovery-price{font-size:26px}}
+
+
+/* Restore strong contrast inside the dark eBay search panel. */
+.search-panel{color:#f4f6f7}
+.search-panel h2,.search-panel .panel-heading h2{color:#f8fafc!important}
+.search-panel p,.search-panel label,.search-panel .field-label,.search-panel .search-footer,.search-panel .api-badge,.search-panel .subtle-tag{color:#d9dfe3!important}
+.search-panel .subtle-tag{background:#272927!important;border-color:#42463e!important}
+.search-panel input,.search-panel select,.search-panel textarea{background:#fff!important;color:#24292e!important}
+.search-panel .search-button{color:#20231c!important}
