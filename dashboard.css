@@ -224,3 +224,6 @@ main:after{background-image:linear-gradient(112deg,transparent 42%,rgba(255,26,5
 
 /* Blend only the inner photo edge into the hero, keeping the car crisp. */
 .hero-landing .hero-car{-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 8%,#000 100%)!important;mask-image:linear-gradient(90deg,transparent 0%,#000 8%,#000 100%)!important}
+
+/* Extend the subtle blend across the inner edge only. */
+.hero-landing .hero-car{-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 16%,#000 100%)!important;mask-image:linear-gradient(90deg,transparent 0%,#000 16%,#000 100%)!important}
