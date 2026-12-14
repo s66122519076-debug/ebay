@@ -154,3 +154,16 @@ window.addEventListener('resize',()=>{if(!drawer.classList.contains('is-open')){
 </body>
 
 <script>document.title="Product Finder";const brand=document.querySelector(".brand-copy strong");if(brand)brand.textContent="Product Finder";const drawerBrand=document.querySelector(".drawer-title strong");if(drawerBrand)drawerBrand.textContent="Product Finder";const brandLink=document.querySelector(".brand");if(brandLink)brandLink.setAttribute("aria-label","Product Finder home");</script>
+
+<script>
+(()=>{
+ const nav=document.querySelector('.site-nav');
+ const shortcuts=document.querySelector('.tool-shortcuts');
+ if(!nav||!shortcuts)return;
+ const compare=nav.querySelector('a[href="#compare-panel"]');
+ const history=nav.querySelector('a[data-open-history]');
+ if(compare){compare.className='tool-shortcut';compare.innerHTML='<strong>Compare listings</strong><span>Compare eBay listings side by side</span>';shortcuts.insertBefore(compare,shortcuts.children[1]||null);}
+ if(history){history.className='tool-shortcut';history.innerHTML='<strong>Search history</strong><span>View recent searches</span>';shortcuts.insertBefore(history,shortcuts.children[2]||null);}
+ nav.remove();
+})();
+</script>
