@@ -260,13 +260,14 @@ function updateWatchButton(button, id, current = false) {
   const saved = isWatchlisted(id);
   button.classList.toggle('is-saved', saved);
   button.setAttribute('aria-pressed', String(saved));
-  button.textContent = saved ? (current ? '✓ Saved' : '✓ Saved') : (current ? '☆ Save for later' : '☆ Save');
+  button.textContent = saved ? '✓ Saved' : (button.classList.contains('listing-save-button') ? '☆ Save item' : (current ? '☆ Save for later' : '☆ Save'));
 }
 
 function refreshWatchButtons() {
   document.querySelectorAll('[data-watch-id]').forEach(button => updateWatchButton(button, button.dataset.watchId));
-  const currentButton = document.querySelector('[data-watch-current]');
-  if (currentButton && currentListingItem) updateWatchButton(currentButton, currentListingItem.id, true);
+  if (currentListingItem) {
+    document.querySelectorAll('[data-watch-current]').forEach(button => updateWatchButton(button, currentListingItem.id, true));
+  }
 }
 
 function renderWatchlist() {
@@ -425,11 +426,19 @@ function render(item) {
   if (item.description) details.append(element('p', item.description, 'listing-description'));
   const footer = element('div', '', 'listing-footer');
   footer.append(element('span', item.compatibleVehicles?.length ? 'Source: eBay Browse API and Trading API' : 'Source: eBay Browse API', 'listing-source'));
+  const footerActions = element('div', '', 'listing-footer-actions');
+  const saveInCard = element('button', '', 'listing-save-button watch-toggle');
+  saveInCard.type = 'button';
+  saveInCard.dataset.watchCurrent = '';
+  if (item.id) updateWatchButton(saveInCard, item.id, true);
+  else { saveInCard.textContent = '☆ Save item'; saveInCard.disabled = true; }
+  footerActions.append(saveInCard);
   const link = secureUrl(item.link);
   if (link) {
     const visit = element('a', 'Open on eBay ↗', 'open-ebay');
-    visit.href = link; visit.target = '_blank'; visit.rel = 'noopener noreferrer'; footer.append(visit);
+    visit.href = link; visit.target = '_blank'; visit.rel = 'noopener noreferrer'; footerActions.append(visit);
   }
+  footer.append(footerActions);
   details.append(footer); card.append(details);
   result.replaceChildren(toolbar, card);
 }
