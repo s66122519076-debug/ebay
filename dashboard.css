@@ -546,3 +546,11 @@ body.feature-mode .feature-banner .feature-close:focus-visible{outline:3px solid
 .discovery-grid>.discovery-card,.similar-grid>.discovery-card{height:100%!important;align-self:stretch!important}
 .discovery-copy{display:flex!important;flex-direction:column!important;flex:1 1 auto!important;min-height:100%}
 .discovery-actions{margin-top:auto!important;padding-top:12px!important}
+
+
+/* Subtle hover feedback for the four product tool tabs. */
+.feature-tab{transition:background-color .18s ease,color .18s ease,transform .18s ease,box-shadow .18s ease}
+.feature-tab>span{transition:background-color .18s ease,border-color .18s ease,color .18s ease,transform .18s ease}
+@media(hover:hover) and (pointer:fine){.feature-tab:hover{position:relative;z-index:2;background:#f5f9d8!important;color:#171916!important;transform:translateY(-2px);box-shadow:0 5px 12px rgba(25,32,20,.12)}.feature-tab:hover>span{background:#d7ff00!important;border-color:#c5e900!important;color:#171916!important;transform:scale(1.06)}.feature-tab:hover strong{color:#171916!important}}
+.feature-tab:focus-visible{outline:3px solid #a8c900;outline-offset:-3px}
+@media(prefers-reduced-motion:reduce){.feature-tab,.feature-tab>span{transition:none!important}.feature-tab:hover{transform:none!important}}
