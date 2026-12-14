@@ -290,3 +290,6 @@ main:before,main:after,.app-drawer:before,.app-drawer:after{display:none!importa
 .shortcut-sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
 @media(max-width:680px){.tool-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))!important}.tool-shortcut--icon{min-height:82px;border-right:1px solid var(--line)!important;border-bottom:1px solid var(--line)!important}.tool-shortcut--icon:nth-child(even){border-right:0!important}.tool-shortcut--icon:nth-last-child(-n+2){border-bottom:0!important}}
 @media(prefers-reduced-motion:reduce){.shortcut-icon{transition:none!important}.tool-shortcut--icon:hover .shortcut-icon{transform:none!important}}
+
+/* Keep the icon strokes dark enough against the lime tint. */
+.tool-shortcut .shortcut-icon{color:#20231c!important}
