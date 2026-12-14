@@ -851,7 +851,7 @@ renderCompareTable = function renderCompareTableWithDifferences(items) {
  const updateHistory=()=>{const h=recent.querySelector('h2');if(h)h.textContent='Recent searches ('+history.length+')';};
  sf?.addEventListener('input',()=>document.querySelectorAll('.watchlist-entry').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(sf.value.toLowerCase())));
  hf?.addEventListener('input',()=>document.querySelectorAll('.history-entry').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(hf.value.toLowerCase())));
- const decoSaved=()=>{document.querySelectorAll('.watchlist-remove').forEach(b=>{b.textContent='☆';b.title='Remove saved item';});document.querySelectorAll('.watchlist-ebay').forEach(a=>a.textContent='View on eBay ↗');updateSaved();};
+ const decoSaved=()=>{document.querySelectorAll('.watchlist-remove').forEach(b=>{if(b.textContent!=='☆')b.textContent='☆';b.title='Remove saved item';});document.querySelectorAll('.watchlist-ebay').forEach(a=>{if(a.textContent!=='View on eBay ↗')a.textContent='View on eBay ↗';});updateSaved();};
  const decoHistory=()=>{document.querySelectorAll('.history-entry').forEach(r=>{if(r.querySelector('.history-thumb'))return;const t=r.querySelector('.history-name')?.textContent||'',match=watchlist.find(i=>i.title===t),s=document.createElement('span');s.className='history-thumb';if(match?.image){const im=document.createElement('img');im.src=match.image;im.alt='';s.append(im);}else s.textContent='⚙';r.prepend(s);});updateHistory();};
  new MutationObserver(decoSaved).observe(document.querySelector('#watchlist-list'),{childList:true,subtree:true});
  new MutationObserver(decoHistory).observe(document.querySelector('#history-list'),{childList:true,subtree:true});decoSaved();decoHistory();
