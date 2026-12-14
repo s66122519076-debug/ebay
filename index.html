@@ -219,3 +219,42 @@ window.addEventListener('resize',()=>{if(!drawer.classList.contains('is-open')){
  });
 })();
 </script>
+
+<script>
+(()=>{
+ const result=document.querySelector('#compare-result');
+ if(!result)return;
+ const parseMoney=text=>{const amount=text.match(/-?\d[\d,]*(?:\.\d+)?/);if(!amount)return null;const currency=text.match(/\b[A-Z]{3}\b/);const value=Number(amount[0].replace(/,/g,''));return Number.isFinite(value)?{value,currency:currency?.[0]||''}:null;};
+ const make=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!=null)node.textContent=text;return node;};
+ const sync=()=>{
+  const table=result.querySelector('.compare-table');if(!table)return;
+  const headers=[...table.querySelectorAll('thead th')].slice(1);if(headers.length<2)return;
+  const products=headers.map((th,index)=>({name:th.querySelector('.compare-product-link')?.textContent.trim()||'Product '+String(index+1).padStart(2,'0')}));
+  const rows=[...table.querySelectorAll('tbody tr')];
+  const valuesFor=label=>{const row=rows.find(tr=>tr.querySelector('th')?.textContent.replace(/\s+/g,' ').trim().toLowerCase()===label.toLowerCase());return row?[...row.querySelectorAll('td')].map(td=>td.textContent.trim()):[];};
+  const prices=valuesFor('Price').map(parseMoney);
+  const valid=prices.map((price,index)=>price?{...price,index}:null).filter(Boolean);
+  const totals=valuesFor('Price + shipping').map(parseMoney);
+  const card=make('section','compare-difference-card');card.setAttribute('aria-live','polite');
+  card.append(make('span','compare-difference-kicker','PRICE DIFFERENCE'));
+  if(valid.length<2){card.append(make('strong','compare-difference-amount','Price data unavailable'));card.append(make('p','compare-difference-note','eBay did not provide comparable prices for these listings.'));}
+  else{
+   valid.sort((a,b)=>a.value-b.value);const low=valid[0],high=valid[valid.length-1];
+   if(low.currency!==high.currency){card.append(make('strong','compare-difference-amount','Currencies differ'));card.append(make('p','compare-difference-note','Convert both prices to the same currency to compare them accurately.'));}
+   else{
+    const delta=high.value-low.value;const money=value=>value.toFixed(2)+' '+(low.currency||'');
+    card.append(make('strong','compare-difference-amount',money(delta)));
+    const direction=delta===0?'Both listings have the same item price.':products[high.index].name+' costs '+money(delta)+' more than '+products[low.index].name+'.';
+    card.append(make('p','compare-difference-note',direction));
+    const breakdown=make('div','compare-difference-breakdown');
+    for(const item of [low,high]){const entry=make('div','compare-difference-item');entry.append(make('span','compare-difference-product',products[item.index].name),make('strong','',money(item.value)));breakdown.append(entry);}
+    card.append(breakdown);
+    const lowTotal=totals[low.index],highTotal=totals[high.index];
+    if(lowTotal&&highTotal&&lowTotal.currency===highTotal.currency){const totalDelta=highTotal.value-lowTotal.value;const totalNote=totalDelta===0?'Including shipping, the totals are the same.':'Including shipping, the difference is '+totalDelta.toFixed(2)+' '+(lowTotal.currency||'')+'.';card.append(make('p','compare-difference-shipping',totalNote));}
+   }
+  }
+  const signature=card.textContent;const current=result.querySelector('.compare-difference-card');if(current?.dataset.signature===signature)return;card.dataset.signature=signature;current?.remove();result.append(card);
+ };
+ new MutationObserver(sync).observe(result,{childList:true,subtree:true});sync();
+})();
+</script>
