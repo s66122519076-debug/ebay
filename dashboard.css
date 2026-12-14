@@ -278,3 +278,15 @@ main:before,main:after,.app-drawer:before,.app-drawer:after{display:none!importa
 .tool-shortcut{border-right:1px solid var(--line)!important}
 .tool-shortcut:last-child{border-right:0!important}
 @media(max-width:680px){.tool-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))!important}.tool-shortcut{border-right:1px solid var(--line)!important;border-bottom:1px solid var(--line)!important}.tool-shortcut:nth-child(even){border-right:0!important}.tool-shortcut:last-child:nth-child(odd){grid-column:1/-1;border-right:0!important}.tool-shortcut:nth-last-child(-n+2){border-bottom:0!important}}
+
+
+/* Icon-only shortcuts for the four lower tools. */
+.tool-shortcuts{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+.tool-shortcut--icon{display:flex!important;align-items:center;justify-content:center;min-height:98px;padding:16px!important}
+.shortcut-icon{display:grid;width:54px;height:54px;place-items:center;border:1px solid rgba(40,42,32,.16);border-radius:50%;background:rgba(213,251,24,.18);color:#20231c;transition:transform .18s ease,background .18s ease}
+.shortcut-icon svg{width:27px;height:27px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tool-shortcut--icon:hover .shortcut-icon{transform:translateY(-2px);background:rgba(213,251,24,.38)}
+.tool-shortcut--icon:focus-visible{outline:3px solid #59641a;outline-offset:-4px}
+.shortcut-sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+@media(max-width:680px){.tool-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))!important}.tool-shortcut--icon{min-height:82px;border-right:1px solid var(--line)!important;border-bottom:1px solid var(--line)!important}.tool-shortcut--icon:nth-child(even){border-right:0!important}.tool-shortcut--icon:nth-last-child(-n+2){border-bottom:0!important}}
+@media(prefers-reduced-motion:reduce){.shortcut-icon{transition:none!important}.tool-shortcut--icon:hover .shortcut-icon{transform:none!important}}
