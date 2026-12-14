@@ -338,3 +338,7 @@ main:before,main:after,.app-drawer:before,.app-drawer:after{display:none!importa
 .compare-difference-equation-item.is-difference strong{color:#48520e;font-size:22px}
 .compare-difference-shipping{margin:0;padding-top:8px;border-top:1px solid #dfe4c8;color:#5f6352;font-size:11px}
 @media(max-width:680px){.compare-difference-card{padding:14px 12px}.compare-difference-equation{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:6px}.compare-difference-equation-item{padding:6px 3px}.compare-difference-equation-item strong{font-size:14px}.compare-difference-operator{font-size:16px}.compare-difference-equation-item.is-difference{grid-column:2/4;display:flex;flex-direction:row;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid #dfe4c8;background:#fff}.compare-difference-equation-item.is-difference strong{font-size:17px}}
+
+
+/* Cool mountain-sky tones connect the workspace to the hero image. */
+body{background:radial-gradient(ellipse at 82% 0%,rgba(199,156,159,.12),transparent 42%),linear-gradient(180deg,#dce5ec 0%,#e6e8e6 48%,#dbe3e9 100%)!important}
