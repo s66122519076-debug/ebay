@@ -167,3 +167,25 @@ window.addEventListener('resize',()=>{if(!drawer.classList.contains('is-open')){
  nav.remove();
 })();
 </script>
+
+<script>
+(()=>{
+ const shortcuts=document.querySelector('.tool-shortcuts');
+ if(!shortcuts)return;
+ shortcuts.querySelector('a[href="#search-panel"]')?.remove();
+ const tools=[
+  ['a[href="#compare-panel"]','Compare listings','<svg viewBox="0 0 24 24"><path d="M7 7h13m-3-3 3 3-3 3M17 17H4m3-3-3 3 3 3"/></svg>'],
+  ['a[data-open-history]','Search history','<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>'],
+  ['a[data-open-watchlist]','Saved items','<svg viewBox="0 0 24 24"><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-3.5L6 21z"/></svg>'],
+  ['a[data-open-cost]','Cost calculator','<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8v3H8zM8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01M16 17h.01"/></svg>']
+ ];
+ for(const [selector,label,svg] of tools){
+  const link=shortcuts.querySelector(selector);
+  if(!link)continue;
+  link.classList.add('tool-shortcut--icon');
+  link.setAttribute('aria-label',label);
+  link.setAttribute('title',label);
+  link.innerHTML='<span class="shortcut-icon" aria-hidden="true">'+svg+'</span><span class="shortcut-sr-only">'+label+'</span>';
+ }
+})();
+</script>
