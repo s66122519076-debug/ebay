@@ -293,3 +293,12 @@ main:before,main:after,.app-drawer:before,.app-drawer:after{display:none!importa
 
 /* Keep the icon strokes dark enough against the lime tint. */
 .tool-shortcut .shortcut-icon{color:#20231c!important}
+
+
+/* Pair each tool icon with a readable title and short explanation. */
+.tool-shortcut--icon{justify-content:flex-start!important;gap:14px;text-align:left}
+.tool-shortcut--icon .shortcut-icon{flex:0 0 54px}
+.tool-shortcut--icon .shortcut-copy{display:flex;min-width:0;flex-direction:column;gap:4px}
+.tool-shortcut--icon .shortcut-copy strong{color:#22241f;font-size:15px;line-height:1.3}
+.tool-shortcut--icon .shortcut-copy span{color:#6d7068!important;font-size:12px!important;line-height:1.45}
+@media(max-width:680px){.tool-shortcut--icon{min-height:92px;gap:10px;padding:12px 13px!important}.tool-shortcut--icon .shortcut-icon{flex-basis:44px;width:44px;height:44px}.tool-shortcut--icon .shortcut-icon svg{width:23px;height:23px}.tool-shortcut--icon .shortcut-copy strong{font-size:13px}.tool-shortcut--icon .shortcut-copy span{font-size:10px!important}}
