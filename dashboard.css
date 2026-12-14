@@ -391,3 +391,14 @@ input,select,textarea{font-size:15px;line-height:1.5}
 .search-panel .subtle-tag{background:#272927!important;border-color:#42463e!important}
 .search-panel input,.search-panel select,.search-panel textarea{background:#fff!important;color:#24292e!important}
 .search-panel .search-button{color:#20231c!important}
+
+
+/* Emphasize the listing facts people use to decide. */
+.compare-product-link{font-size:17px;font-weight:700;line-height:1.4;color:#992235}
+.compare-table tbody tr:first-child td:not(.compare-difference-cell),.compare-table tbody tr:nth-child(3) td:not(.compare-difference-cell){font-size:18px;font-weight:800;color:#20272b}
+.compare-table tbody tr:nth-child(6) td:not(.compare-difference-cell){font-size:16px;font-weight:700;color:#176b48}
+.compare-table tbody tr:nth-child(7) td:not(.compare-difference-cell){font-size:16px;font-weight:700;color:#42600d}
+.compare-table tbody tr:first-child td.compare-difference-cell .compare-difference-value,.compare-table tbody tr:nth-child(3) td.compare-difference-cell .compare-difference-value{font-size:17px;font-weight:800;color:#46520d}
+.compare-table tbody tr:nth-child(6) td.compare-difference-cell .compare-difference-value,.compare-table tbody tr:nth-child(7) td.compare-difference-cell .compare-difference-value{font-size:16px;font-weight:800;color:#176b48}
+.compare-table tbody tr:nth-child(6) td.compare-difference-cell,.compare-table tbody tr:nth-child(7) td.compare-difference-cell{background:#f1f7e8}
+@media(max-width:680px){.compare-product-link{font-size:15px}.compare-table tbody tr:first-child td:not(.compare-difference-cell),.compare-table tbody tr:nth-child(3) td:not(.compare-difference-cell){font-size:16px}.compare-table tbody tr:nth-child(6) td:not(.compare-difference-cell),.compare-table tbody tr:nth-child(7) td:not(.compare-difference-cell){font-size:15px}}
