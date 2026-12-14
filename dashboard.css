@@ -324,3 +324,17 @@ main:before,main:after,.app-drawer:before,.app-drawer:after{display:none!importa
 .compare-difference-item strong{color:#24261f;font-size:16px}
 .compare-difference-shipping{grid-column:1/-1;margin:0;padding-top:10px;border-top:1px solid #dfe4c8;color:#5f6352;font-size:12px}
 @media(max-width:680px){.compare-difference-card{grid-template-columns:1fr;gap:12px;padding:18px 16px}.compare-difference-kicker,.compare-difference-shipping{grid-column:1}.compare-difference-breakdown{gap:8px}.compare-difference-item{padding:12px 10px}.compare-difference-item strong{font-size:14px}}
+
+
+/* Compact equation layout: Product 01 minus Product 02 equals the difference. */
+.compare-difference-card{grid-template-columns:1fr;gap:10px;padding:16px 20px}
+.compare-difference-kicker{grid-column:auto}
+.compare-difference-equation{display:grid;width:100%;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,.85fr);gap:14px;align-items:center}
+.compare-difference-equation-item{display:flex;min-width:0;flex-direction:column;gap:4px;padding:8px 10px;border:0;border-radius:0;background:transparent}
+.compare-difference-product{font-size:11px}
+.compare-difference-equation-item strong{font-size:17px;white-space:nowrap}
+.compare-difference-operator{color:#666b4c;font-size:20px;font-weight:700;text-align:center}
+.compare-difference-equation-item.is-difference{padding-left:16px;border-left:1px solid #c4d46c}
+.compare-difference-equation-item.is-difference strong{color:#48520e;font-size:22px}
+.compare-difference-shipping{margin:0;padding-top:8px;border-top:1px solid #dfe4c8;color:#5f6352;font-size:11px}
+@media(max-width:680px){.compare-difference-card{padding:14px 12px}.compare-difference-equation{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:6px}.compare-difference-equation-item{padding:6px 3px}.compare-difference-equation-item strong{font-size:14px}.compare-difference-operator{font-size:16px}.compare-difference-equation-item.is-difference{grid-column:2/4;display:flex;flex-direction:row;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid #dfe4c8;background:#fff}.compare-difference-equation-item.is-difference strong{font-size:17px}}
