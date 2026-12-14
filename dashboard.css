@@ -563,3 +563,7 @@ body.feature-mode .feature-banner .feature-close:focus-visible{outline:3px solid
 /* Keep the product name in the intended bold sans-serif style. */
 .brand-copy strong{font-family:"IBM Plex Sans","IBM Plex Sans Thai",Arial,sans-serif!important;font-size:24px!important;font-style:normal!important;font-weight:800!important;letter-spacing:.015em!important;line-height:1.12!important;color:#171916!important}
 @media(max-width:680px){.brand-copy strong{font-family:"IBM Plex Sans","IBM Plex Sans Thai",Arial,sans-serif!important;font-size:19px!important;font-weight:800!important;letter-spacing:.01em!important}}
+
+
+/* Keep listing details and related listing text in the same sans-serif family. */
+#result,#result *,#listing-details,#listing-details *,.listing-content,.listing-content *,.listing-details,.listing-details *,.similar-section,.similar-section *,#similar-results,#similar-results *, .discovery-card,.discovery-card *{font-family:"IBM Plex Sans","IBM Plex Sans Thai",Arial,sans-serif!important}
