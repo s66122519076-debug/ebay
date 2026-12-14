@@ -248,3 +248,7 @@ main:after{background-image:linear-gradient(112deg,transparent 42%,rgba(255,26,5
 .hero-landing:before{background:transparent!important}
 .hero-landing h1,.intro.hero-landing h1,.hero-landing .intro-copy{ text-shadow:0 2px 6px rgba(0,0,0,.32)}
 @media(max-width:680px){.hero-landing:before{background:transparent!important}}
+
+/* Lift the dark mountain scene while keeping only a soft text shadow. */
+.hero-landing .hero-car{filter:brightness(1.32) saturate(.88)}
+.hero-landing h1,.intro.hero-landing h1,.hero-landing .intro-copy{text-shadow:0 1px 3px rgba(0,0,0,.22)}
