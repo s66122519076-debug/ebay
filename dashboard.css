@@ -271,3 +271,10 @@ main:before,main:after,.app-drawer:before,.app-drawer:after{display:none!importa
 
 /* Keep Search in the lower Product search shortcut only. */
 .site-nav>a[href="#search-panel"]{display:none!important}
+
+
+/* Five product tools share one clear navigation row. */
+.tool-shortcuts{grid-template-columns:repeat(5,minmax(0,1fr))!important}
+.tool-shortcut{border-right:1px solid var(--line)!important}
+.tool-shortcut:last-child{border-right:0!important}
+@media(max-width:680px){.tool-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))!important}.tool-shortcut{border-right:1px solid var(--line)!important;border-bottom:1px solid var(--line)!important}.tool-shortcut:nth-child(even){border-right:0!important}.tool-shortcut:last-child:nth-child(odd){grid-column:1/-1;border-right:0!important}.tool-shortcut:nth-last-child(-n+2){border-bottom:0!important}}
