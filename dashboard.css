@@ -354,3 +354,31 @@ body{background:radial-gradient(ellipse at 82% 0%,rgba(199,156,159,.12),transpar
 .compare-difference-value{display:block;color:#26300c;font-size:13px;font-weight:700;line-height:1.4}
 .compare-difference-direction{display:block;margin-top:3px;color:#6d7068;font-size:10px;line-height:1.4}
 @media(max-width:680px){.compare-table{min-width:780px}.compare-table th:first-child,.compare-table td:first-child{width:105px}.compare-table th.compare-difference-heading,.compare-table td.compare-difference-cell{width:190px}.compare-difference-value{font-size:12px}}
+
+
+/* Clear type hierarchy for comfortable reading. */
+:root{--type-ink:#222a30;--type-body:#323b42;--type-muted:#58646d;--type-soft:#68747d;--type-highlight:#48540f}
+body{font-size:16px;line-height:1.6;color:var(--type-body)}
+.panel-heading h2{font-size:26px;line-height:1.3;font-weight:700;color:var(--type-ink)}
+.panel-heading p,.intro-copy,.compare-intro,.similar-heading p:not(.section-kicker),.history-heading p,.empty-result p,.listing-description{font-size:14px;line-height:1.6;color:var(--type-muted)}
+.section-kicker{font-size:12px;line-height:1.4;font-weight:700;letter-spacing:.12em;color:var(--type-muted)}
+.field-label,.compare-input-label{font-size:14px;line-height:1.45;font-weight:600;color:var(--type-body)}
+input,select,textarea{font-size:15px;line-height:1.5}
+.search-button,.compare-submit,.compare-add,.menu-toggle{font-size:14px;font-weight:700}
+.search-footer,.api-panel,.listing-source,.compare-status,.subtle-tag,.api-badge{font-size:12px;line-height:1.5}
+.tool-shortcut--icon .shortcut-copy strong{font-size:16px;line-height:1.35;font-weight:700;color:var(--type-ink)}
+.tool-shortcut--icon .shortcut-copy span{font-size:13px;line-height:1.45;color:var(--type-muted)}
+.compare-table{font-size:14px;line-height:1.5}
+.compare-table th,.compare-table td{padding:13px 14px;vertical-align:middle}
+.compare-table thead th{font-size:12px;line-height:1.4;font-weight:700;color:#313940}
+.compare-table thead th:first-child,.compare-table tbody th{font-size:13px;line-height:1.45;font-weight:600;color:#4e5962}
+.compare-table tbody td{font-size:14px;line-height:1.5;color:#303940}
+.compare-product-link{font-size:15px;line-height:1.45;font-weight:700;color:#9d2535}
+.compare-item-id{font-size:12px;line-height:1.45;color:#58646d}
+.compare-table th.compare-difference-heading{background:#eaf1c6;color:#48540f;font-size:13px;letter-spacing:.04em}
+.compare-table td.compare-difference-cell{background:#f4f7e5;color:var(--type-ink)}
+.compare-difference-value{font-size:15px;line-height:1.4;font-weight:700;color:#37420e}
+.compare-difference-direction{font-size:12px;line-height:1.4;font-weight:600;color:#56621c}
+.compare-table tbody tr:first-child td:not(.compare-difference-cell),.compare-table tbody tr:nth-child(3) td:not(.compare-difference-cell){font-weight:700;color:#252a2d}
+.listing-price,.discovery-price{font-size:28px;line-height:1.2;font-weight:800}
+@media(max-width:680px){body{font-size:15px}.panel-heading h2{font-size:24px}.panel-heading p,.intro-copy,.compare-intro,.similar-heading p:not(.section-kicker),.history-heading p,.empty-result p,.listing-description{font-size:14px}.field-label,.compare-input-label{font-size:13px}.compare-table{font-size:14px}.compare-table tbody td{font-size:14px}.compare-product-link{font-size:14px}.compare-difference-value{font-size:14px}.compare-difference-direction{font-size:12px}.tool-shortcut--icon .shortcut-copy strong{font-size:14px}.tool-shortcut--icon .shortcut-copy span{font-size:12px}.listing-price,.discovery-price{font-size:26px}}
