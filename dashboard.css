@@ -458,3 +458,9 @@ main,.history-only main{background:transparent!important}
 .listing-save-button.is-saved{border-color:#849d12!important;background:#eef7ce!important;color:#34420b!important}
 .listing-save-button:focus-visible,.result-toolbar .action-button:focus-visible{outline:3px solid #829b00!important;outline-offset:2px}
 @media(max-width:760px){.result-toolbar{align-items:flex-start!important;flex-direction:column!important}.result-actions{width:100%}.listing-footer{align-items:flex-start!important;flex-direction:column!important}.listing-footer-actions{width:100%}.listing-footer-actions .listing-save-button,.listing-footer-actions .open-ebay{min-height:44px}}
+
+
+/* Give the main Search eBay action more presence. */
+.hero-actions .hero-primary{min-width:210px!important;min-height:60px!important;padding:0 22px!important;gap:30px!important;font-size:13px!important;font-weight:800!important;letter-spacing:.09em!important}
+.hero-actions .hero-primary span{font-size:18px!important;font-weight:700!important}
+@media(max-width:760px){.hero-actions .hero-primary{min-width:180px!important;min-height:54px!important;padding:0 18px!important;gap:23px!important;font-size:12px!important}.hero-actions .hero-primary span{font-size:17px!important}}
