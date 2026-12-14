@@ -209,3 +209,13 @@ window.addEventListener('resize',()=>{if(!drawer.classList.contains('is-open')){
  }
 })();
 </script>
+
+<script>
+(()=>{
+ document.querySelectorAll('.tool-shortcut--icon').forEach(link=>{
+  const label=link.querySelector('strong')?.textContent?.trim();
+  link.querySelector('.shortcut-copy span')?.remove();
+  if(label){link.setAttribute('aria-label',label);link.setAttribute('title',label);}
+ });
+})();
+</script>
