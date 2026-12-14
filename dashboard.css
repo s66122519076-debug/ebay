@@ -539,3 +539,10 @@ body.feature-mode .feature-banner .feature-close:focus-visible{outline:3px solid
 .history-meta,.watchlist-meta,.history-foot{font-size:13px!important;line-height:1.5!important}
 .empty-result p{font-size:14px!important;line-height:1.55!important}
 .similar-heading select{font-size:14px!important}
+
+
+/* Keep listing cards and their action buttons aligned across each grid row. */
+.discovery-grid,.similar-grid{align-items:stretch!important}
+.discovery-grid>.discovery-card,.similar-grid>.discovery-card{height:100%!important;align-self:stretch!important}
+.discovery-copy{display:flex!important;flex-direction:column!important;flex:1 1 auto!important;min-height:100%}
+.discovery-actions{margin-top:auto!important;padding-top:12px!important}
