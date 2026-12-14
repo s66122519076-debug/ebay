@@ -63,12 +63,14 @@ const watchCandidates = new Map();
 let compareSlotCount = 2;
 let searchMode = 'listing';
 
+
 function element(tag, text, className) {
   const node = document.createElement(tag);
   if (text != null && text !== '') node.textContent = text;
   if (className) node.className = className;
   return node;
 }
+
 
 const ICON_PATHS = {
   tag: ['M20 13 11 22 2 13V4h9l9 9Z', 'M7 8h.01'],
@@ -85,6 +87,7 @@ const ICON_PATHS = {
   equal: ['M5 9h14', 'M5 15h14'],
   info: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z', 'M12 11v5', 'M12 8h.01'],
 };
+
 
 function iconNode(name, className = 'data-icon') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -105,11 +108,13 @@ function iconNode(name, className = 'data-icon') {
   return svg;
 }
 
+
 function iconText(name, text, className = 'icon-label') {
   const label = element('span', '', className);
   label.append(iconNode(name), element('span', text));
   return label;
 }
+
 
 function secureUrl(value) {
   try {
@@ -118,13 +123,16 @@ function secureUrl(value) {
   } catch { return null; }
 }
 
+
 function money(value) {
   return value?.value != null ? value.value + ' ' + (value.currency ?? '') : '';
 }
 
+
 function isVehicleListing(item) {
   return /\b(auto(?:motive)?|car|truck|motorcycle|vehicle)\b|parts\s*&\s*accessories/i.test((item.categoryPath || '') + ' ' + (item.title || ''));
 }
+
 
 function appendCompatibleVehicles(parent, vehicles) {
   if (!Array.isArray(vehicles) || !vehicles.length) return false;
@@ -137,6 +145,7 @@ function appendCompatibleVehicles(parent, vehicles) {
   parent.append(disclosure);
   return true;
 }
+
 
 function addCompareSlot(slotNumber) {
   const row = element('div', '', 'compare-input-row');
@@ -152,640 +161,6 @@ function addCompareSlot(slotNumber) {
   const select = element('select'); select.dataset.compareMarket = '';
   for (const [value, label] of MARKET_OPTIONS) {
     const option = element('option', label); option.value = value; select.append(option);
-  }
-  marketLabel.append(select);
-  fields.append(productLabel, marketLabel);
-  row.append(number, fields);
-  compareInputGrid.append(row);
-}
-
-function renderCompareTable(items) {
-  const wrap = element('div', '', 'compare-table-wrap');
-  const table = element('table', '', 'compare-table');
-  const head = element('thead');
-  const headerRow = element('tr');
-  headerRow.append(element('th', 'LISTING'));
-  for (const item of items) {
-    const cell = element('th');
-    const link = secureUrl(item.link);
-    if (link) {
-      const title = element('a', item.title || ('Item ' + item.id), 'compare-product-link');
-      title.href = link; title.target = '_blank'; title.rel = 'noopener noreferrer'; cell.append(title);
-    } else cell.append(element('span', item.title || ('Item ' + item.id), 'compare-product-link'));
-    cell.append(element('span', (item.market || '') + ' · ' + (item.id || ''), 'compare-item-id'));
-    headerRow.append(cell);
-  }
-  head.append(headerRow); table.append(head);
-  const body = element('tbody');
-  const fields = [
-    ['Price', item => money(item.price) || '—'],
-    ['Shipping', item => money(item.shipping) || 'Not provided'],
-    ['Price + shipping', item => {
-      const price = Number(item.price?.value), shipping = Number(item.shipping?.value);
-      if (!Number.isFinite(price) || !Number.isFinite(shipping) || item.price?.currency !== item.shipping?.currency) return '—';
-      return (price + shipping).toFixed(2) + ' ' + item.price.currency;
-    }],
-    ['Condition', item => item.condition || '—'],
-    ['Seller', item => item.seller || '—'],
-    ['Seller feedback', item => item.feedback == null ? '—' : item.feedback + '%'],
-    ['Item location', item => item.location || '—'],
-  ];
-  for (const [label, getValue] of fields) {
-    const row = element('tr');
-    const term = element('th');
-    term.append(iconText(({Price:'tag',Shipping:'truck','Price + shipping':'chart',Condition:'tag',Seller:'user','Seller feedback':'star','Item location':'pin'})[label], label, 'compare-field-label'));
-    row.append(term);
-    for (const item of items) row.append(element('td', getValue(item)));
-    body.append(row);
-  }
-  table.append(body); wrap.append(table); compareResult.replaceChildren(wrap); compareResult.hidden = false;
-}
-
-function readHistory() {
-  try {
-    const items = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
-    return Array.isArray(items) ? items.filter(item => item && typeof item.input === 'string').slice(0, HISTORY_LIMIT) : [];
-  } catch { return []; }
-}
-
-function saveLocalHistory() {
-  try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, HISTORY_LIMIT))); } catch {}
-}
-
-function formatTime(value) {
-  try { return new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)); }
-  catch { return ''; }
-}
-
-function renderHistory() {
-  historyList.replaceChildren();
-  historyEmpty.hidden = history.length > 0;
-  clearHistoryButton.hidden = history.length === 0;
-  for (const [index, item] of history.entries()) {
-    const row = element('div', '', 'history-entry');
-    const run = element('button', '', 'history-main');
-    run.type = 'button';
-    run.dataset.historyIndex = String(index);
-    run.title = 'Search this listing again';
-    run.append(element('span', item.title || ('Item ' + item.id), 'history-name'));
-    const meta = element('span', '', 'history-meta');
-    meta.append(element('span', formatTime(item.searchedAt)));
-    meta.append(element('span', money(item.price), 'history-price'));
-    run.append(meta);
-    const remove = element('button', '×', 'history-remove');
-    remove.type = 'button';
-    remove.dataset.removeIndex = String(index);
-    remove.setAttribute('aria-label', 'Remove from history');
-    row.append(run, remove);
-    historyList.append(row);
-  }
-}
-
-function readWatchlist() {
-  try {
-    const items = JSON.parse(localStorage.getItem(WATCHLIST_KEY) || '[]');
-    return Array.isArray(items) ? items.filter(item => item && item.id).slice(0, WATCHLIST_LIMIT) : [];
-  } catch { return []; }
-}
-
-function saveLocalWatchlist() {
-  try { localStorage.setItem(WATCHLIST_KEY, JSON.stringify(watchlist.slice(0, WATCHLIST_LIMIT))); } catch {}
-}
-
-function isWatchlisted(id) {
-  return watchlist.some(item => String(item.id) === String(id));
-}
-
-function updateWatchButton(button, id, current = false) {
-  const saved = isWatchlisted(id);
-  button.classList.toggle('is-saved', saved);
-  button.setAttribute('aria-pressed', String(saved));
-  button.textContent = saved ? '✓ Saved' : (button.classList.contains('listing-save-button') ? '☆ Save item' : (current ? '☆ Save for later' : '☆ Save'));
-}
-
-function refreshWatchButtons() {
-  document.querySelectorAll('[data-watch-id]').forEach(button => updateWatchButton(button, button.dataset.watchId));
-  if (currentListingItem) {
-    document.querySelectorAll('[data-watch-current]').forEach(button => updateWatchButton(button, currentListingItem.id, true));
-  }
-}
-
-function renderWatchlist() {
-  watchlistList.replaceChildren();
-  watchlistEmpty.hidden = watchlist.length > 0;
-  clearWatchlistButton.hidden = watchlist.length === 0;
-  for (const [index, item] of watchlist.entries()) {
-    const row = element('article', '', 'watchlist-entry');
-    const imageWrap = element('div', '', 'watchlist-image');
-    const imageUrl = secureUrl(item.image);
-    if (imageUrl) {
-      const image = element('img'); image.src = imageUrl; image.alt = item.title || 'eBay item'; image.loading = 'lazy'; imageWrap.append(image);
-    } else imageWrap.textContent = 'No image';
-    const copy = element('div', '', 'watchlist-copy');
-    const open = element('button', item.title || ('Item ' + item.id), 'watchlist-open');
-    open.type = 'button'; open.dataset.watchOpen = String(index); open.title = item.title || ('Item ' + item.id);
-    copy.append(open);
-    if (item.price) copy.append(element('p', money(item.price), 'watchlist-price'));
-    copy.append(element('p', 'Saved on ' + formatTime(item.savedAt), 'watchlist-meta'));
-    const actions = element('div', '', 'watchlist-actions');
-    const url = secureUrl(item.link);
-    if (url) {
-      const ebayLink = element('a', 'eBay ↗', 'watchlist-ebay');
-      ebayLink.href = url; ebayLink.target = '_blank'; ebayLink.rel = 'noopener noreferrer'; actions.append(ebayLink);
-    }
-    const remove = element('button', '×', 'watchlist-remove');
-    remove.type = 'button'; remove.dataset.watchRemove = String(index); remove.setAttribute('aria-label', 'Remove saved item');
-    actions.append(remove); row.append(imageWrap, copy, actions); watchlistList.append(row);
-  }
-}
-
-function toggleWatchlistItem(item) {
-  if (!item?.id) return;
-  const existingIndex = watchlist.findIndex(saved => String(saved.id) === String(item.id));
-  if (existingIndex >= 0) watchlist.splice(existingIndex, 1);
-  else {
-    const saved = {
-      id: item.id, title: item.title || ('Item ' + item.id), price: item.price || null,
-      market: item.market || marketplace.value, link: secureUrl(item.link), image: secureUrl(item.image),
-      condition: item.condition || '', seller: item.seller || '', savedAt: new Date().toISOString(),
-    };
-    watchlist = [saved, ...watchlist].slice(0, WATCHLIST_LIMIT);
-  }
-  saveLocalWatchlist();
-  renderWatchlist();
-  refreshWatchButtons();
-}
-
-function formatMoneyAmount(amount, currency) {
-  try { return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount); }
-  catch { return amount.toFixed(2) + ' ' + currency; }
-}
-
-function calculateProductCost() {
-  const currency = costCurrency.value || 'USD';
-  const inputs = [costPriceInput, costShippingInput, costExtraInput];
-  const hasValue = inputs.some(field => field.value !== '');
-  const amount = inputs.reduce((sum, field) => {
-    const value = Number(field.value);
-    return sum + (Number.isFinite(value) && value > 0 ? value : 0);
-  }, 0);
-  for (const id of ['cost-price-currency', 'cost-shipping-currency', 'cost-extra-currency', 'cost-rate-currency']) {
-    document.getElementById(id).textContent = currency;
-  }
-  costTotalNative.textContent = hasValue ? formatMoneyAmount(amount, currency) : '—';
-  const exchangeRate = Number(costExchangeRateInput.value);
-  costTotalThb.textContent = hasValue && Number.isFinite(exchangeRate) && exchangeRate > 0
-    ? 'About ' + formatMoneyAmount(amount * exchangeRate, 'THB')
-    : 'Enter an exchange rate to show the total in Thai baht.';
-}
-
-function setCostCurrency(currency) {
-  const normalized = String(currency || 'USD').toUpperCase();
-  if (![...costCurrency.options].some(option => option.value === normalized)) {
-    const option = element('option', normalized + ' · Listing currency'); option.value = normalized; costCurrency.append(option);
-  }
-  costCurrency.value = normalized;
-  if (normalized === 'THB') costExchangeRateInput.value = '1';
-  else if (costExchangeRateInput.value === '1') costExchangeRateInput.value = '';
-  calculateProductCost();
-}
-
-function fillCostFromListing(item) {
-  const currency = item.price?.currency || item.shipping?.currency || 'USD';
-  costPriceInput.value = item.price?.value ?? '';
-  costShippingInput.value = item.shipping?.value ?? '';
-  costExtraInput.value = '';
-  if (currency !== 'THB') costExchangeRateInput.value = '';
-  setCostCurrency(currency);
-}
-
-async function saveHistory(item, inputValue) {
-  const entry = {
-    input: inputValue, id: item.id, title: item.title, price: item.price,
-    market: item.market, searchedAt: new Date().toISOString(),
-  };
-  history = [entry, ...history.filter(old => old.id !== entry.id)].slice(0, HISTORY_LIMIT);
-  saveLocalHistory();
-  renderHistory();
-}
-
-function render(item) {
-  currentListingItem = item;
-  fillCostFromListing(item);
-  const toolbar = element('div', '', 'result-toolbar');
-  toolbar.append(element('span', 'LISTING DETAILS', 'result-title'));
-  const actions = element('div', '', 'result-actions');
-  actions.append(element('span', 'Checked ' + formatTime(new Date().toISOString()), 'result-time'));
-  const copyId = element('button', 'Copy item ID', 'action-button');
-  copyId.type = 'button'; copyId.dataset.copyId = item.id ?? '';
-  actions.append(copyId);
-  const save = element('button', '', 'action-button watch-toggle');
-  save.type = 'button'; save.dataset.watchCurrent = '';
-  if (item.id) updateWatchButton(save, item.id, true);
-  else { save.textContent = '☆ Save for later'; save.disabled = true; }
-  actions.append(save); toolbar.append(actions);
-
-  const card = element('article', '', 'listing-card');
-  const image = secureUrl(item.image);
-  if (image) {
-    const photo = element('img'); photo.className = 'listing-photo';
-    photo.src = image; photo.alt = item.title ?? 'Product image'; card.append(photo);
-  } else card.append(element('div', 'No product image available', 'listing-placeholder'));
-
-  const details = element('div', '', 'listing-content');
-  const topLine = element('div', '', 'listing-topline');
-  topLine.append(element('span', item.market || 'eBay listing', 'market-badge'));
-  topLine.append(element('span', item.id ? 'ITEM ID ' + item.id : '', 'item-reference'));
-  details.append(topLine, element('h2', item.title ?? 'Listing details'));
-  if (item.price) details.append(element('p', money(item.price), 'listing-price'));
-  const fields = element('dl', '', 'listing-details');
-  const detailIcons = { Condition: 'tag', Seller: 'user', 'Seller feedback': 'star', 'Item location': 'pin', Shipping: 'truck', 'Estimated quantity sold': 'package' };
-  for (const [label, value] of [
-    ['Condition', item.condition], ['Seller', item.seller],
-    ['Item location', item.location], ['Shipping', money(item.shipping)],
-    ['Estimated quantity sold', item.soldQuantity == null ? '' : item.soldQuantity.toLocaleString()],
-    ['Seller feedback', item.feedback == null ? '' : item.feedback + '%'],
-  ]) if (value) {
-    const emphasized = label === 'Seller feedback' || label === 'Estimated quantity sold';
-    const term = iconText(detailIcons[label], label, 'detail-term');
-    const data = element('dd', value);
-    if (emphasized) {
-      term.classList.add('detail-highlight');
-      data.classList.add('detail-highlight');
-    }
-    if (label === 'Estimated quantity sold') {
-      term.classList.add('detail-sold');
-      data.classList.add('detail-sold');
-    }
-    fields.append(term, data);
-  }
-  details.append(fields);
-  appendCompatibleVehicles(details, item.compatibleVehicles);
-  if (item.vehicleFitment?.length) {
-    const fitment = element('section', '', 'fitment-panel');
-    fitment.append(iconText('car', 'Vehicle fitment from eBay listing', 'fitment-title'));
-    for (const field of item.vehicleFitment) fitment.append(element('span', field.name + ': ' + field.value, 'fitment-chip'));
-    details.append(fitment);
-  } else if (isVehicleListing(item)) details.append(element('p', 'Vehicle fitment details are not provided by this eBay listing.', 'fitment-unavailable'));
-  if (item.description) details.append(element('p', item.description, 'listing-description'));
-  const footer = element('div', '', 'listing-footer');
-  footer.append(element('span', item.compatibleVehicles?.length ? 'Source: eBay Browse API and Trading API' : 'Source: eBay Browse API', 'listing-source'));
-  const footerActions = element('div', '', 'listing-footer-actions');
-  const link = secureUrl(item.link);
-  if (link) {
-    const visit = element('a', 'Open on eBay ↗', 'open-ebay');
-    visit.href = link; visit.target = '_blank'; visit.rel = 'noopener noreferrer'; footerActions.append(visit);
-  }
-  footer.append(footerActions);
-  details.append(footer); card.append(details);
-  result.replaceChildren(toolbar, card);
-}
-
-function detectSearchMode(value) {
-  const query = String(value || '').trim();
-  if (/^\d{9,15}$/.test(query)) return 'listing';
-  if (/^(?:https?:\/\/)?(?:www\.)?ebay\.[a-z.]+\/itm\//i.test(query)) return 'listing';
-  return 'keyword';
-}
-
-function setSearchMode(mode) {
-  searchMode = mode;
-  const keyword = mode === 'keyword';
-  for (const tab of searchModes) {
-    const active = searchModes.length === 1 || tab.dataset.searchMode === mode;
-    tab.classList.toggle('is-active', active);
-    tab.setAttribute('aria-selected', String(active));
-  }
-  searchHeading.textContent = 'Search eBay';
-  searchInputLabel.textContent = 'eBay keyword, link, or Item ID';
-  input.placeholder = 'Keyword, eBay link, or Item ID';
-  input.setAttribute('aria-label', 'eBay keyword, link, or Item ID');
-  searchButtonLabel.textContent = 'Search';
-  searchHint.textContent = 'Enter a keyword, eBay link, or Item ID to search automatically.';
-  marketNote.textContent = keyword ? 'Choose a marketplace for your keyword search.' : 'The marketplace is selected from the eBay link.';
-  keywordFilters.hidden = !keyword || !input.value.trim();
-}
-
-function renderDiscoveryCards(container, items, actionLabel = 'View details', marketMedian = null) {
-  const grid = container;
-  grid.replaceChildren();
-  for (const item of items) {
-    const card = element('article', '', 'discovery-card');
-    const photoWrap = element('div', '', 'discovery-image');
-    const imageUrl = secureUrl(item.image);
-    if (imageUrl) {
-      const photo = element('img'); photo.src = imageUrl; photo.alt = item.title || 'eBay listing'; photo.loading = 'lazy';
-      photoWrap.append(photo);
-    } else photoWrap.append(element('span', 'Image unavailable', 'discovery-no-image'));
-    const copy = element('div', '', 'discovery-copy');
-    copy.append(element('div', item.title || ('Item ' + item.id), 'discovery-title'));
-    if (item.price) copy.append(element('p', money(item.price), 'discovery-price'));
-    const metrics = element('div', '', 'discovery-metrics');
-    if (item.soldQuantity != null) metrics.append(iconText('package', 'Est. sold ' + Number(item.soldQuantity).toLocaleString(), 'sales-badge'));
-    else metrics.append(iconText('info', 'Sales data unavailable', 'sales-badge unavailable'));
-    const itemPrice = Number(item.price?.value), medianPrice = Number(marketMedian?.value);
-    if (Number.isFinite(itemPrice) && Number.isFinite(medianPrice) && item.price?.currency === marketMedian.currency && medianPrice > 0) {
-      const delta = itemPrice - medianPrice;
-      const pct = Math.abs(delta / medianPrice * 100);
-      const label = delta === 0 ? 'At market median' : (delta < 0 ? '−' : '+') + Math.abs(delta).toFixed(2) + ' (' + pct.toFixed(1) + '%) vs median';
-      metrics.append(iconText(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', label, 'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
-    }
-    copy.append(metrics);
-    appendCompatibleVehicles(copy, item.compatibleVehicles);
-    if (item.vehicleFitment?.length) {
-      const fitmentText = item.vehicleFitment.map(field => field.name + ': ' + field.value).join(' · ');
-      copy.append(iconText('car', 'Compatible vehicles: ' + fitmentText, 'fitment-summary'));
-    } else if (isVehicleListing(item)) copy.append(element('p', 'Vehicle fitment details unavailable', 'fitment-unavailable'));
-    const meta = element('div', '', 'discovery-meta');
-    if (item.condition) meta.append(iconText('tag', item.condition, 'discovery-meta-item'));
-    if (item.seller) meta.append(iconText('user', item.seller, 'discovery-meta-item'));
-    if (meta.childElementCount) copy.append(meta);
-    const actions = element('div', '', 'discovery-actions');
-    const link = secureUrl(item.link);
-    if (link) {
-      const open = element('a', 'Open on eBay ↗'); open.href = link; open.target = '_blank'; open.rel = 'noopener noreferrer'; actions.append(open);
-    }
-    if (item.id) {
-      const view = element('button', actionLabel); view.type = 'button';
-      view.dataset.openListing = item.id; view.dataset.market = item.market || marketplace.value;
-      actions.append(view);
-      const save = element('button', '', 'watch-toggle');
-      save.type = 'button'; save.dataset.watchId = String(item.id);
-      watchCandidates.set(String(item.id), item);
-      updateWatchButton(save, item.id);
-      actions.append(save);
-    }
-    copy.append(actions); card.append(photoWrap, copy); grid.append(card);
-  }
-}
-
-function renderSortedSimilar() {
-  const sort = document.querySelector('#similar-sort')?.value || 'recommended';
-  const items = [...similarItems];
-  if (sort === 'price-asc' || sort === 'price-desc') {
-    const direction = sort === 'price-asc' ? 1 : -1;
-    items.sort((a, b) => {
-      const priceA = Number(a.price?.value), priceB = Number(b.price?.value);
-      const validA = Number.isFinite(priceA), validB = Number.isFinite(priceB);
-      if (validA !== validB) return validA ? -1 : 1;
-      return validA ? (priceA - priceB) * direction : 0;
-    });
-  }
-  renderDiscoveryCards(similarResults, items, 'View details', similarMedian);
-}
-
-function setupSimilarSort() {
-  if (!similarHeading || document.querySelector('#similar-sort')) return;
-  const controls = element('label', '', 'similar-sort');
-  controls.append(element('span', 'Sort by'));
-  const select = element('select');
-  select.id = 'similar-sort';
-  select.setAttribute('aria-label', 'Sort similar listings');
-  for (const [value, label] of [['recommended', 'Recommended'], ['price-asc', 'Price: low to high'], ['price-desc', 'Price: high to low']]) {
-    const option = element('option', label);
-    option.value = value;
-    select.append(option);
-  }
-  select.addEventListener('change', renderSortedSimilar);
-  controls.append(select);
-  similarHeading.insertBefore(controls, similarHeading.querySelector('.subtle-tag'));
-}
-setupSimilarSort();
-
-async function fetchKeywordResults(params, endpoint = '/api/search') {
-  const response = await fetch(endpoint + '?' + params);
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
-  return data;
-}
-
-async function loadSimilar(item) {
-  similarSection.hidden = false;
-  similarResults.replaceChildren();
-  similarStatus.textContent = 'Finding similar listings…';
-  delete similarStatus.dataset.error;
-  try {
-    const params = new URLSearchParams({ q: (item.title || '').slice(0, 120), market: item.market || marketplace.value, exclude: item.id || '' });
-    if (item.categoryId) params.set('categoryId', item.categoryId);
-    const data = await fetchKeywordResults(params, '/api/similar');
-    const items = data.items || [];
-    similarItems = items;
-    similarMedian = data.marketMedian;
-    renderSortedSimilar();
-    renderMarketSummary(data.marketMedian, item.price);
-    similarStatus.textContent = items.length ? 'The median is based on current asking prices from ' + (data.marketMedian?.sampleSize || 0) + ' similar listings, not completed sales.' : 'No similar listings were found in this marketplace.';
-  } catch (error) {
-    similarStatus.dataset.error = '';
-    similarStatus.textContent = error.message || 'Could not load similar listings.';
-  }
-}
-
-function renderMarketSummary(median, itemPrice) {
-  const target = document.querySelector('#similar-market-summary');
-  target.replaceChildren();
-  if (!median?.value) return;
-  const price = Number(itemPrice?.value), mid = Number(median.value);
-  target.append(iconText('chart', 'Active listing median: ' + median.value + ' ' + median.currency, 'market-median'));
-  target.append(iconText('layers', 'Sample: ' + median.sampleSize + ' similar listings', 'market-sample'));
-  if (Number.isFinite(price) && itemPrice.currency === median.currency && mid > 0) {
-    const delta = price - mid;
-    const pct = delta / mid * 100;
-    const label = delta === 0 ? 'This item is at the median' : Math.abs(delta).toFixed(2) + ' ' + median.currency + ' (' + Math.abs(pct).toFixed(1) + '%) ' + (delta < 0 ? 'below' : 'above') + ' median';
-    target.append(iconText(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', label, 'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
-  }
-}
-
-async function fetchListing(inputValue, market) {
-  const response = await fetch('/api/listing?' + new URLSearchParams({ input: inputValue, market }));
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
-  return data;
-}
-
-async function search(inputValue, requestedMarket = marketplace.value) {
-  if (!inputValue || button.disabled) return;
-  input.value = inputValue;
-  setSearchMode(detectSearchMode(inputValue));
-  button.disabled = true; searchButtonLabel.textContent = 'Searching…';
-  result.replaceChildren(); similarSection.hidden = true; delete status.dataset.error;
-  status.textContent = searchMode === 'keyword' ? 'Searching eBay…' : 'Loading eBay listing details…';
-  try {
-    if (searchMode === 'keyword') {
-      const params = new URLSearchParams({ q: inputValue, market: requestedMarket, sort: sortOrder.value });
-      if (categoryIdInput.value.trim()) params.set('categoryId', categoryIdInput.value.trim());
-      if (conditionFilter.value) params.set('condition', conditionFilter.value);
-      if (minPriceInput.value) params.set('minPrice', minPriceInput.value);
-      if (maxPriceInput.value) params.set('maxPrice', maxPriceInput.value);
-      const data = await fetchKeywordResults(params);
-      const items = data.items || [];
-      result.replaceChildren();
-      if (items.length) {
-        result.append(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
-        const summary = element('div', '', 'market-summary');
-        if (data.marketMedian?.value) summary.append(iconText('chart', 'Active listing median: ' + data.marketMedian.value + ' ' + data.marketMedian.currency, 'market-median'), iconText('layers', 'Sample: ' + data.marketMedian.sampleSize + ' listings', 'market-sample'));
-        result.append(summary);
-        const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details', data.marketMedian); result.append(grid);
-        status.textContent = 'Found ' + items.length + ' listings on ' + requestedMarket;
-      } else {
-        result.append(element('div', 'No matching listings found', 'empty-result'));
-        status.textContent = 'No listings found. Try another keyword or marketplace.';
-      }
-    } else {
-      const data = await fetchListing(inputValue, requestedMarket);
-      render(data); status.textContent = '';
-      await saveHistory(data, inputValue);
-      loadSimilar(data);
-    }
-  } catch (error) {
-    status.dataset.error = ''; status.textContent = error.message || 'Could not load listing details. Check the link or item number and try again.';
-  } finally { button.disabled = false; searchButtonLabel.textContent = 'Search'; }
-}
-
-input.addEventListener('input', () => setSearchMode(detectSearchMode(input.value)));
-form.addEventListener('submit', event => { event.preventDefault(); search(input.value.trim(), marketplace.value); });
-
-compareAddButton.addEventListener('click', () => {
-  if (compareSlotCount >= 3) return;
-  compareSlotCount += 1;
-  addCompareSlot(compareSlotCount);
-  compareAddButton.disabled = compareSlotCount >= 3;
-  if (compareSlotCount >= 3) compareAddButton.textContent = 'Maximum of 3 listings';
-});
-
-compareForm.addEventListener('submit', async event => {
-  event.preventDefault();
-  const queries = [...compareInputGrid.querySelectorAll('.compare-input-row')].map(row => ({
-    input: row.querySelector('[data-compare-input]').value.trim(),
-    market: row.querySelector('[data-compare-market]').value,
-  }));
-  if (queries.some(query => !query.input)) return;
-  compareSubmit.disabled = true; compareSubmit.textContent = 'Comparing…';
-  compareResult.hidden = true; compareStatus.textContent = 'Loading listing details from eBay…';
-  delete compareStatus.dataset.error;
-  try {
-    const items = await Promise.all(queries.map(query => fetchListing(query.input, query.market)));
-    renderCompareTable(items);
-    compareStatus.textContent = 'Compared ' + items.length + ' listings.';
-    for (let index = 0; index < items.length; index += 1) await saveHistory(items[index], queries[index].input);
-  } catch (error) {
-    compareStatus.dataset.error = '';
-    compareStatus.textContent = error.message || 'Could not load comparison data. Check the links or Item IDs and try again.';
-  } finally {
-    compareSubmit.disabled = false; compareSubmit.textContent = 'Compare listings';
-  }
-});
-
-historyList.addEventListener('click', event => {
-  const run = event.target.closest('[data-history-index]');
-  if (run) {
-    const item = history[Number(run.dataset.historyIndex)];
-    return search(item?.input, item?.market || marketplace.value);
-  }
-  const remove = event.target.closest('[data-remove-index]');
-  if (!remove) return;
-  history.splice(Number(remove.dataset.removeIndex), 1);
-  saveLocalHistory();
-  renderHistory();
-});
-
-clearHistoryButton.addEventListener('click', () => {
-  history = [];
-  saveLocalHistory();
-  renderHistory();
-});
-
-watchlistList.addEventListener('click', event => {
-  const open = event.target.closest('[data-watch-open]');
-  if (open) {
-    const item = watchlist[Number(open.dataset.watchOpen)];
-    return search(item?.id, item?.market || marketplace.value);
-  }
-  const remove = event.target.closest('[data-watch-remove]');
-  if (!remove) return;
-  watchlist.splice(Number(remove.dataset.watchRemove), 1);
-  saveLocalWatchlist(); renderWatchlist(); refreshWatchButtons();
-});
-
-clearWatchlistButton.addEventListener('click', () => {
-  watchlist = []; saveLocalWatchlist(); renderWatchlist(); refreshWatchButtons();
-});
-
-[costPriceInput, costShippingInput, costExtraInput, costExchangeRateInput].forEach(field => field.addEventListener('input', calculateProductCost));
-costCurrency.addEventListener('change', () => {
-  if (costCurrency.value === 'THB') costExchangeRateInput.value = '1';
-  else if (costExchangeRateInput.value === '1') costExchangeRateInput.value = '';
-  calculateProductCost();
-});
-
-result.addEventListener('click', async event => {
-  const save = event.target.closest('[data-watch-current]');
-  if (save) return toggleWatchlistItem(currentListingItem);
-  const saveSearchResult = event.target.closest('[data-watch-id]');
-  if (saveSearchResult) return toggleWatchlistItem(watchCandidates.get(saveSearchResult.dataset.watchId));
-  const openListing = event.target.closest('[data-open-listing]');
-  if (openListing) {
-    setSearchMode('listing');
-    return search(openListing.dataset.openListing, openListing.dataset.market || marketplace.value);
-  }
-  const copy = event.target.closest('[data-copy-id]');
-  if (!copy || !copy.dataset.copyId) return;
-  try {
-    await navigator.clipboard.writeText(copy.dataset.copyId); copy.textContent = 'Copied';
-    setTimeout(() => { if (copy.isConnected) copy.textContent = 'Copy item ID'; }, 1400);
-  } catch {
-    copy.textContent = 'Copy unavailable';
-    setTimeout(() => { if (copy.isConnected) copy.textContent = 'Copy item ID'; }, 1600);
-  }
-});
-
-similarResults.addEventListener('click', event => {
-  const save = event.target.closest('[data-watch-id]');
-  if (save) return toggleWatchlistItem(watchCandidates.get(save.dataset.watchId));
-  const openListing = event.target.closest('[data-open-listing]');
-  if (!openListing) return;
-  setSearchMode('listing');
-  search(openListing.dataset.openListing, openListing.dataset.market || marketplace.value);
-});
-
-renderHistory();
-renderWatchlist();
-calculateProductCost();
-addCompareSlot(1);
-addCompareSlot(2);
-setSearchMode(detectSearchMode(input.value));
-
-
-/* Add sold counts and an explicit difference column to listing comparisons. */
-const renderCompareTableBase = renderCompareTable;
-renderCompareTable = function renderCompareTableWithDifferences(items) {
-  renderCompareTableBase(items);
-  const table = compareResult.querySelector('.compare-table');
-  if (!table || !Array.isArray(items) || items.length < 2) return;
-  const headerRow = table.querySelector('thead tr');
-  headerRow.append(element('th', 'Difference', 'compare-difference-heading'));
-  const body = table.querySelector('tbody');
-  const itemRows = [...body.querySelectorAll('tr')];
-  const rowLabel = row => row.querySelector('th')?.textContent.replace(/\s+/g, ' ').trim().toLowerCase() || '';
-  const soldRow = element('tr');
-  const soldTerm = element('th');
-  soldTerm.append(iconText('package', 'Sold', 'compare-field-label'));
-  soldRow.append(soldTerm);
-  for (const item of items) {
-    const sold = Number(item.soldQuantity);
-    soldRow.append(element('td', item.soldQuantity == null || !Number.isFinite(sold) ? 'Not provided' : sold.toLocaleString() + ' sold'));
-  }
-  const locationRow = itemRows.find(row => rowLabel(row) === 'item location');
-  if (locationRow) body.insertBefore(soldRow, locationRow); else body.append(soldRow);
-  const allRows = [...body.querySelectorAll('tr')];
-  const numericDiff = (entries, format, higherText) => {
-    const valid = entries.map((entry, index) => entry && Number.isFinite(entry.value) ? { ...entry, index } : null).filter(Boolean);
-    if (valid.length < 2) return { value: 'Not provided', note: '' };
-    const currencies = new Set(valid.map(entry => entry.currency || ''));
-    if (currencies.size > 1) return { value: 'Mixed currencies', note: 'Convert before comparing' };
-    valid.sort((a, b) => a.value - b.value);
-    const low = valid[0], high = valid[valid.length - 1], delta = high.value - low.value;
-    if (!delta) return { value: format(0, low.currency), note: 'Same value' };
-    return { value: format(delta, low.currency), note: higherText(high.index) };
   };
   const moneyEntry = value => value?.value != null && Number.isFinite(Number(value.value)) ? { value: Number(value.value), currency: value.currency || '' } : null;
   const totalEntry = item => {
@@ -821,6 +196,8 @@ renderCompareTable = function renderCompareTableWithDifferences(items) {
 };
 
 
+
+
 /* Product Finder feature pages */
 (() => {
  const main=document.querySelector('main#lookup-top'),shortcuts=document.querySelector('.tool-shortcuts'),workspace=document.querySelector('.workspace');
@@ -838,8 +215,7 @@ renderCompareTable = function renderCompareTableWithDifferences(items) {
  const content=document.createElement('div');content.className='feature-content';page.append(banner,nav,content);main.insertBefore(page,workspace);
  const tabs={};
  items.forEach(x=>{const a=document.createElement('a');a.href='#'+x.id;a.className='feature-tab';a.dataset.featurePage=x.id;a.innerHTML='<span>'+x.icon+'</span><strong>'+x.label+'</strong>';nav.append(a);tabs[x.id]=a;x.panel.classList.add('feature-panel');x.panel.hidden=true;content.append(x.panel);});
- shortcuts.classList.add('tool-shortcuts--tabs');
- shortcuts.replaceChildren(...items.map(x=>{const a=document.createElement('a');a.href='#'+x.id;a.className='tool-shortcut';a.dataset.featurePage=x.id;a.innerHTML='<strong>'+x.label+'</strong><span>Open '+x.label.toLowerCase()+'</span>';return a;}));
+ shortcuts.replaceWith(nav);
  function activate(id){const x=items.find(i=>i.id===id);if(!x)return;document.body.classList.add('feature-mode');const intro=main.querySelector('.hero-landing');if(intro)intro.hidden=true;workspace.hidden=true;page.hidden=false;banner.querySelector('h1').textContent=x.title;items.forEach(i=>{i.panel.hidden=i.id!==id;tabs[i.id].classList.toggle('is-active',i.id===id);});page.dataset.active=id;history.replaceState(null,'','#'+id);window.scrollTo({top:0,behavior:'smooth'});}
  function home(){document.body.classList.remove('feature-mode');page.hidden=true;workspace.hidden=false;const intro=main.querySelector('.hero-landing');if(intro)intro.hidden=false;items.forEach(i=>i.panel.hidden=true);history.replaceState(null,'','#lookup-top');}
  document.addEventListener('click',e=>{const a=e.target.closest('[data-feature-page]');if(a){e.preventDefault();activate(a.dataset.featurePage);return;}const old=e.target.closest('[data-open-watchlist],[data-open-history],[data-open-cost],a[href="#compare-panel"]');if(old){e.preventDefault();e.stopImmediatePropagation();activate(old.hasAttribute('data-open-watchlist')?'saved':old.hasAttribute('data-open-history')?'history':old.hasAttribute('data-open-cost')?'cost':'compare');document.querySelector('.drawer')?.classList.remove('is-open');return;}if(e.target.closest('.brand')&&document.body.classList.contains('feature-mode')){e.preventDefault();home();}},true);
@@ -858,5 +234,6 @@ renderCompareTable = function renderCompareTableWithDifferences(items) {
  const style=document.createElement('style');style.id='pf-feature-style';document.head.append(style);
  const first=items.find(x=>x.id===location.hash.slice(1));if(first)activate(first.id);
 })();
+
 
 document.getElementById('pf-feature-style').textContent="\nbody.feature-mode{background:#eef0f2!important;color:#202329!important}\nbody.feature-mode main{width:min(1240px,calc(100% - 48px));padding:26px 0 64px}\n.feature-pages{overflow:hidden;border:1px solid #d8dde2;border-radius:10px;background:#fff;box-shadow:0 12px 34px rgba(24,38,52,.08)}\n.feature-banner{position:relative;min-height:168px;display:flex;align-items:center;overflow:hidden;padding:26px clamp(24px,5vw,58px);background:linear-gradient(110deg,#71869a,#b7c7d1 48%,#718395);color:#fff}\n.feature-banner:before{content:\"\";position:absolute;inset:0;background:linear-gradient(90deg,rgba(24,40,55,.3),transparent 70%),repeating-linear-gradient(0deg,rgba(255,255,255,.07) 0 1px,transparent 1px 4px)}\n.feature-banner>div:first-child{position:relative;z-index:1;max-width:56%}\n.feature-banner>div:first-child>span{font-size:10px;font-weight:700;letter-spacing:.18em;color:#eaff57}\n.feature-banner h1{margin:8px 0 6px;color:#fff;font:500 clamp(28px,4vw,43px)/1.05 \"IBM Plex Sans\",\"IBM Plex Sans Thai\",Arial,sans-serif;letter-spacing:.09em}\n.feature-banner p{margin:0;color:#f4f7fa;font-size:13px}\n.feature-parts{position:absolute;right:4%;top:15px;bottom:15px;width:45%;display:flex;align-items:center;justify-content:center;gap:clamp(8px,2vw,25px);filter:drop-shadow(0 10px 8px rgba(27,38,48,.28))}\n.feature-parts i{display:block;flex:0 0 clamp(42px,6vw,78px);height:clamp(42px,6vw,78px);border:4px solid #dbe4eb;border-radius:50%;background:radial-gradient(circle,#687886 0 23%,#f4f7f8 25% 32%,#7c8c98 34% 47%,#dce5eb 49% 57%,#667581 60% 100%);box-shadow:inset 0 0 12px rgba(13,23,31,.65),0 1px 2px #fff}\n.feature-parts i:nth-child(2),.feature-parts i:nth-child(4){height:clamp(58px,8vw,96px);flex-basis:clamp(30px,4.4vw,58px);border-radius:12px;background:repeating-linear-gradient(90deg,#566672 0 5px,#d9e1e6 6px 9px,#738592 10px 13px)}\n.feature-parts i:nth-child(3){width:clamp(54px,7vw,90px);height:clamp(54px,7vw,90px);flex-basis:clamp(54px,7vw,90px);border-width:8px;background:radial-gradient(circle,#3d4c58 0 22%,#e6edf0 24% 28%,#6f7f8b 30% 48%,#e6edf0 50% 59%,#63737f 61%)}\n.feature-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#fff;border-bottom:1px solid #dfe3e7}\n.feature-tab{position:relative;min-height:88px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border-right:1px solid #e0e3e6;color:#171a1e;text-decoration:none}\n.feature-tab:after{content:\"\";position:absolute;right:0;bottom:0;left:0;height:5px;background:#d7ff00;transform:scaleX(0)}\n.feature-tab.is-active:after{transform:scaleX(1)}\n.feature-tab>span{width:42px;height:42px;display:grid;place-items:center;border:1px solid #e3edaa;border-radius:50%;background:#f5f9d8;color:#191c1d;font-size:25px;line-height:1}\n.feature-tab strong{font-size:14px;font-weight:700}\n.feature-content{padding:26px clamp(18px,4vw,42px) 36px;background:#fff}\n.feature-panel[hidden]{display:none!important}\n.feature-panel{overflow:visible;margin:0;border:0!important;border-radius:0!important;background:#fff!important;box-shadow:none!important;color:#202329!important}\n.feature-panel .history-heading{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:0 0 14px;border-bottom:1px solid #d5d9de;background:#fff}\n.feature-panel .history-heading h2,.feature-panel>h2{color:#171a1e!important;font:700 27px/1.2 \"IBM Plex Sans\",\"IBM Plex Sans Thai\",Arial,sans-serif!important}\n.feature-panel .history-heading p{color:#6d737a!important;font-size:12px}\n.history-heading-actions{display:flex;align-items:center;gap:10px}\n.feature-filter{width:min(360px,36vw);height:40px;border:1px solid #c7cdd3;border-radius:7px;background:#fff;color:#202329;padding:0 14px;font-size:14px}\n.feature-filter::placeholder{color:#717980}\n.feature-panel .text-button{color:#252a2e;font-size:13px;font-weight:700}\n.feature-panel .history-empty{padding:35px 14px;color:#343a40}\n.feature-panel .history-empty strong{color:#22272c;font:700 18px/1.3 \"IBM Plex Sans\",\"IBM Plex Sans Thai\",Arial,sans-serif}\n.feature-panel .history-empty p{max-width:none;color:#70777e;font-size:13px}\n.feature-panel .history-foot{padding:12px 0;border:0;background:#fff;color:#757b82;font-size:11px}\n.watchlist-list{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;padding-top:18px}\n.watchlist-entry{display:flex;flex-direction:column;align-items:stretch;gap:0;overflow:hidden;padding:0;border:1px solid #cbd1d7;border-radius:12px;background:#fff;box-shadow:0 3px 10px rgba(28,42,54,.06)}\n.watchlist-image{width:100%;height:165px;border:0;border-bottom:1px solid #e1e4e7;background:linear-gradient(145deg,#f0f2f4,#dfe3e7)}\n.watchlist-image img{object-fit:contain}\n.watchlist-copy{padding:12px 14px 5px}\n.watchlist-open{color:#171a1e;font-size:16px;line-height:1.35;white-space:normal}\n.watchlist-price{margin:8px 0;color:#15191d;font-size:21px;font-weight:750}\n.watchlist-meta{color:#727980;font-size:11px}\n.watchlist-actions{justify-content:space-between;padding:9px 14px 13px;border-top:1px solid #e1e4e7}\n.watchlist-ebay{border:0;background:#fff;color:#171a1e;font-size:13px;font-weight:700}\n.watchlist-remove{width:32px;height:32px;border:1px solid #c6ccd1;border-radius:50%;background:#fff;color:#191d21;font-size:23px}\n.history-entry{grid-template-columns:72px minmax(0,1fr) 38px;gap:14px;align-items:center;padding:11px 4px;border-color:#d6dade;background:#fff}\n.history-thumb{width:64px;height:54px;display:grid;place-items:center;overflow:hidden;border-radius:6px;background:linear-gradient(145deg,#edf0f3,#d9dfe4);color:#596775;font-size:25px}\n.history-thumb img{width:100%;height:100%;object-fit:contain}\n.history-name{color:#171a1e;font-size:14px;font-weight:700}\n.history-meta{justify-content:flex-start;gap:18px;color:#626970;font-size:11px}\n.history-price{margin-left:auto;color:#171a1e;font-size:17px;font-weight:750}\n.cost-calculator-body{display:grid;grid-template-columns:1fr 1fr;gap:20px;padding-top:20px}\n.cost-fields{display:grid;align-content:start;gap:13px;padding:22px;border:1px solid #d4d9de;border-radius:12px;background:#fff}\n.cost-fields label{display:grid;grid-template-columns:minmax(100px,.45fr) minmax(0,1fr);align-items:center;gap:12px;color:#24292e;font-size:14px;font-weight:700}\n.cost-fields input,.cost-fields select{height:43px;min-width:0;border:1px solid #c7cdd3;border-radius:7px;background:#fff;color:#202329;padding:0 12px;font-size:14px}\n.feature-panel .cost-total{margin:0;padding:22px;border:1px solid #d4d9de;border-radius:12px;background:#f2f5f7;color:#171a1e}\n.feature-panel .cost-total>span{color:#171a1e;font-size:17px;font-weight:700}\n.feature-panel .cost-total>strong{display:block;margin:8px 0;color:#15191d;font-size:32px}\n.feature-panel .cost-total small{color:#626970;font-size:12px}\n.compare-search-panel{padding:0!important}\n.compare-search-panel>.section-kicker{color:#65707a}\n.compare-search-panel h2{color:#171a1e;font:700 27px/1.2 \"IBM Plex Sans\",\"IBM Plex Sans Thai\",Arial,sans-serif}\n.compare-input-row{background:#f7f8f4!important;border-color:#ccd2d7!important}\n.compare-submit{background:#d7ff00!important;border-color:#d7ff00!important;color:#1c2024!important}\n@media(max-width:700px){body.feature-mode main{width:calc(100% - 24px);padding:14px 0 34px}.feature-banner{min-height:132px;padding:20px}.feature-banner>div:first-child{max-width:68%}.feature-banner p{font-size:11px}.feature-parts{right:-8%;width:48%;opacity:.82}.feature-parts i{transform:scale(.78)}.feature-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.feature-tab{min-height:75px}.feature-tab strong{font-size:12px}.feature-content{padding:19px 15px 24px}.history-heading-actions{width:100%;flex-wrap:wrap}.feature-filter{width:min(100%,300px)}.history-entry{grid-template-columns:52px minmax(0,1fr) 30px;gap:9px}.history-thumb{width:48px;height:44px}.cost-calculator-body{grid-template-columns:1fr}.cost-fields{padding:17px}.cost-fields label{grid-template-columns:1fr;gap:5px}}\n";
