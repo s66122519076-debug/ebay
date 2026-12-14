@@ -261,3 +261,9 @@ main:after{background-image:linear-gradient(112deg,transparent 42%,rgba(255,26,5
 
 /* Remove moving red decorative ribbons from the page and navigation drawer. */
 main:before,main:after,.app-drawer:before,.app-drawer:after{display:none!important;animation:none!important;background:none!important}
+
+
+/* Clearer Product Finder name in the header */
+.brand-copy strong{font-size:18px!important;font-weight:800!important;letter-spacing:.035em!important;color:#171916!important}
+.brand-rule{width:2px!important;height:26px!important;background:var(--lime)!important;margin:0 12px!important}
+@media(max-width:680px){.brand-copy strong{font-size:15px!important;letter-spacing:.02em!important}.brand-rule{height:22px!important;margin:0 9px!important}}
