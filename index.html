@@ -258,3 +258,36 @@ window.addEventListener('resize',()=>{if(!drawer.classList.contains('is-open')){
  new MutationObserver(sync).observe(result,{childList:true,subtree:true});sync();
 })();
 </script>
+
+<script>
+(()=>{
+ const result=document.querySelector('#compare-result');if(!result)return;
+ const parse=text=>{const m=text.match(/-?\d[\d,]*(?:\.\d+)?/);if(!m)return null;const c=text.match(/\b[A-Z]{3}\b/);const n=Number(m[0].replace(/,/g,''));return Number.isFinite(n)?{value:n,currency:c?.[0]||''}:null;};
+ const node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
+ const compact=()=>{
+  const card=result.querySelector('.compare-difference-card');const table=result.querySelector('.compare-table');
+  if(!card||!table||card.dataset.compact==='true')return;
+  const headers=[...table.querySelectorAll('thead th')].slice(1);if(headers.length<2)return;
+  const rows=[...table.querySelectorAll('tbody tr')];
+  const row=label=>rows.find(tr=>tr.querySelector('th')?.textContent.replace(/\s+/g,' ').trim().toLowerCase()===label.toLowerCase());
+  const priceRow=row('Price');const priceCells=priceRow?[...priceRow.querySelectorAll('td')]:[];
+  const entries=priceCells.map((td,index)=>{const p=parse(td.textContent.trim());return p?{...p,index}:null;}).filter(Boolean);
+  card.dataset.compact='true';const kicker=node('span','compare-difference-kicker','PRICE DIFFERENCE');
+  if(entries.length<2){card.replaceChildren(kicker,node('strong','compare-difference-warning','Price data unavailable'));return;}
+  if(new Set(entries.map(item=>item.currency)).size>1){card.replaceChildren(kicker,node('strong','compare-difference-warning','Currencies differ — convert before comparing'));return;}
+  entries.sort((a,b)=>a.value-b.value);const low=entries[0],high=entries[entries.length-1];
+  const currency=low.currency;const money=value=>value.toFixed(2)+(currency?' '+currency:'');
+  const two=entries.length===2;const first=two?entries[0]:low;const second=two?entries[1]:high;
+  const equation=node('div','compare-difference-equation');
+  const firstItem=node('div','compare-difference-equation-item');firstItem.append(node('span','compare-difference-product',two?'Product 01':'Lowest price'),node('strong','',money(first.value)));
+  const minus=node('span','compare-difference-operator','−');
+  const secondItem=node('div','compare-difference-equation-item');secondItem.append(node('span','compare-difference-product',two?'Product 02':'Highest price'),node('strong','',money(second.value)));
+  const equals=node('span','compare-difference-operator','=');
+  const delta=high.value-low.value;const diff=node('div','compare-difference-equation-item is-difference');diff.append(node('span','compare-difference-product','Difference'),node('strong','',money(delta)));
+  equation.append(firstItem,minus,secondItem,equals,diff);card.replaceChildren(kicker,equation);
+  const totalRow=row('Price + shipping');const totalCells=totalRow?[...totalRow.querySelectorAll('td')]:[];const totalA=parse(totalCells[first.index]?.textContent.trim()||'');const totalB=parse(totalCells[second.index]?.textContent.trim()||'');
+  if(totalA&&totalB&&totalA.currency===totalB.currency){const totalDelta=Math.abs(totalA.value-totalB.value);card.append(node('p','compare-difference-shipping','Including shipping: '+totalDelta.toFixed(2)+(totalA.currency?' '+totalA.currency:'')+' difference'));}
+ };
+ new MutationObserver(compact).observe(result,{childList:true,subtree:true});compact();
+})();
+</script>
