@@ -311,3 +311,16 @@ main:before,main:after,.app-drawer:before,.app-drawer:after{display:none!importa
 .tool-shortcut--icon .shortcut-copy strong{display:block;margin:0;text-align:center}
 .tool-shortcut--icon .shortcut-copy span{display:none!important}
 @media(max-width:680px){.tool-shortcut--icon{min-height:94px;gap:8px!important;padding:12px 8px!important}.tool-shortcut--icon .shortcut-icon{flex-basis:46px;width:46px;height:46px}.tool-shortcut--icon .shortcut-icon svg{width:24px;height:24px}}
+
+
+/* Highlight the automatic price gap below the comparison table. */
+.compare-difference-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:12px 24px;align-items:center;margin-top:18px;padding:22px 24px;border:1px solid #c4d46c;border-radius:12px;background:#f4f7e6}
+.compare-difference-kicker{grid-column:1/-1;color:#59651a;font-size:11px;font-weight:800;letter-spacing:.14em}
+.compare-difference-amount{display:block;color:#20231c;font-size:clamp(26px,3vw,36px);font-weight:800;line-height:1.15}
+.compare-difference-note{margin:8px 0 0;color:#414435;font-size:14px;font-weight:600;line-height:1.5}
+.compare-difference-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.compare-difference-item{display:flex;min-width:0;flex-direction:column;gap:6px;padding:14px 16px;border:1px solid #dfe4c8;border-radius:8px;background:#fff}
+.compare-difference-product{overflow:hidden;color:#6d7068;font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+.compare-difference-item strong{color:#24261f;font-size:16px}
+.compare-difference-shipping{grid-column:1/-1;margin:0;padding-top:10px;border-top:1px solid #dfe4c8;color:#5f6352;font-size:12px}
+@media(max-width:680px){.compare-difference-card{grid-template-columns:1fr;gap:12px;padding:18px 16px}.compare-difference-kicker,.compare-difference-shipping{grid-column:1}.compare-difference-breakdown{gap:8px}.compare-difference-item{padding:12px 10px}.compare-difference-item strong{font-size:14px}}
