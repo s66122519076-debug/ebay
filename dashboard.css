@@ -571,3 +571,9 @@ body.feature-mode .feature-banner .feature-close:focus-visible{outline:3px solid
 
 /* Use one consistent sans-serif family for all interface text. Keep the eBay wordmark unchanged. */
 main,main *,.topbar .brand-copy,.topbar .brand-copy *,.topbar .header-actions,.topbar .header-actions *,.app-drawer,.app-drawer *{font-family:"IBM Plex Sans","IBM Plex Sans Thai",Arial,sans-serif!important}
+
+
+/* Preserve the listing image area and leave breathing room below card actions. */
+.discovery-card>.discovery-image{flex-shrink:0!important}
+.discovery-copy{min-height:0!important;flex:1 1 0%!important;box-sizing:border-box!important;padding-bottom:18px!important}
+.discovery-actions{margin-top:auto!important;margin-bottom:2px!important;padding-top:10px!important}
