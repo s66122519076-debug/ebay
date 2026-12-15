@@ -1268,10 +1268,53 @@ function buildCardResearchPanel() {
     .card-research .cr-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
     .card-research .cr-metric{background:#fff;border:1px solid #cbd2d9;border-radius:6px;padding:10px;color:#20252b!important}
     .card-research .cr-metric strong{display:block;font-size:20px;color:#20252b!important}
-    @media(max-width:700px){.feature-tabs:has([data-feature-page="cards"]){grid-template-columns:repeat(2,minmax(0,1fr))}.card-research section{padding:12px}}
+    .card-research{max-width:1180px;margin:0 auto;padding:clamp(14px,2.5vw,32px);color:#172c40!important}
+    .card-research>h2{font-size:clamp(26px,3vw,38px);letter-spacing:-.035em;color:#142b40!important;margin:0 0 5px}
+    .card-research>p{margin:0 0 24px;color:#526477!important;font-size:15px}
+    .card-research .cr-section{background:#fff;border:1px solid #d4dee7;border-top:3px solid #267d87;border-radius:14px;padding:clamp(16px,2vw,26px);box-shadow:0 4px 18px #18344b0b;margin:18px 0}
+    .card-research .cr-section h3{font-size:21px;letter-spacing:-.02em;color:#17354c!important;margin:0 0 8px}
+    .card-research .cr-section>p{font-size:14px;margin:6px 0 14px;color:#526477!important}
+    .card-research .cr-section:first-of-type{border-top-color:#267d87}
+    .card-research .cr-section:nth-of-type(2){border-top-color:#396ba5}
+    .card-research .cr-section:nth-of-type(3){border-top-color:#38835c}
+    .card-research .cr-fields{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+    .card-research .cr-section:first-of-type>.cr-fields{grid-template-columns:1fr}
+    .card-research label{font-size:13px;color:#33495b!important;gap:6px}
+    .card-research input,.card-research select{height:44px;border:1px solid #b9c8d4;border-radius:8px;padding:9px 12px;font-size:15px;color:#172c40!important}
+    .card-research input:focus,.card-research select:focus,.card-research button:focus-visible,.card-research summary:focus-visible{outline:3px solid #70b7c2;outline-offset:2px}
+    .card-research button.cr-primary{background:#176977;color:#fff;border-color:#176977;border-radius:8px;min-height:42px;font-weight:700;padding:10px 20px}
+    .card-research button.cr-primary:hover{background:#11515e}
+    .card-research .cr-edit-details{margin-top:16px;border:1px solid #d6e1e8;border-radius:9px;background:#f5f8fa;padding:12px 14px}
+    .card-research summary{cursor:pointer;color:#24566d;font-weight:700}
+    .card-research .cr-edit-details .cr-fields{margin-top:14px}
+    .card-research .cr-overview:not([hidden]){display:flex;gap:16px;align-items:center;padding:14px;background:#eff6f8;border:1px solid #c5dce1;border-radius:10px;margin:14px 0}
+    .card-research .cr-overview img{width:76px;height:104px;object-fit:contain;border-radius:6px;background:#dfe9ee}
+    .card-research .cr-overview-text{display:grid;gap:5px}
+    .card-research .cr-overview-text small{letter-spacing:.1em;font-size:10px;font-weight:700;color:#286b76!important}
+    .card-research .cr-overview-text strong{color:#17354c;font-size:16px}
+    .card-research .cr-listed-price{color:#176977;font-weight:700}
+    .card-research .cr-grade-grid,.card-research .cr-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+    .card-research .cr-grade-tile,.card-research .cr-metric{border:1px solid #d3dfe7;background:#f4f8fc;border-radius:10px;padding:16px;display:grid;gap:5px;min-width:0}
+    .card-research .cr-grade-tile:nth-child(2){background:#edf4fc;border-color:#c3d6ed}
+    .card-research .cr-grade-tile:nth-child(3){background:#eaf6f0;border-color:#bddcca}
+    .card-research .cr-grade-tile small,.card-research .cr-metric small{font-size:13px;font-weight:700;color:#425b70!important}
+    .card-research .cr-grade-tile strong,.card-research .cr-metric strong{font-size:clamp(20px,2vw,28px);color:#183d58!important;letter-spacing:-.03em}
+    .card-research .cr-grade-tile span{font-size:12px;color:#53677a}
+    .card-research .cr-metrics{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:16px}
+    .card-research .cr-metric:nth-child(n+3){background:#eaf6f0;border-color:#bddcca}
+    .card-research .cr-metric:nth-child(n+3) strong{color:#23643f!important}
+    .card-research .cr-output details{margin:9px 0;border:1px solid #d6e1e8;border-radius:8px;padding:10px 12px}
+    .card-research .cr-warning{border-radius:6px}
+    .card-research p:empty{display:none}
+    .card-research .cr-metrics[data-loss="true"] .cr-metric:nth-child(3),
+    .card-research .cr-metrics[data-loss="true"] .cr-metric:nth-child(4){background:#fff0f0;border-color:#e8c3c3}
+    .card-research .cr-metrics[data-loss="true"] .cr-metric:nth-child(n+3) strong{color:#a33131!important}
+    @media(max-width:850px){.card-research .cr-fields,.card-research .cr-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:700px){.feature-tabs:has([data-feature-page="cards"]){grid-template-columns:repeat(2,minmax(0,1fr))}.card-research .cr-grade-grid{grid-template-columns:1fr}.card-research .cr-section{padding:15px}}
+    @media(max-width:420px){.card-research .cr-fields{grid-template-columns:1fr}}
   `;
   document.head.append(style);
-  const makeSection = title => { const s=element('section'); s.append(element('h3',title)); panel.append(s); return s; };
+  const makeSection = title => { const s=element('section','','cr-section'); s.append(element('h3',title)); panel.append(s); return s; };
   function field(parent, label, type='text', placeholder='', value='') {
     const wrap=element('label',label); const input=element('input'); input.type=type;
     input.placeholder=placeholder; input.value=value;
@@ -1287,11 +1330,12 @@ function buildCardResearchPanel() {
     const b=element('button',label,primary?'cr-primary':'');b.type='button';b.addEventListener('click',fn);parent.append(b);return b;
   }
   const identity=makeSection('1 · Card identification');
-  identity.append(element('p','Enter the details printed on the card. Include language and variant to avoid comparing different editions.'));
+  identity.append(element('p','Paste an eBay link to identify the card. You can review or edit the details below.'));
   const lookupFields=element('div','','cr-fields');identity.append(lookupFields);
   const listingInput=field(lookupFields,'eBay listing URL or Item ID','text','https://www.ebay.com/itm/…');
   const lookupActions=element('div','','cr-actions');identity.append(lookupActions);
   const lookupStatus=element('p');lookupStatus.setAttribute('aria-live','polite');identity.append(lookupStatus);
+  const overview=element('div','','cr-overview');overview.hidden=true;identity.append(overview);
   let lookupVersion=0,lookupTimer,autoPurchaseValue='',selectedBrowseId='';
   const lookupButton=action(lookupActions,'Analyze card',()=>analyzeListing(),true);
   async function analyzeListing(){
@@ -1304,6 +1348,13 @@ function buildCardResearchPanel() {
       const response=await fetch('/api/listing?'+params);
       const data=await response.json();if(!response.ok)throw Error(data.error||'Listing lookup failed');
       if(version!==lookupVersion)return;
+      overview.replaceChildren();
+      const imageUrl=secureUrl(data.image);
+      if(imageUrl){const photo=element('img');photo.src=imageUrl;photo.alt=data.title||'Card listing';overview.append(photo);}
+      const overviewText=element('div','','cr-overview-text');
+      overviewText.append(element('small','EBAY LISTING'),element('strong',data.title||'Card listing'));
+      if(data.price)overviewText.append(element('span',data.price.value+' '+data.price.currency,'cr-listed-price'));
+      overview.append(overviewText);overview.hidden=false;
       const aspects=data.cardAspects||[];
       const find=pattern=>aspects.find(a=>pattern.test(a.name))?.value||'';
       let cardName=find(/^(character|card name)$/i),cardSet=find(/^(set|set name)$/i),cardNumber=find(/^card number$/i);
@@ -1342,12 +1393,13 @@ function buildCardResearchPanel() {
         (data.price?' · Listed price '+data.price.value+' '+listedCurrency:'')+'. Verify card details and purchase cost.';
       refresh();
       if(valid()&&!marketButton.disabled)marketButton.click();
-      else if(!valid())lookupStatus.textContent+=' Complete the missing card name, set or number to search grades.';
+      else if(!valid()){editDetails.open=true;lookupStatus.textContent+=' Complete the missing card name, set or number to search grades.';}
     }catch(error){if(version===lookupVersion)lookupStatus.textContent=error.message;}
     finally{if(version===lookupVersion)lookupButton.disabled=false;}
   }
   listingInput.addEventListener('input',()=>{
     selectedBrowseId='';
+    overview.hidden=true;
     ++lookupVersion;clearTimeout(lookupTimer);lookupButton.disabled=false;
     const value=listingInput.value.trim();
     if(/^\d{9,15}$/.test(value)||/^https?:\/\/(?:[a-z0-9-]+\.)?ebay\.[a-z.]+\/itm\//i.test(value)){
@@ -1363,7 +1415,9 @@ function buildCardResearchPanel() {
     if(/^v1\|\d{9,15}\|\d{1,20}$/.test(browseId)&&browseId.split('|')[1]===incomingId)selectedBrowseId=browseId;
     setTimeout(analyzeListing, 0);
   }
-  const fields=element('div','','cr-fields');identity.append(fields);
+  const editDetails=element('details','','cr-edit-details');identity.append(editDetails);
+  editDetails.append(element('summary','Review or edit card details'));
+  const fields=element('div','','cr-fields');editDetails.append(fields);
   const name=field(fields,'Card name','text','Charizard');
   const set=field(fields,'Set / expansion','text','Base Set');
   const number=field(fields,'Card number','text','4/102');
@@ -1383,7 +1437,7 @@ function buildCardResearchPanel() {
   const money=n=>n==null?'—':Number(n).toFixed(2)+' '+currency.value;
   const metric=(parent,label,value)=>{const box=element('div','','cr-metric');box.append(element('small',label),element('strong',String(value)));parent.append(box);};
   const marketButton=action(gradeActions,'Search grade prices',async()=>{
-    if(!valid()){identifyStatus.hidden=false;identifyStatus.textContent='Enter card name, set and card number first.';name.focus();return;}
+    if(!valid()){editDetails.open=true;identifyStatus.hidden=false;identifyStatus.textContent='Enter card name, set and card number first.';name.focus();return;}
     identifyStatus.hidden=true;marketButton.disabled=true;gradeOut.replaceChildren(element('p','Searching eBay…'));
     const requestKey=key(), selectedCurrency=currency.value;
     const market=marketplace.value, query=[name.value,set.value,number.value,language.value,variant.value].filter(Boolean).join(' ').slice(0,120);
@@ -1408,15 +1462,15 @@ function buildCardResearchPanel() {
     }
     gradeOut.replaceChildren();
     gradeOut.append(element('p','Active asking prices from up to 6 results per group. Title matches are approximate. Check each listing for edition and condition.','cr-warning'));
-    const table=element('table'), head=element('tr');
-    for(const h of ['Grade','Sample median','Matching sample','eBay search total'])head.append(element('th',h));
-    table.append(head);
+    const comparison=element('div','','cr-grade-grid');
     for(const group of results){
-      const row=element('tr');const values=group.items.map(i=>Number(i.price.value));
-      for(const v of [group.label,money(median(values)),group.error?'Unavailable':String(values.length),group.total==null?'—':Number(group.total).toLocaleString()])row.append(element('td',v));
-      table.append(row);
+      const tile=element('article','','cr-grade-tile');const values=group.items.map(i=>Number(i.price.value));
+      tile.append(element('small',group.label),element('strong',money(median(values))),
+        element('span',group.error?'Search unavailable':values.length+' matching listings'),
+        element('span',group.total==null?'eBay total unavailable':'eBay search total: '+Number(group.total).toLocaleString()));
+      comparison.append(tile);
     }
-    gradeOut.append(table);
+    gradeOut.append(comparison);
     gradeOut.append(element('p','Search totals include broader eBay matches and do not measure sales or sell-through.'));
     for(const group of results){
       const details=element('details');details.append(element('summary',group.label+' · matching listings'));
@@ -1448,6 +1502,7 @@ function buildCardResearchPanel() {
     const cost=Number(buy.value)+Number(inbound.value)+Number(extra.value);
     const revenue=Number(sell.value),fees=revenue*Number(fee.value)/100+Number(fixed.value)+Number(outbound.value);
     const net=revenue-fees-cost;
+    profitOut.dataset.loss=String(net<0);
     metric(profitOut,'Total investment',money(cost));metric(profitOut,'Selling costs',money(fees));
     metric(profitOut,'Estimated profit',money(net));metric(profitOut,'ROI',cost>0?(net/cost*100).toFixed(2)+'%':'—');
   }
