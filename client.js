@@ -60,6 +60,74 @@ let history = readHistory();
 let watchlist = readWatchlist();
 let currentListingItem = null;
 const watchCandidates = new Map();
+const toolCandidates = new Map();
+const COMPARE_SELECTION_KEY = 'pf-compare-selection-v1';
+const COST_TRANSFER_KEY = 'pf-cost-transfer-v1';
+function readToolSession(key, fallback) {
+  try { return JSON.parse(sessionStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; }
+}
+function writeToolSession(key, value) {
+  try { sessionStorage.setItem(key, JSON.stringify(value)); } catch {}
+}
+let compareSelection = readToolSession(COMPARE_SELECTION_KEY, []);
+if (!Array.isArray(compareSelection)) compareSelection = [];
+function toolKey(item) { return (item.market || 'EBAY_US') + ':' + item.id; }
+function toolItem(item) {
+  return { id: String(item.id), market: item.market || marketplace.value, title: item.title,
+    price: item.price, shipping: item.shipping, browseId: item.browseId, link: item.link };
+}
+function appendToolActions(parent, item) {
+  if (!item?.id) return;
+  const key = toolKey(item);
+  toolCandidates.set(key, toolItem(item));
+  const compare = element('button', compareSelection.some(x => toolKey(x) === key) ? '✓ Selected' : 'Compare', 'pf-tool-action');
+  compare.type = 'button'; compare.dataset.toolCompare = key;
+  compare.setAttribute('aria-pressed', String(compareSelection.some(x => toolKey(x) === key)));
+  const cost = element('button', 'Calculate cost', 'pf-tool-action');
+  cost.type = 'button'; cost.dataset.toolCost = key;
+  parent.append(compare, cost);
+}
+function updateCompareTray(message = '') {
+  document.querySelectorAll('[data-tool-compare]').forEach(button => {
+    const selected = compareSelection.some(x => toolKey(x) === button.dataset.toolCompare);
+    button.textContent = selected ? '✓ Selected' : 'Compare';
+    button.setAttribute('aria-pressed', String(selected));
+  });
+  let tray = document.querySelector('#pf-compare-tray');
+  if (!tray) {
+    tray = element('aside', '', 'pf-compare-tray'); tray.id = 'pf-compare-tray';
+    tray.setAttribute('aria-label', 'Comparison selection'); document.body.append(tray);
+  }
+  tray.replaceChildren();
+  tray.hidden = !compareSelection.length && !message;
+  if (tray.hidden) return;
+  const status = element('span', message || compareSelection.length + ' of 3 selected');
+  status.setAttribute('role', 'status'); tray.append(status);
+  const open = element('button', 'Open comparison', 'pf-tray-primary'); open.type = 'button';
+  open.disabled = compareSelection.length < 2;
+  open.addEventListener('click', () => window.location.assign('/?page=compare'));
+  const clear = element('button', 'Clear', 'pf-tool-action'); clear.type = 'button';
+  clear.addEventListener('click', () => { compareSelection = []; writeToolSession(COMPARE_SELECTION_KEY, []); updateCompareTray(); });
+  tray.append(open, clear);
+}
+document.addEventListener('click', event => {
+  const compare = event.target.closest('[data-tool-compare]');
+  const cost = event.target.closest('[data-tool-cost]');
+  if (compare) {
+    const key = compare.dataset.toolCompare, item = toolCandidates.get(key);
+    if (!item) return;
+    const index = compareSelection.findIndex(x => toolKey(x) === key);
+    if (index >= 0) compareSelection.splice(index, 1);
+    else if (compareSelection.length < 3) compareSelection.push(item);
+    else { updateCompareTray('Select up to 3 listings. Clear or deselect one first.'); return; }
+    writeToolSession(COMPARE_SELECTION_KEY, compareSelection); updateCompareTray();
+  } else if (cost) {
+    const item = toolCandidates.get(cost.dataset.toolCost);
+    if (!item) return;
+    writeToolSession(COST_TRANSFER_KEY, item);
+    window.location.assign('/?page=cost&fromListing=1');
+  }
+});
 let compareSlotCount = 2;
 let searchMode = 'listing';
 let researchMode = 'all';
@@ -432,6 +500,7 @@ function render(item) {
   const footer = element('div', '', 'listing-footer');
   footer.append(element('span', item.compatibleVehicles?.length ? 'Source: eBay Browse API and Trading API' : 'Source: eBay Browse API', 'listing-source'));
   const footerActions = element('div', '', 'listing-footer-actions');
+  appendToolActions(footerActions, item);
   if (item.id && isTradingCardListing(item)) {
     footerActions.append(cardResearchLink(item));
   }
@@ -532,6 +601,7 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
       watchCandidates.set(String(item.id), item);
       updateWatchButton(save, item.id);
       actions.append(save);
+      appendToolActions(actions, item);
     }
     copy.append(actions); card.append(photoWrap, copy); grid.append(card);
   }
@@ -605,6 +675,7 @@ function renderMarketSummary(median, itemPrice) {
   const price = Number(itemPrice?.value), mid = Number(median.value);
   target.append(iconText('chart', 'Active listing median: ' + median.value + ' ' + median.currency, 'market-median'));
   target.append(iconText('layers', 'Sample: ' + median.sampleSize + ' similar listings', 'market-sample'));
+  appendMarketFacts(target, median);
   if (Number.isFinite(price) && itemPrice.currency === median.currency && mid > 0) {
     const delta = price - mid;
     const pct = delta / mid * 100;
@@ -613,8 +684,18 @@ function renderMarketSummary(median, itemPrice) {
   }
 }
 
-async function fetchListing(inputValue, market) {
-  const response = await fetch('/api/listing?' + new URLSearchParams({ input: inputValue, market }));
+function appendMarketFacts(target, median) {
+  if (!median?.value) return;
+  if (median.min != null && median.max != null) {
+    target.append(iconText('chart', 'Range: ' + median.min + '–' + median.max + ' ' + median.currency, 'market-range'));
+  }
+  if (median.checkedAt) target.append(element('span', 'Checked ' + formatTime(median.checkedAt), 'market-checked'));
+}
+
+async function fetchListing(inputValue, market, browseId) {
+  const params = new URLSearchParams({ input: inputValue, market });
+  if (/^v1\|\d{9,15}\|\d{1,20}$/.test(browseId || '')) params.set('browseId', browseId);
+  const response = await fetch('/api/listing?' + params);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error);
   return data;
@@ -658,13 +739,14 @@ compareForm.addEventListener('submit', async event => {
   const queries = [...compareInputGrid.querySelectorAll('.compare-input-row')].map(row => ({
     input: row.querySelector('[data-compare-input]').value.trim(),
     market: row.querySelector('[data-compare-market]').value,
+    browseId: row.dataset.browseId,
   }));
   if (queries.some(query => !query.input)) return;
   compareSubmit.disabled = true; compareSubmit.textContent = 'Comparing…';
   compareResult.hidden = true; compareStatus.textContent = 'Loading listing details from eBay…';
   delete compareStatus.dataset.error;
   try {
-    const items = await Promise.all(queries.map(query => fetchListing(query.input, query.market)));
+    const items = await Promise.all(queries.map(query => fetchListing(query.input, query.market, query.browseId)));
     renderCompareTable(items);
     compareStatus.textContent = 'Compared ' + items.length + ' listings.';
     for (let index = 0; index < items.length; index += 1) await saveHistory(items[index], queries[index].input);
@@ -836,7 +918,7 @@ renderCompareTable = function renderCompareTableWithDifferences(items) {
  ];
  if(items.some(x=>!x.panel))return;
  const page=document.createElement('section');page.id='feature-pages';page.className='feature-pages';page.hidden=true;
- const banner=document.createElement('header');banner.className='feature-banner';banner.innerHTML='<div><span>PRODUCT FINDER</span><h1></h1><p>Product research, made easier.</p></div><div class="feature-parts" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>';banner.insertAdjacentHTML('beforeend','<a class="feature-close" href="/" aria-label="Back to Product Finder" title="Back to Product Finder">×</a>');
+ const banner=document.createElement('header');banner.className='feature-banner';banner.innerHTML='<div><span>PRODUCT FINDER</span><h1></h1><p>Product research, made easier.</p></div><div class="feature-parts" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>';banner.insertAdjacentHTML('beforeend','<a class="feature-search-link" href="/?page=search">Search</a><a class="feature-close" href="/" aria-label="Back to Product Finder" title="Back to Product Finder">×</a>');
  function updateBannerContext(cards){
   banner.querySelector('span').textContent=cards?'PRODUCT FINDER · TRADING CARDS':'PRODUCT FINDER';
   banner.querySelector('p').textContent=cards?'Trading card research, made easier.':'Product research, made easier.';
@@ -848,7 +930,7 @@ renderCompareTable = function renderCompareTableWithDifferences(items) {
  const tabs={};const searchSections=[...main.querySelectorAll('#search-panel,.api-panel,#result')];
  items.forEach(x=>{const a=document.createElement('a');a.href='/?page='+x.id;a.className='feature-tab';a.dataset.featurePage=x.id;a.innerHTML='<span>'+x.icon+'</span><strong>'+x.label+'</strong>';nav.append(a);tabs[x.id]=a;x.panel.classList.add('feature-panel');x.panel.hidden=true;content.append(x.panel);});
  shortcuts.replaceWith(nav);
- function activate(id){const x=items.find(i=>i.id===id);if(!x)return;document.body.classList.add('feature-mode');const intro=main.querySelector('.hero-landing');if(intro)intro.hidden=true;workspace.hidden=true;searchSections.forEach(section=>section.hidden=true);page.hidden=false;banner.querySelector('h1').textContent=x.title;items.forEach(i=>{i.panel.hidden=i.id!==id;tabs[i.id].classList.toggle('is-active',i.id===id);});page.dataset.active=id;if(new URLSearchParams(location.search).get('page')!==id)window.history.replaceState(null,'','/?page='+id);window.scrollTo({top:0,behavior:'smooth'});}
+ function activate(id){const x=items.find(i=>i.id===id);if(!x)return;document.body.classList.add('feature-mode');const intro=main.querySelector('.hero-landing');if(intro)intro.hidden=true;workspace.hidden=true;searchSections.forEach(section=>section.hidden=true);page.hidden=false;banner.querySelector('h1').textContent=x.title;items.forEach(i=>{i.panel.hidden=i.id!==id;tabs[i.id].classList.toggle('is-active',i.id===id);if(i.id===id)tabs[i.id].setAttribute('aria-current','page');else tabs[i.id].removeAttribute('aria-current');});page.dataset.active=id;if(new URLSearchParams(location.search).get('page')!==id)window.history.replaceState(null,'','/?page='+id);window.scrollTo({top:0,behavior:'auto'});}
  function home(){document.body.classList.remove('feature-mode');page.hidden=true;workspace.hidden=false;searchSections.forEach(section=>section.hidden=false);const intro=main.querySelector('.hero-landing');if(intro)intro.hidden=false;items.forEach(i=>i.panel.hidden=true);window.history.replaceState(null,'','#lookup-top');}
  function navigateWithLoading(url){let overlay=document.getElementById('pf-page-loading');if(!overlay){overlay=document.createElement('div');overlay.id='pf-page-loading';overlay.className='pf-page-loading';overlay.setAttribute('role','status');overlay.setAttribute('aria-live','polite');overlay.innerHTML='<span class="pf-page-loading__spinner" aria-hidden="true"></span><span>Loading...</span>';document.body.append(overlay);}overlay.hidden=false;window.setTimeout(()=>window.location.assign(url),220);}
 document.addEventListener('click',e=>{const exit=e.target.closest('.feature-close');if(exit){e.preventDefault();navigateWithLoading('/');return;}const searchLink=e.target.closest('.hero-primary');if(searchLink){e.preventDefault();navigateWithLoading('/?page=search');return;}const a=e.target.closest('[data-feature-page]');if(a){e.preventDefault();navigateWithLoading(a.href);return;}const old=e.target.closest('[data-open-watchlist],[data-open-history],[data-open-cost],a[href="#compare-panel"]');if(old){e.preventDefault();e.stopImmediatePropagation();activate(old.hasAttribute('data-open-watchlist')?'saved':old.hasAttribute('data-open-history')?'history':old.hasAttribute('data-open-cost')?'cost':'compare');document.querySelector('.drawer')?.classList.remove('is-open');return;}if(e.target.closest('.brand')&&document.body.classList.contains('feature-mode')){e.preventDefault();home();}},true);
@@ -865,7 +947,7 @@ document.addEventListener('click',e=>{const exit=e.target.closest('.feature-clos
  new MutationObserver(decoSaved).observe(document.querySelector('#watchlist-list'),{childList:true,subtree:true});
  new MutationObserver(decoHistory).observe(document.querySelector('#history-list'),{childList:true,subtree:true});decoSaved();decoHistory();
  const style=document.createElement('style');style.id='pf-feature-style';document.head.append(style);
- const pageId=new URLSearchParams(location.search).get('page');const first=items.find(x=>x.id===pageId||x.id===location.hash.slice(1));if(first)activate(first.id);else if(pageId==='search'){document.body.classList.add('feature-mode','search-mode');const intro=main.querySelector('.hero-landing');if(intro)intro.hidden=true;page.hidden=true;workspace.hidden=true;searchSections.forEach(section=>section.hidden=false);window.scrollTo({top:0,behavior:'auto'});}
+ const pageId=new URLSearchParams(location.search).get('page');const first=items.find(x=>x.id===pageId||x.id===location.hash.slice(1));if(first)activate(first.id);else if(pageId==='search'){document.body.classList.add('feature-mode','search-mode');const intro=main.querySelector('.hero-landing');if(intro)intro.hidden=true;page.hidden=true;main.insertBefore(nav,workspace);workspace.hidden=false;searchSections.forEach(section=>section.hidden=false);window.scrollTo({top:0,behavior:'auto'});}
 })();
 
 document.getElementById('pf-feature-style').textContent="\nbody.feature-mode{background:#eef0f2!important;color:#202329!important}\nbody.feature-mode main{width:min(1240px,calc(100% - 48px));padding:26px 0 64px}\n.feature-pages{overflow:hidden;border:1px solid #d8dde2;border-radius:10px;background:#fff;box-shadow:0 12px 34px rgba(24,38,52,.08)}\n.feature-banner{position:relative;min-height:168px;display:flex;align-items:center;overflow:hidden;padding:26px clamp(24px,5vw,58px);background:linear-gradient(110deg,#71869a,#b7c7d1 48%,#718395);color:#fff}\n.feature-banner:before{content:\"\";position:absolute;inset:0;background:linear-gradient(90deg,rgba(24,40,55,.3),transparent 70%),repeating-linear-gradient(0deg,rgba(255,255,255,.07) 0 1px,transparent 1px 4px)}\n.feature-banner>div:first-child{position:relative;z-index:1;max-width:56%}\n.feature-banner>div:first-child>span{font-size:10px;font-weight:700;letter-spacing:.18em;color:#eaff57}\n.feature-banner h1{margin:8px 0 6px;color:#fff;font:500 clamp(28px,4vw,43px)/1.05 \"IBM Plex Sans\",\"IBM Plex Sans Thai\",Arial,sans-serif;letter-spacing:.09em}\n.feature-banner p{margin:0;color:#f4f7fa;font-size:13px}\n.feature-parts{position:absolute;right:4%;top:15px;bottom:15px;width:45%;display:flex;align-items:center;justify-content:center;gap:clamp(8px,2vw,25px);filter:drop-shadow(0 10px 8px rgba(27,38,48,.28))}\n.feature-parts i{display:block;flex:0 0 clamp(42px,6vw,78px);height:clamp(42px,6vw,78px);border:4px solid #dbe4eb;border-radius:50%;background:radial-gradient(circle,#687886 0 23%,#f4f7f8 25% 32%,#7c8c98 34% 47%,#dce5eb 49% 57%,#667581 60% 100%);box-shadow:inset 0 0 12px rgba(13,23,31,.65),0 1px 2px #fff}\n.feature-parts i:nth-child(2),.feature-parts i:nth-child(4){height:clamp(58px,8vw,96px);flex-basis:clamp(30px,4.4vw,58px);border-radius:12px;background:repeating-linear-gradient(90deg,#566672 0 5px,#d9e1e6 6px 9px,#738592 10px 13px)}\n.feature-parts i:nth-child(3){width:clamp(54px,7vw,90px);height:clamp(54px,7vw,90px);flex-basis:clamp(54px,7vw,90px);border-width:8px;background:radial-gradient(circle,#3d4c58 0 22%,#e6edf0 24% 28%,#6f7f8b 30% 48%,#e6edf0 50% 59%,#63737f 61%)}\n.feature-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#fff;border-bottom:1px solid #dfe3e7}\n.feature-tab{position:relative;min-height:88px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border-right:1px solid #e0e3e6;color:#171a1e;text-decoration:none}\n.feature-tab:after{content:\"\";position:absolute;right:0;bottom:0;left:0;height:5px;background:#d7ff00;transform:scaleX(0)}\n.feature-tab.is-active:after{transform:scaleX(1)}\n.feature-tab>span{width:42px;height:42px;display:grid;place-items:center;border:1px solid #e3edaa;border-radius:50%;background:#f5f9d8;color:#191c1d;font-size:25px;line-height:1}\n.feature-tab strong{font-size:14px;font-weight:700}\n.feature-content{padding:26px clamp(18px,4vw,42px) 36px;background:#fff}\n.feature-panel[hidden]{display:none!important}\n.feature-panel{overflow:visible;margin:0;border:0!important;border-radius:0!important;background:#fff!important;box-shadow:none!important;color:#202329!important}\n.feature-panel .history-heading{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:0 0 14px;border-bottom:1px solid #d5d9de;background:#fff}\n.feature-panel .history-heading h2,.feature-panel>h2{color:#171a1e!important;font:700 27px/1.2 \"IBM Plex Sans\",\"IBM Plex Sans Thai\",Arial,sans-serif!important}\n.feature-panel .history-heading p{color:#6d737a!important;font-size:12px}\n.history-heading-actions{display:flex;align-items:center;gap:10px}\n.feature-filter{width:min(360px,36vw);height:40px;border:1px solid #c7cdd3;border-radius:7px;background:#fff;color:#202329;padding:0 14px;font-size:14px}\n.feature-filter::placeholder{color:#717980}\n.feature-panel .text-button{color:#252a2e;font-size:13px;font-weight:700}\n.feature-panel .history-empty{padding:35px 14px;color:#343a40}\n.feature-panel .history-empty strong{color:#22272c;font:700 18px/1.3 \"IBM Plex Sans\",\"IBM Plex Sans Thai\",Arial,sans-serif}\n.feature-panel .history-empty p{max-width:none;color:#70777e;font-size:13px}\n.feature-panel .history-foot{padding:12px 0;border:0;background:#fff;color:#757b82;font-size:11px}\n.watchlist-list{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;padding-top:18px}\n.watchlist-entry{display:flex;flex-direction:column;align-items:stretch;gap:0;overflow:hidden;padding:0;border:1px solid #cbd1d7;border-radius:12px;background:#fff;box-shadow:0 3px 10px rgba(28,42,54,.06)}\n.watchlist-image{width:100%;height:165px;border:0;border-bottom:1px solid #e1e4e7;background:linear-gradient(145deg,#f0f2f4,#dfe3e7)}\n.watchlist-image img{object-fit:contain}\n.watchlist-copy{padding:12px 14px 5px}\n.watchlist-open{color:#171a1e;font-size:16px;line-height:1.35;white-space:normal}\n.watchlist-price{margin:8px 0;color:#15191d;font-size:21px;font-weight:750}\n.watchlist-meta{color:#727980;font-size:11px}\n.watchlist-actions{justify-content:space-between;padding:9px 14px 13px;border-top:1px solid #e1e4e7}\n.watchlist-ebay{border:0;background:#fff;color:#171a1e;font-size:13px;font-weight:700}\n.watchlist-remove{width:32px;height:32px;border:1px solid #c6ccd1;border-radius:50%;background:#fff;color:#191d21;font-size:23px}\n.history-entry{grid-template-columns:72px minmax(0,1fr) 38px;gap:14px;align-items:center;padding:11px 4px;border-color:#d6dade;background:#fff}\n.history-thumb{width:64px;height:54px;display:grid;place-items:center;overflow:hidden;border-radius:6px;background:linear-gradient(145deg,#edf0f3,#d9dfe4);color:#596775;font-size:25px}\n.history-thumb img{width:100%;height:100%;object-fit:contain}\n.history-name{color:#171a1e;font-size:14px;font-weight:700}\n.history-meta{justify-content:flex-start;gap:18px;color:#626970;font-size:11px}\n.history-price{margin-left:auto;color:#171a1e;font-size:17px;font-weight:750}\n.cost-calculator-body{display:grid;grid-template-columns:1fr 1fr;gap:20px;padding-top:20px}\n.cost-fields{display:grid;align-content:start;gap:13px;padding:22px;border:1px solid #d4d9de;border-radius:12px;background:#fff}\n.cost-fields label{display:grid;grid-template-columns:minmax(100px,.45fr) minmax(0,1fr);align-items:center;gap:12px;color:#24292e;font-size:14px;font-weight:700}\n.cost-fields input,.cost-fields select{height:43px;min-width:0;border:1px solid #c7cdd3;border-radius:7px;background:#fff;color:#202329;padding:0 12px;font-size:14px}\n.feature-panel .cost-total{margin:0;padding:22px;border:1px solid #d4d9de;border-radius:12px;background:#f2f5f7;color:#171a1e}\n.feature-panel .cost-total>span{color:#171a1e;font-size:17px;font-weight:700}\n.feature-panel .cost-total>strong{display:block;margin:8px 0;color:#15191d;font-size:32px}\n.feature-panel .cost-total small{color:#626970;font-size:12px}\n.compare-search-panel{padding:0!important}\n.compare-search-panel>.section-kicker{color:#65707a}\n.compare-search-panel h2{color:#171a1e;font:700 27px/1.2 \"IBM Plex Sans\",\"IBM Plex Sans Thai\",Arial,sans-serif}\n.compare-input-row{background:#f7f8f4!important;border-color:#ccd2d7!important}\n.compare-submit{background:#d7ff00!important;border-color:#d7ff00!important;color:#1c2024!important}\n@media(max-width:700px){body.feature-mode main{width:calc(100% - 24px);padding:14px 0 34px}.feature-banner{min-height:132px;padding:20px}.feature-banner>div:first-child{max-width:68%}.feature-banner p{font-size:11px}.feature-parts{right:-8%;width:48%;opacity:.82}.feature-parts i{transform:scale(.78)}.feature-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.feature-tab{min-height:75px}.feature-tab strong{font-size:12px}.feature-content{padding:19px 15px 24px}.history-heading-actions{width:100%;flex-wrap:wrap}.feature-filter{width:min(100%,300px)}.history-entry{grid-template-columns:52px minmax(0,1fr) 30px;gap:9px}.history-thumb{width:48px;height:44px}.cost-calculator-body{grid-template-columns:1fr}.cost-fields{padding:17px}.cost-fields label{grid-template-columns:1fr;gap:5px}}\n";
@@ -1173,10 +1255,12 @@ function setupResearch() {
     result.replaceChildren(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
     const summary = element('div', '', 'market-summary');
     if (data.marketMedian?.value) summary.append(iconText('chart', 'Active listing median: ' + data.marketMedian.value + ' ' + data.marketMedian.currency, 'market-median'), iconText('layers', 'Sample: ' + data.marketMedian.sampleSize + ' listings', 'market-sample'));
+    appendMarketFacts(summary, data.marketMedian);
     if (summary.childElementCount) result.append(summary);
     if (items.length) {
       const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details', data.marketMedian); result.append(grid);
     } else result.append(element('div', data.nextOffset != null ? 'No matching subconditions in this batch. Continue to the next page.' : 'No matching listings found.', 'empty-result'));
+    if (data.detailFailures) result.append(element('p', 'Some listing details could not be checked. Results may be incomplete.', 'research-note'));
     const nav = element('nav', '', 'research-pagination'); nav.setAttribute('aria-label','Search result pages');
     const pageButtons = element('div', '', 'research-page-buttons');
     const addPage = (label, target, disabled = false) => {
@@ -1485,4 +1569,33 @@ function buildCardResearchPanel() {
   identity.addEventListener('input',refresh);identity.addEventListener('change',refresh);
   calculate();
   return panel;
+}
+
+// Restore explicit hand-offs from result cards in this browser tab.
+{
+  const page = new URLSearchParams(location.search);
+  compareInputGrid.addEventListener('input', event => {
+    const row = event.target.closest('.compare-input-row');
+    if (row) delete row.dataset.browseId;
+  });
+  compareInputGrid.addEventListener('change', event => {
+    const row = event.target.closest('.compare-input-row');
+    if (row) delete row.dataset.browseId;
+  });
+  if (page.get('page') === 'compare' && compareSelection.length) {
+    if (compareSelection.length === 3 && compareSlotCount < 3) compareAddButton.click();
+    const rows = [...compareInputGrid.querySelectorAll('.compare-input-row')];
+    compareSelection.slice(0, 3).forEach((item, index) => {
+      if (!rows[index] || !/^\d{9,15}$/.test(item.id || '')) return;
+      rows[index].querySelector('[data-compare-input]').value = item.id;
+      const market = rows[index].querySelector('[data-compare-market]');
+      if ([...market.options].some(o => o.value === item.market)) market.value = item.market;
+      if (item.browseId) rows[index].dataset.browseId = item.browseId;
+    });
+    if (compareSelection.length >= 2) compareForm.requestSubmit();
+  } else if (page.get('page') === 'cost' && page.get('fromListing') === '1') {
+    const item = readToolSession(COST_TRANSFER_KEY, null);
+    if (item?.price) fillCostFromListing(item);
+    window.history.replaceState(null, '', '/?page=cost');
+  } else if (compareSelection.length) updateCompareTray();
 }
