@@ -1297,9 +1297,11 @@ function setupResearch() {
     const addPage = (label, target, disabled = false) => {
       const b = element('button', label, 'research-button'); b.type = 'button'; b.disabled = disabled;
       if (target === pageIndex && /^\d+$/.test(label)) b.setAttribute('aria-current','page');
-      b.addEventListener('click', event => navigate(state, target, event.detail === 0)); pageButtons.append(b);
+      b.addEventListener('click', event => {
+        if (target !== pageIndex) navigate(state, target, event.detail === 0);
+      }); pageButtons.append(b);
     };
-    addPage('Previous', pageIndex - 1, pageIndex === 0);
+    addPage('← Previous', pageIndex - 1, pageIndex === 0);
     const knownTotal = data.total == null ? null : Math.min(data.total, state.cap);
     if (knownTotal != null) {
       const count = Math.max(1, Math.ceil(knownTotal / state.limit));
@@ -1307,9 +1309,17 @@ function setupResearch() {
       for (let i = first; i < Math.min(count, first + 5); i++) {
         state.offsets[i] = i * state.limit; addPage(String(i + 1), i);
       }
-    } else pageButtons.append(element('span', 'Page ' + (pageIndex + 1), 'research-note'));
+    } else {
+      // Filtered pages have no reliable total. Only link offsets already discovered
+      // from eBay, including the next page when it is available.
+      const count = Math.max(1, Math.min(state.offsets.length, Math.ceil(state.cap / state.limit)));
+      const first = Math.max(0, Math.min(pageIndex - 2, count - 5));
+      for (let i = first; i < Math.min(count, first + 5); i++) {
+        if (state.offsets[i] != null) addPage(String(i + 1), i);
+      }
+    }
     const canNext = data.nextOffset != null && (knownTotal == null ? pageIndex + 1 < Math.ceil(state.cap / state.limit) : (pageIndex + 1) * state.limit < knownTotal);
-    addPage('Next', pageIndex + 1, !canNext);
+    addPage('Next →', pageIndex + 1, !canNext);
     const countText = element('div', knownTotal == null ? 'Page ' + (pageIndex + 1) + ' · filtered results' :
       (items.length ? 'Showing ' + (pageIndex * state.limit + 1) + '–' + (pageIndex * state.limit + items.length) : 'Showing 0') + ' of ' + knownTotal.toLocaleString() + ' listings', 'research-page-count');
     nav.append(pageButtons, options, countText);
