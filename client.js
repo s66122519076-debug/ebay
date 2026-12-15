@@ -1390,7 +1390,7 @@ function buildCardResearchPanel() {
       lookupStatus.textContent=detected?'Detected grade: '+detected[1].toUpperCase()+' '+detected[2]:'';
       refresh();
       if(valid()&&!marketButton.disabled)marketButton.click();
-      else if(!valid()){editDetails.open=true;lookupStatus.textContent+=' Complete the missing card name, set or number to search grades.';}
+      else if(!valid()){lookupStatus.textContent+=' Complete the missing card name, set or number to search grades.';}
     }catch(error){if(version===lookupVersion)lookupStatus.textContent=error.message;}
     finally{if(version===lookupVersion)lookupButton.disabled=false;}
   }
@@ -1412,8 +1412,8 @@ function buildCardResearchPanel() {
     if(/^v1\|\d{9,15}\|\d{1,20}$/.test(browseId)&&browseId.split('|')[1]===incomingId)selectedBrowseId=browseId;
     setTimeout(analyzeListing, 0);
   }
-  const editDetails=element('details','','cr-edit-details');identity.append(editDetails);
-  editDetails.append(element('summary','Review or edit card details'));
+  const editDetails=element('div','','cr-edit-details');identity.append(editDetails);
+  editDetails.append(element('strong','Card details'));
   const fields=element('div','','cr-fields');editDetails.append(fields);
   const name=field(fields,'Card name','text','Charizard');
   const set=field(fields,'Set / expansion','text','Base Set');
@@ -1433,7 +1433,7 @@ function buildCardResearchPanel() {
   const money=n=>n==null?'—':Number(n).toFixed(2)+' '+currency.value;
   const metric=(parent,label,value)=>{const box=element('div','','cr-metric');box.append(element('small',label),element('strong',String(value)));parent.append(box);};
   const marketButton=action(gradeActions,'Search grade prices',async()=>{
-    if(!valid()){editDetails.open=true;identifyStatus.hidden=false;identifyStatus.textContent='Enter card name, set and card number first.';name.focus();return;}
+    if(!valid()){identifyStatus.hidden=false;identifyStatus.textContent='Enter card name, set and card number first.';name.focus();return;}
     identifyStatus.hidden=true;marketButton.disabled=true;gradeOut.replaceChildren(element('p','Searching eBay…'));
     const requestKey=key(), selectedCurrency=currency.value;
     const market=marketplace.value, query=[name.value,set.value,number.value,language.value,variant.value].filter(Boolean).join(' ').slice(0,120);
