@@ -919,8 +919,15 @@ function setupResearch() {
     .research-tcg{border:1px solid #72777b;border-radius:7px;padding:10px}
     .research-tcg summary{cursor:pointer;font-weight:600}
     .research-tcg .research-settings,.research-tcg .research-note{margin-top:10px}
-    .research-pagination{display:flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap;margin:20px 0}
-    .research-pagination .research-button{min-height:38px}
+    .research-pagination{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:22px 0;padding:16px;background:#fff;color:#20252b;border:1px solid #d9dfe4;border-radius:9px}
+    .research-page-buttons,.research-pagination .research-settings{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+    .research-pagination .research-settings{margin-left:auto;gap:12px}
+    .research-pagination .research-field{color:#20252b;font-size:13px}
+    .research-pagination select{min-height:38px;padding:6px 10px;border:1px solid #aeb7bf;border-radius:6px;background:#fff;color:#20252b;color-scheme:light}
+    .research-pagination select option{background:#fff;color:#20252b}
+    .research-pagination .research-button{min-height:38px;padding:7px 11px}
+    .research-page-count{flex-basis:100%;font-size:13px;color:#505b65}
+    @media(max-width:600px){.research-pagination .research-settings{margin-left:0}.research-pagination{padding:12px}}
   `;
   document.head.append(style);
   const panel = element('div', '', 'research-options');
@@ -950,7 +957,7 @@ function setupResearch() {
     wrap.append(select);
     return { wrap, select };
   }
-  const perPage = selectField('Results per page', [['6','6'],['12','12'],['24','24']]);
+  const perPage = selectField('Items per page', [['6','6'],['12','12'],['24','24']]);
   perPage.select.value = '12';
   const maxResults = selectField('Maximum results', [['24','24'],['48','48'],['120','120'],['240','240'],['10000','Up to 10,000']]);
   maxResults.select.value = '120';
@@ -966,7 +973,7 @@ function setupResearch() {
   tcgFields.append(cardCategory.wrap, custom, cardType.wrap);
   tcg.append(heading, tcgFields, descriptorFields, policyNote);
   tcg.hidden = true;
-  panel.append(options, tcg);
+  panel.append(tcg);
   form.insertBefore(panel, form.querySelector('.search-footer'));
   let imageData = '', imageVersion = 0, policyVersion = 0, requestVersion = 0;
   let descriptors = {}, descriptorSelects = {}, active = null, busy = false;
@@ -1111,10 +1118,11 @@ function setupResearch() {
       const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details', data.marketMedian); result.append(grid);
     } else result.append(element('div', data.nextOffset != null ? 'No matching subconditions in this batch. Continue to the next page.' : 'No matching listings found.', 'empty-result'));
     const nav = element('nav', '', 'research-pagination'); nav.setAttribute('aria-label','Search result pages');
+    const pageButtons = element('div', '', 'research-page-buttons');
     const addPage = (label, target, disabled = false) => {
       const b = element('button', label, 'research-button'); b.type = 'button'; b.disabled = disabled;
       if (target === pageIndex && /^\d+$/.test(label)) b.setAttribute('aria-current','page');
-      b.addEventListener('click', () => navigate(state, target)); nav.append(b);
+      b.addEventListener('click', () => navigate(state, target)); pageButtons.append(b);
     };
     addPage('Previous', pageIndex - 1, pageIndex === 0);
     const knownTotal = data.total == null ? null : Math.min(data.total, state.cap);
@@ -1124,12 +1132,24 @@ function setupResearch() {
       for (let i = first; i < Math.min(count, first + 5); i++) {
         state.offsets[i] = i * state.limit; addPage(String(i + 1), i);
       }
-    } else nav.append(element('span', 'Page ' + (pageIndex + 1), 'research-note'));
+    } else pageButtons.append(element('span', 'Page ' + (pageIndex + 1), 'research-note'));
     const canNext = data.nextOffset != null && (knownTotal == null ? pageIndex + 1 < Math.ceil(state.cap / state.limit) : (pageIndex + 1) * state.limit < knownTotal);
     addPage('Next', pageIndex + 1, !canNext);
+    const countText = element('div', knownTotal == null ? 'Page ' + (pageIndex + 1) + ' · filtered results' :
+      (items.length ? 'Showing ' + (pageIndex * state.limit + 1) + '–' + (pageIndex * state.limit + items.length) : 'Showing 0') + ' of ' + knownTotal.toLocaleString() + ' listings', 'research-page-count');
+    nav.append(pageButtons, options, countText);
     result.append(nav);
-    status.textContent = knownTotal == null ? 'Page ' + (pageIndex + 1) + ' · filtered results' : 'Showing ' + items.length + ' of ' + knownTotal.toLocaleString() + ' listings';
+    status.textContent = '';
   }
+  function updatePageSize() {
+    if (!active || busy || !options.isConnected) return;
+    active.limit = Number(perPage.select.value); active.cap = Number(maxResults.select.value);
+    active.params.set('limit', String(active.limit)); active.params.set('cap', String(active.cap));
+    active.offsets = [0];
+    navigate(active, 0);
+  }
+  perPage.select.addEventListener('change', updatePageSize);
+  maxResults.select.addEventListener('change', updatePageSize);
   async function navigate(state, pageIndex) {
     if (busy || pageIndex < 0 || state.offsets[pageIndex] == null) return;
     busy = true; const version = ++requestVersion; status.textContent = 'Loading results…';
