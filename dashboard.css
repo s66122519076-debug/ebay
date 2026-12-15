@@ -675,3 +675,34 @@ body.feature-mode .feature-search-link:focus-visible{outline-color:#fff!importan
   .discovery-card .discovery-actions>button.watch-icon,.pf-more-toggle{min-height:44px;height:44px;width:44px;min-width:44px}
   .pf-more-menu>a,.pf-more-menu>button{min-height:44px}
 }
+
+/* Pagination feedback */
+.research-pagination .research-page-buttons .research-button{
+  transition:background-color .16s ease,border-color .16s ease,color .16s ease,transform .16s ease,box-shadow .16s ease;
+  will-change:transform
+}
+@media(hover:hover) and (pointer:fine){
+  .research-pagination .research-page-buttons .research-button:not(:disabled):hover{
+    background:#dce2df!important;border-color:#75847b!important;color:#19221c!important;
+    transform:translateY(-2px);box-shadow:0 3px 7px #26332a26
+  }
+  .research-pagination .research-page-buttons .research-button[aria-current=page]:not(:disabled):hover{
+    background:#b9d900!important;border-color:#829700!important
+  }
+}
+.research-pagination .research-page-buttons .research-button:not(:disabled):active{
+  transform:translateY(1px) scale(.96);box-shadow:none;background:#c8d1cb!important
+}
+.research-pagination .research-page-buttons .research-button[aria-current=page]:not(:disabled):active{background:#a9c400!important}
+.research-pagination .research-page-buttons .research-button:focus-visible{outline:3px solid #829b00!important;outline-offset:3px}
+.research-loading-label{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#435048}
+.research-loading-label:not(.is-error)::before{
+  content:"";width:15px;height:15px;border:2px solid #d8dfd8;border-top-color:#789400;
+  border-radius:50%;animation:pf-page-spin .7s linear infinite
+}
+.research-loading-label.is-error{color:#a42d37}
+.research-pagination.is-loading .research-page-buttons{opacity:.7}
+@media(prefers-reduced-motion:reduce){
+  .research-pagination .research-page-buttons .research-button{transition:none!important;transform:none!important;will-change:auto}
+  .research-loading-label::before{animation:none!important}
+}
