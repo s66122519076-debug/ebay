@@ -93,10 +93,10 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
     else if (condition) filters.push('conditions:{' + condition + '}');
     if (min || max) filters.push('price:[' + (min || '*') + '..' + (max || '*') + ']');
     const items = [];
-    let cursor = offset, total = null, more = true;
+    let cursor = offset, total = null, more = true, detailFailures = 0;
     // Subconditions are returned by getItem, not by the search filter.
     // Scan a bounded number of upstream pages and resume at the next candidate.
-    for (let batch = 0; batch < (checks.length ? 3 : 1) && more && items.length < limit && cursor < 10000; batch++) {
+    for (let batch = 0; batch < 1 && more && items.length < limit && cursor < 10000; batch++) {
       const start = Math.floor(cursor / limit) * limit;
       const skip = cursor - start;
       const params = new URLSearchParams({ limit: String(limit), offset: String(start) });
@@ -124,6 +124,7 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
             if (id) details[i] = await browseGet('/buy/browse/v1/item/' + encodeURIComponent(id), market);
           } catch (error) {
             // Never silently treat an API failure as a matching grade.
+            detailFailures++;
             details[i] = null;
           }
         }
@@ -142,12 +143,8 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
       more = cursor < total;
       if (candidates.length <= skip) { more = false; break; }
     }
-    if (!checks.length && !image) {
-      // Keep existing sales and fitment enrichment for keyword results.
-      items.splice(0, items.length, ...await enrichListingMetrics(items, market));
-    }
     return { items, total: checks.length ? null : total, nextOffset: more && cursor < 10000 && (!checks.length || cursor < 10000) ? cursor : null,
-      marketMedian: marketMedian(items), scanned: checks.length ? cursor - offset : undefined };
+      marketMedian: marketMedian(items), scanned: checks.length ? cursor - offset : undefined, detailFailures };
   }
   return { policy, readImage, search };
 }
