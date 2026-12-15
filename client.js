@@ -1294,7 +1294,17 @@ function buildCardResearchPanel() {
       if(version!==lookupVersion)return;
       const aspects=data.cardAspects||[];
       const find=pattern=>aspects.find(a=>pattern.test(a.name))?.value||'';
-      const cardName=find(/^(character|card name)$/i),cardSet=find(/^(set|set name)$/i),cardNumber=find(/^card number$/i);
+      let cardName=find(/^(character|card name)$/i),cardSet=find(/^(set|set name)$/i),cardNumber=find(/^card number$/i);
+      // Some listings omit item specifics. Infer only from a recognizable set and number.
+      const title=String(data.title||'');
+      const numbered=title.match(/\b(\d{1,3}\/\d{1,3})\b/);
+      const knownSet=title.match(/\b(Base Set 2|Base Set|Evolutions|Jungle|Fossil|Team Rocket|Neo Genesis|151|Paldea Evolved|Obsidian Flames|Paradox Rift|Twilight Masquerade|Surging Sparks)\b/i);
+      if(numbered&&knownSet&&!/\b(lot|bundle|proxy|custom|replica|reprint)\b/i.test(title)){
+        const prefix=title.slice(0,numbered.index).replace(/^(?:pokemon|pokémon|tcg)\s+/i,'').trim();
+        if(!cardName&&/^[a-zA-Z][a-zA-Z .'-]{1,35}$/.test(prefix))cardName=prefix;
+        if(!cardSet)cardSet=knownSet[0];
+        if(!cardNumber)cardNumber=numbered[1];
+      }
       name.value=cardName;set.value=cardSet;number.value=cardNumber;
       const lang=find(/^language$/i);
       language.value=lang?([...language.options].find(o=>o.value.toLowerCase()===lang.toLowerCase())?.value||'Other'):'Other';
