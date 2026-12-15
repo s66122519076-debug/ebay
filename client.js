@@ -461,7 +461,7 @@ function setSearchMode(mode) {
   input.placeholder = 'Keyword, eBay link, or Item ID';
   input.setAttribute('aria-label', 'eBay keyword, link, or Item ID');
   searchButtonLabel.textContent = 'Search';
-  searchHint.textContent = 'Enter a keyword, eBay link, or Item ID to search automatically.';
+  searchHint.textContent = 'Type a keyword or link, or paste, drop, or choose an image in the search field.';
   marketNote.textContent = keyword ? 'Choose a marketplace for your keyword search.' : 'The marketplace is selected from the eBay link.';
   keywordFilters.hidden = !keyword || !input.value.trim();
 }
@@ -604,6 +604,7 @@ async function fetchListing(inputValue, market) {
 
 async function search(inputValue, requestedMarket = marketplace.value) {
   if (!inputValue || button.disabled) return;
+  researchUI.clearImage();
   input.value = inputValue;
   setSearchMode(detectSearchMode(inputValue));
   button.disabled = true; searchButtonLabel.textContent = 'Searching…';
@@ -861,7 +862,7 @@ document.addEventListener('submit', event => {
     overlay.lastElementChild.textContent = 'Searching eBay...';
   }
   overlay.hidden = false;
-  const button = form.querySelector('button');
+  const button = form.querySelector('button[type="submit"]');
   let observer;
   const hide = () => { overlay.hidden = true; observer?.disconnect(); };
   if (button) {
@@ -879,6 +880,19 @@ const researchUI = setupResearch();
 function setupResearch() {
   const style = document.createElement('style');
   style.textContent = `
+    .unified-search{position:relative}
+    .unified-search input:not([type=file]){padding-right:48px!important}
+    .unified-image-choose,.unified-image-clear{position:absolute;top:50%;transform:translateY(-50%);display:grid;place-items:center;border:0;border-radius:6px;background:transparent;color:#e6eaed;cursor:pointer;padding:0;width:34px;height:34px}
+    .unified-image-choose{right:7px}.unified-image-clear{right:41px;font-size:23px}
+    .unified-image-choose:hover,.unified-image-clear:hover{background:#ffffff24}
+    .unified-image-choose:focus-visible,.unified-image-clear:focus-visible{outline:2px solid #d4f500}
+    .unified-image-choose svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+    .unified-image-preview{position:absolute;left:8px;top:50%;transform:translateY(-50%);width:36px;height:36px;object-fit:contain;background:#fff;border-radius:4px;pointer-events:none}
+    .unified-search.has-search-image input:not([type=file]){padding-left:54px!important;padding-right:78px!important}
+    .unified-search.has-search-image .input-mark{visibility:hidden}
+    .unified-search.image-dragging input{outline:2px dashed #d4f500;outline-offset:2px}
+    .unified-image-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+    .unified-search [hidden]{display:none!important}
     .research-options{display:grid;gap:12px;margin:14px 0;color:#f1f3f5}
     .research-image-row,.research-settings{display:flex;flex-wrap:wrap;align-items:end;gap:10px 14px}
     .research-file-label,.research-field{display:grid;gap:5px;font-size:13px;font-weight:600;color:inherit}
@@ -898,14 +912,17 @@ function setupResearch() {
   `;
   document.head.append(style);
   const panel = element('div', '', 'research-options');
-  const imageRow = element('div', '', 'research-image-row');
-  const fileLabel = element('label', 'Search by image ', 'research-file-label');
-  const file = element('input'); file.type = 'file'; file.accept = 'image/jpeg,image/png,image/webp';
-  fileLabel.append(file);
-  const imageButton = element('button', 'Search image', 'research-button'); imageButton.type = 'button'; imageButton.disabled = true;
-  const preview = element('img'); preview.className = 'research-preview'; preview.alt = 'Selected image'; preview.hidden = true;
-  const imageNote = element('span', 'Choose a photo of the item.', 'research-note');
-  imageRow.append(fileLabel, imageButton, preview, imageNote);
+  const inputWrap = input.closest('.input-wrap');
+  inputWrap.classList.add('unified-search');
+  const file = element('input'); file.type = 'file'; file.accept = 'image/jpeg,image/png,image/webp'; file.hidden = true;
+  const choose = element('button', '', 'unified-image-choose'); choose.type = 'button';
+  choose.setAttribute('aria-label', 'Choose an image to search'); choose.title = 'Choose an image';
+  choose.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="m4 17 5-5 3 3 4-5 5 6"/></svg>';
+  const clear = element('button', '×', 'unified-image-clear'); clear.type = 'button'; clear.hidden = true;
+  clear.setAttribute('aria-label', 'Remove selected image'); clear.title = 'Remove image';
+  const preview = element('img'); preview.className = 'unified-image-preview'; preview.alt = 'Selected image'; preview.hidden = true;
+  const imageNote = element('span', '', 'unified-image-status'); imageNote.setAttribute('role','status');
+  inputWrap.append(file, choose, clear, preview, imageNote);
   const options = element('div', '', 'research-settings');
   function selectField(label, entries) {
     const wrap = element('label', label + ' ', 'research-field');
@@ -931,7 +948,7 @@ function setupResearch() {
   const policyNote = element('p', '', 'research-note'); policyNote.setAttribute('aria-live','polite');
   tcgFields.append(cardCategory.wrap, custom, cardType.wrap);
   tcg.append(heading, tcgFields, descriptorFields, policyNote);
-  panel.append(imageRow, options, tcg);
+  panel.append(options, tcg);
   form.insertBefore(panel, form.querySelector('.search-footer'));
   let imageData = '', imageVersion = 0, policyVersion = 0, requestVersion = 0;
   let descriptors = {}, descriptorSelects = {}, active = null, busy = false;
@@ -966,14 +983,22 @@ function setupResearch() {
   cardType.select.addEventListener('change', loadPolicy);
   custom.addEventListener('change', loadPolicy);
   marketplace.addEventListener('change', loadPolicy);
-  file.addEventListener('change', async () => {
-    const version = ++imageVersion;
-    imageData = ''; imageButton.disabled = true; preview.hidden = true;
-    const selected = file.files[0];
-    if (!selected) { imageNote.textContent = 'Choose a photo of the item.'; return; }
+  function clearImage() {
+    ++imageVersion;
+    imageData = ''; file.value = ''; preview.hidden = true; preview.removeAttribute('src'); clear.hidden = true;
+    inputWrap.classList.remove('has-search-image', 'image-dragging');
+    input.required = true; input.placeholder = 'Keyword, eBay link, or Item ID';
+    imageNote.textContent = ''; choose.disabled = false;
+  }
+  async function selectImage(selected) {
+    clearImage();
+    const version = imageVersion;
+    if (!selected) return;
     if (!['image/jpeg','image/png','image/webp'].includes(selected.type) || selected.size > 8 * 1024 * 1024) {
       imageNote.textContent = 'Choose a JPEG, PNG or WebP under 8 MB.'; return;
     }
+    input.value = ''; input.required = false; input.placeholder = 'Loading image…';
+    choose.disabled = true;
     const url = URL.createObjectURL(selected);
     try {
       const photo = new Image(); photo.src = url; await photo.decode();
@@ -984,10 +1009,38 @@ function setupResearch() {
       canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
       const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0,0,canvas.width,canvas.height); ctx.drawImage(photo,0,0,canvas.width,canvas.height);
       const data = canvas.toDataURL('image/jpeg', .8);
-      imageData = data.split(',')[1]; preview.src = data; preview.hidden = false; imageButton.disabled = false;
-      imageNote.textContent = 'Image ready to search on eBay.';
-    } catch { if (version === imageVersion) imageNote.textContent = 'Could not read this image.'; }
-    finally { URL.revokeObjectURL(url); }
+      imageData = data.split(',')[1]; preview.src = data; preview.hidden = false; clear.hidden = false;
+      inputWrap.classList.add('has-search-image');
+      input.placeholder = 'Image selected — click Search';
+      imageNote.textContent = 'Image selected. Ready to search.';
+      keywordFilters.hidden = false;
+    } catch {
+      if (version === imageVersion) { clearImage(); imageNote.textContent = 'Could not read this image.'; }
+    } finally { URL.revokeObjectURL(url); if (version === imageVersion) choose.disabled = false; }
+  }
+  choose.addEventListener('click', () => file.click());
+  file.addEventListener('change', () => { const selected = file.files[0]; if (selected) selectImage(selected); });
+  clear.addEventListener('click', () => { clearImage(); setSearchMode(detectSearchMode(input.value)); input.focus(); });
+  input.addEventListener('input', () => {
+    if (imageData || !input.required) clearImage();
+  });
+  inputWrap.addEventListener('paste', event => {
+    const image = [...(event.clipboardData?.items || [])].find(item => item.type.startsWith('image/'));
+    if (image) { event.preventDefault(); selectImage(image.getAsFile()); }
+  });
+  const searchRow = input.closest('.search-row');
+  searchRow.addEventListener('dragover', event => {
+    if ([...(event.dataTransfer?.types || [])].includes('Files')) {
+      event.preventDefault(); inputWrap.classList.add('image-dragging');
+    }
+  });
+  searchRow.addEventListener('dragleave', event => {
+    if (!searchRow.contains(event.relatedTarget)) inputWrap.classList.remove('image-dragging');
+  });
+  searchRow.addEventListener('drop', event => {
+    inputWrap.classList.remove('image-dragging');
+    const selected = event.dataTransfer?.files[0];
+    if (selected) { event.preventDefault(); selectImage(selected); }
   });
   function snapshot(market, image, query) {
     const params = new URLSearchParams({ market, sort: sortOrder.value, limit: perPage.select.value, cap: maxResults.select.value });
@@ -1059,13 +1112,15 @@ function setupResearch() {
     delete status.dataset.error;
     await load(active, 0, version);
   }
-  imageButton.addEventListener('click', async () => {
-    if (!imageData || button.disabled) return;
-    button.disabled = true; imageButton.disabled = true; imageButton.textContent = 'Searching…';
+  form.addEventListener('submit', async event => {
+    if (!imageData) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    if (button.disabled) return;
+    button.disabled = true; searchButtonLabel.textContent = 'Searching…';
     result.replaceChildren(); similarSection.hidden = true; status.textContent = 'Searching eBay by image…';
     try { await start(marketplace.value, imageData, ''); }
     catch (error) { status.dataset.error = ''; status.textContent = error.message; }
-    finally { button.disabled = false; imageButton.disabled = !imageData; imageButton.textContent = 'Search image'; }
-  });
-  return { runKeyword: (query, market) => start(market, '', query) };
+    finally { button.disabled = false; searchButtonLabel.textContent = 'Search'; }
+  }, true);
+  return { clearImage, runKeyword: (query, market) => start(market, '', query) };
 }
