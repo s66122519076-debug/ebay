@@ -16,6 +16,7 @@ const tradingSiteIds = new Map([['EBAY_US', '0'], ['EBAY_GB', '3'], ['EBAY_DE', 
 const dailyRequestLimit = Number.parseInt(process.env.EBAY_DAILY_REQUEST_LIMIT ?? '1000', 10);
 if (!Number.isSafeInteger(dailyRequestLimit) || dailyRequestLimit < 1) throw Error('EBAY_DAILY_REQUEST_LIMIT must be a positive integer');
 const responseCache = new Map();
+const browseItemCache = new Map();
 const rateWindows = new Map();
 let budgetDay = new Date().toISOString().slice(0, 10);
 let apiCallsToday = 0;
@@ -217,6 +218,21 @@ async function getCompatibleVehicles(id, market) {
 }
 
 async function browseGet(path, market, body) {
+  const itemKey = !body && /^\/buy\/browse\/v1\/item\/v1%7C/i.test(path) ? market + ':' + path : null;
+  if (itemKey) {
+    const entry = browseItemCache.get(itemKey);
+    if (entry && entry.expires > Date.now()) return entry.promise;
+    browseItemCache.delete(itemKey);
+    if (browseItemCache.size >= 500) browseItemCache.delete(browseItemCache.keys().next().value);
+    const promise = browseGetUncached(path, market, body);
+    browseItemCache.set(itemKey, { promise, expires: Date.now() + 180000 });
+    try { return await promise; }
+    catch (error) { browseItemCache.delete(itemKey); throw error; }
+  }
+  return browseGetUncached(path, market, body);
+}
+
+async function browseGetUncached(path, market, body) {
   const call = bearer => {
     consumeEbayRequest();
     return fetch(base + path, {
@@ -271,7 +287,8 @@ function marketMedian(items) {
   if (!prices.length) return { value: null, currency: null, sampleSize: 0 };
   const middle = Math.floor(prices.length / 2);
   const median = prices.length % 2 ? prices[middle] : (prices[middle - 1] + prices[middle]) / 2;
-  return { value: median.toFixed(2), currency: first.price.currency, sampleSize: prices.length };
+  return { value: median.toFixed(2), min: prices[0].toFixed(2), max: prices[prices.length - 1].toFixed(2),
+    currency: first.price.currency, sampleSize: prices.length, checkedAt: new Date().toISOString() };
 }
 
 async function searchItems({ query, market, categoryId, condition, minPrice, maxPrice, sort = 'BEST_MATCH', limit = 12 }) {
@@ -396,13 +413,11 @@ if (process.argv.includes('--check-token')) {
           if (exact.title.length > 120) throw new ApiError(400, 'ชื่อสินค้ายาวเกินไปสำหรับใช้ค้นหารายการใกล้เคียง');
           const similar = await searchItems({ query: exact.title, market: target.market, categoryId, condition, minPrice, maxPrice, sort });
           const comparable = similar.items.filter(item => item.id !== exact.id);
-          const enriched = await enrichListingMetrics(comparable, target.market);
-          const items = [exact, ...enriched].slice(0, 12);
+          const items = [exact, ...comparable].slice(0, 12);
           return json(res, 200, { items, total: similar.total, marketMedian: marketMedian(items), matchedInput: 'listing', listingTitle: exact.title }, url.pathname + url.search, 300_000);
         }
         if (query.length > 120) throw new ApiError(400, 'คำค้นต้องไม่เกิน 120 ตัวอักษร');
         const result = await searchItems({ query, market, categoryId, condition, minPrice, maxPrice, sort });
-        result.items = await enrichListingMetrics(result.items, market);
         return json(res, 200, { ...result, marketMedian: marketMedian(result.items), matchedInput: 'keywords' }, url.pathname + url.search, 60_000);
       }
       if (url.pathname === '/api/similar') {
@@ -414,7 +429,7 @@ if (process.argv.includes('--check-token')) {
         if (!marketIds.has(market)) throw new ApiError(400, 'เลือก Marketplace ที่รองรับ');
         if (categoryId && !/^\d{1,12}$/.test(categoryId)) throw new ApiError(400, 'Category ID ต้องเป็นตัวเลข');
         const result = await searchItems({ query, market, categoryId, limit: 8 });
-        const items = await enrichListingMetrics(result.items.filter(item => item.id !== excludeId).slice(0, 6), market);
+        const items = result.items.filter(item => item.id !== excludeId).slice(0, 6);
         return json(res, 200, { items, marketMedian: marketMedian(items) }, url.pathname + url.search, 60_000);
       }
       if (url.pathname !== '/api/listing') return json(res, 404, { error: 'ไม่พบหน้านี้' });
