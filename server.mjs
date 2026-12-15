@@ -124,10 +124,15 @@ async function token() {
   return pending;
 }
 
-async function listing({ id, market, variation }) {
-  const url = new URL(base + '/buy/browse/v1/item/get_item_by_legacy_id');
-  url.searchParams.set('legacy_item_id', id);
-  if (variation) url.searchParams.set('legacy_variation_id', variation);
+async function listing({ id, market, variation, browseId }) {
+  if (browseId && (!/^v1\|\d{9,15}\|\d{1,20}$/.test(browseId) || browseId.split('|')[1] !== id)) {
+    throw new ApiError(400, 'Invalid eBay item identifier');
+  }
+  const url = new URL(base + (browseId ? '/buy/browse/v1/item/' + encodeURIComponent(browseId) : '/buy/browse/v1/item/get_item_by_legacy_id'));
+  if (!browseId) {
+    url.searchParams.set('legacy_item_id', id);
+    if (variation) url.searchParams.set('legacy_variation_id', variation);
+  }
   const call = bearer => {
     consumeEbayRequest();
     return fetch(url, {
@@ -244,6 +249,7 @@ function shapeSummary(item, market) {
     entry.estimatedSoldQuantity != null && Number.isFinite(Number(entry.estimatedSoldQuantity)) ? Math.max(max ?? 0, Number(entry.estimatedSoldQuantity)) : max, null);
   return {
     id: item.legacyItemId || item.itemId?.split('|')[1] || '',
+    browseId: item.itemId || '',
     market, title: item.title, image: item.image?.imageUrl,
     price: item.price, condition: item.condition, seller: item.seller?.username,
     link: item.itemWebUrl, shipping: item.shippingOptions?.[0]?.shippingCost,
@@ -415,7 +421,9 @@ if (process.argv.includes('--check-token')) {
       const input = url.searchParams.get('input')?.trim() ?? '';
       if (input.length > 2048) throw new ApiError(400, 'ลิงก์ยาวเกินไป');
       const market = url.searchParams.get('market') ?? 'EBAY_US';
-      json(res, 200, await listing(parseListing(input, market)), url.pathname + url.search, 300_000);
+      const target = parseListing(input, market);
+      const browseId = url.searchParams.get('browseId');
+      json(res, 200, await listing({ ...target, browseId }), url.pathname + url.search, 300_000);
     } catch (error) {
       json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'เชื่อมต่อ eBay ไม่สำเร็จ ลองใหม่อีกครั้ง' });
     }
