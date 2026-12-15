@@ -817,7 +817,13 @@ renderCompareTable = function renderCompareTableWithDifferences(items) {
  ];
  if(items.some(x=>!x.panel))return;
  const page=document.createElement('section');page.id='feature-pages';page.className='feature-pages';page.hidden=true;
- const banner=document.createElement('header');banner.className='feature-banner';banner.innerHTML='<div><span>PRODUCT FINDER · AUTOMOTIVE</span><h1></h1><p>Automotive parts research, made easier.</p></div><div class="feature-parts" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>';banner.insertAdjacentHTML('beforeend','<a class="feature-close" href="/" aria-label="Back to Product Finder" title="Back to Product Finder">×</a>');
+ const banner=document.createElement('header');banner.className='feature-banner';banner.innerHTML='<div><span>PRODUCT FINDER</span><h1></h1><p>Product research, made easier.</p></div><div class="feature-parts" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>';banner.insertAdjacentHTML('beforeend','<a class="feature-close" href="/" aria-label="Back to Product Finder" title="Back to Product Finder">×</a>');
+ function updateBannerContext(cards){
+  banner.querySelector('span').textContent=cards?'PRODUCT FINDER · TRADING CARDS':'PRODUCT FINDER';
+  banner.querySelector('p').textContent=cards?'Trading card research, made easier.':'Product research, made easier.';
+ }
+ try{updateBannerContext(sessionStorage.getItem('pf-research-context')==='tcg');}catch{}
+ document.addEventListener('pf-research-context',e=>updateBannerContext(e.detail==='tcg'));
  const nav=document.createElement('nav');nav.className='feature-tabs';nav.setAttribute('aria-label','Product tools');
  const content=document.createElement('div');content.className='feature-content';page.append(banner,nav,content);main.insertBefore(page,workspace);
  const tabs={};const searchSections=[...main.querySelectorAll('#search-panel,.api-panel,#result')];
@@ -919,6 +925,12 @@ function setupResearch() {
     .research-tcg{border:1px solid #72777b;border-radius:7px;padding:10px}
     .research-tcg summary{cursor:pointer;font-weight:600}
     .research-tcg .research-settings,.research-tcg .research-note{margin-top:10px}
+    .research-advanced{margin:14px 0;border:1px solid #66717a;border-radius:8px;padding:12px;color:#f1f3f5}
+    .research-advanced>summary{cursor:pointer;font-size:15px;font-weight:700}
+    .research-advanced>summary:focus-visible{outline:2px solid #d4f500;outline-offset:4px}
+    .research-advanced .keyword-filters,.research-advanced .research-tcg{margin-top:12px}
+    .tcg-explanation{margin:4px 0 0;padding:10px 12px;border-left:3px solid #d4f500;background:#30383f;color:#f1f5f9;font-size:14px;line-height:1.5}
+    .tcg-explanation[hidden]{display:none!important}
     .research-pagination{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:22px 0;padding:16px;background:#fff;color:#20252b;border:1px solid #d9dfe4;border-radius:9px}
     .research-page-buttons,.research-pagination .research-settings{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
     .research-pagination .research-settings{margin-left:auto;gap:12px}
@@ -930,7 +942,8 @@ function setupResearch() {
     @media(max-width:600px){.research-pagination .research-settings{margin-left:0}.research-pagination{padding:12px}}
   `;
   document.head.append(style);
-  const panel = element('div', '', 'research-options');
+  const advanced = element('details', '', 'research-advanced');
+  advanced.append(element('summary', 'Advanced filters'));
   const modeSwitch = element('div', '', 'research-mode-switch');
   modeSwitch.setAttribute('role','group'); modeSwitch.setAttribute('aria-label','Search mode');
   const allMode = element('button', 'All products'); allMode.type = 'button';
@@ -971,16 +984,37 @@ function setupResearch() {
   const descriptorFields = element('div', '', 'research-settings');
   const policyNote = element('p', '', 'research-note'); policyNote.setAttribute('aria-live','polite');
   tcgFields.append(cardCategory.wrap, custom, cardType.wrap);
-  tcg.append(heading, tcgFields, descriptorFields, policyNote);
+  const explanation = element('p', '', 'tcg-explanation');
+  explanation.setAttribute('aria-live','polite');
+  tcg.append(heading, tcgFields, descriptorFields, explanation, policyNote);
   tcg.hidden = true;
-  panel.append(tcg);
-  form.insertBefore(panel, form.querySelector('.search-footer'));
+  form.insertBefore(advanced, form.querySelector('.search-footer'));
+  advanced.append(keywordFilters, tcg);
   let imageData = '', imageVersion = 0, policyVersion = 0, requestVersion = 0;
   let descriptors = {}, descriptorSelects = {}, active = null, busy = false;
   const category = () => cardCategory.select.value === 'custom' ? custom.value.trim() : cardCategory.select.value;
+  function explainCondition() {
+    const type = cardType.select.value;
+    explanation.hidden = false;
+    if (type === '2750') {
+      const grader = descriptorSelects.grader?.selectedOptions[0]?.textContent || '';
+      const grade = descriptorSelects.grade?.value;
+      const shortName = grader.match(/\(([^)]+)\)$/)?.[1] || grader;
+      explanation.textContent = shortName && grade
+        ? shortName + ' ' + descriptorSelects.grade.selectedOptions[0].textContent + ' means the card received that grade from ' + shortName + '. Grades describe condition on the grader’s scale.'
+        : 'Graded means a grading company has assessed the card. Choose a grader and a grade, for example PSA and 10.';
+    } else if (type === '4000') {
+      explanation.textContent = 'Ungraded (raw) means the card has no professional grade. Choose its condition, such as Near Mint, if available.';
+    } else if (type === '3000') {
+      explanation.textContent = 'Used searches cards listed as used. Check the listing photos and description for wear.';
+    } else {
+      explanation.textContent = 'Any card condition includes all available card conditions. Choose Graded or Ungraded to narrow your search.';
+    }
+  }
   async function loadPolicy() {
     const version = ++policyVersion;
     descriptorFields.replaceChildren(); descriptorSelects = {}; descriptors = {};
+    explainCondition();
     custom.hidden = cardCategory.select.value !== 'custom';
     if (researchMode !== 'tcg' || !cardType.select.value || cardType.select.value === '3000' || !/^\d{1,12}$/.test(category())) {
       policyNote.textContent = 'Subconditions are available when eBay provides a policy for this category.';
@@ -996,16 +1030,23 @@ function setupResearch() {
       for (const d of descriptors) {
         const field = selectField(d.name, [['','Any'], ...d.values.map(v => [v.id,v.name])]);
         descriptorSelects[d.kind] = field.select;
+        field.select.addEventListener('change', explainCondition);
         descriptorFields.append(field.wrap);
       }
+      explainCondition();
       policyNote.textContent = descriptors.length ? 'Options supplied by eBay. Detailed filters may take longer.' : 'No subconditions available for this category and marketplace.';
     } catch (error) {
       if (version === policyVersion) policyNote.textContent = error.message || 'Could not load card conditions.';
     }
   }
-  function switchMode(mode) {
+  function switchMode(mode, remember = true) {
     researchMode = mode;
     const cards = mode === 'tcg';
+    if (remember) {
+      try { sessionStorage.setItem('pf-research-context', cards ? 'tcg' : 'all'); } catch {}
+      document.dispatchEvent(new CustomEvent('pf-research-context', { detail: cards ? 'tcg' : 'all' }));
+    }
+    advanced.querySelector('summary').textContent = cards ? 'Advanced filters · Trading cards' : 'Advanced filters';
     allMode.setAttribute('aria-pressed', String(!cards));
     cardMode.setAttribute('aria-pressed', String(cards));
     tcg.hidden = !cards;
@@ -1016,7 +1057,7 @@ function setupResearch() {
   }
   allMode.addEventListener('click', () => switchMode('all'));
   cardMode.addEventListener('click', () => switchMode('tcg'));
-  switchMode('all');
+  switchMode('all', false);
   cardCategory.select.addEventListener('change', loadPolicy);
   cardType.select.addEventListener('change', loadPolicy);
   custom.addEventListener('change', loadPolicy);
