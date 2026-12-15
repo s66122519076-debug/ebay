@@ -165,6 +165,8 @@ async function listing({ id, market, variation }) {
     description: item.shortDescription, location: item.itemLocation?.country,
     categoryId: item.leafCategoryIds?.[0], categoryPath: item.categoryPath,
     soldQuantity, vehicleFitment, compatibleVehicles,
+    cardAspects: (item.localizedAspects || []).filter(a => /^(character|card name|set|set name|card number|language|parallel|variety|features|rarity|professional grader|grade)$/i.test(a.name || ''))
+      .map(a => ({ name: a.name, value: a.value })).filter(a => a.value),
   };
 }
 
