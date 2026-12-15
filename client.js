@@ -880,6 +880,11 @@ const researchUI = setupResearch();
 function setupResearch() {
   const style = document.createElement('style');
   style.textContent = `
+    #search-panel select{color-scheme:light!important;color:#f8fafc!important;background-color:#414a53!important}
+    #search-panel select option,#search-panel select optgroup{color:#17212b!important;background-color:#fff!important}
+    #search-panel select option:checked{color:#fff!important;background-color:#1769c2!important}
+    #search-panel select:focus-visible{outline:2px solid #d4f500!important;outline-offset:2px}
+
     .unified-search{position:relative}
     .unified-search input:not([type=file]){padding-right:48px!important}
     .unified-image-choose,.unified-image-clear{position:absolute;top:50%;transform:translateY(-50%);display:grid;place-items:center;border:0;border-radius:6px;background:transparent;color:#e6eaed;cursor:pointer;padding:0;width:34px;height:34px}
