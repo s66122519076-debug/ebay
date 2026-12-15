@@ -1297,7 +1297,7 @@ function setupResearch() {
     const addPage = (label, target, disabled = false) => {
       const b = element('button', label, 'research-button'); b.type = 'button'; b.disabled = disabled;
       if (target === pageIndex && /^\d+$/.test(label)) b.setAttribute('aria-current','page');
-      b.addEventListener('click', () => navigate(state, target)); pageButtons.append(b);
+      b.addEventListener('click', event => navigate(state, target, event.detail === 0)); pageButtons.append(b);
     };
     addPage('Previous', pageIndex - 1, pageIndex === 0);
     const knownTotal = data.total == null ? null : Math.min(data.total, state.cap);
@@ -1325,12 +1325,41 @@ function setupResearch() {
   }
   perPage.select.addEventListener('change', updatePageSize);
   maxResults.select.addEventListener('change', updatePageSize);
-  async function navigate(state, pageIndex) {
+  async function navigate(state, pageIndex, keyboard = false) {
     if (busy || pageIndex < 0 || state.offsets[pageIndex] == null) return;
     busy = true; const version = ++requestVersion; status.textContent = 'Loading results…';
-    try { await load(state, pageIndex, version); if (version === requestVersion) result.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-    catch (error) { if (version === requestVersion) { status.dataset.error = ''; status.textContent = error.message; } }
-    finally { busy = false; }
+    const nav = result.querySelector('.research-pagination');
+    const buttons = [...(nav?.querySelectorAll('.research-button') || [])].map(b => [b, b.disabled]);
+    let feedback;
+    if (nav) {
+      nav.classList.add('is-loading'); nav.setAttribute('aria-busy', 'true');
+      buttons.forEach(([b]) => { b.disabled = true; });
+      feedback = element('span', 'Loading page…', 'research-loading-label');
+      feedback.setAttribute('role', 'status'); nav.append(feedback);
+    }
+    try {
+      await load(state, pageIndex, version);
+      if (version === requestVersion) {
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        result.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+        if (keyboard) {
+          const heading = result.querySelector('.result-title');
+          if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
+        }
+      }
+    }
+    catch (error) {
+      if (version === requestVersion) {
+        status.dataset.error = ''; status.textContent = error.message;
+        if (feedback) { feedback.textContent = 'Could not load page. Try again.'; feedback.classList.add('is-error'); }
+      }
+    }
+    finally {
+      busy = false;
+      nav?.classList.remove('is-loading'); nav?.removeAttribute('aria-busy');
+      buttons.forEach(([b, disabled]) => { b.disabled = disabled; });
+      if (feedback && !feedback.classList.contains('is-error')) feedback.remove();
+    }
   }
   async function start(market, image, query) {
     const version = ++requestVersion;
