@@ -1659,3 +1659,138 @@ function buildCardResearchPanel() {
     window.history.replaceState(null, '', '/?page=cost');
   } else if (compareSelection.length) updateCompareTray();
 }
+
+// Local search suggestions keep typing responsive without spending eBay API quota.
+{
+  const key = 'pf-keyword-suggestions-v1';
+  const phrases = [
+    ['Porsche 911','Cars & Trucks'],['Porsche 911 parts','Parts & Accessories'],
+    ['Porsche 911 headlights','Vehicle Lighting'],['Porsche 911 diecast','Diecast & Toy Vehicles'],
+    ['power steering pump','Parts & Accessories'],['power tools','Tools'],
+    ['Pokemon cards','Trading Cards'],['Pokemon PSA 10','Trading Cards'],
+    ['Pokemon booster box','Trading Cards'],['Pokemon 30th anniversary','Trading Cards'],
+    ['Pokemon card lot','Trading Cards'],['Pokemon Charizard','Trading Cards'],
+    ['Pokemon PSA 9','Trading Cards'],['Pokemon Japanese cards','Trading Cards'],
+    ['Magic The Gathering cards','Trading Cards'],['One Piece cards','Trading Cards'],
+    ['Yu-Gi-Oh cards','Trading Cards'],['sports trading cards','Trading Cards'],
+    ['Toyota Vios','Cars & Trucks'],['Toyota Vios tail light','Vehicle Lighting'],
+    ['Toyota Hilux parts','Parts & Accessories'],['Honda Civic parts','Parts & Accessories'],
+    ['LED lights','Lighting'],['LED strip lights','Lighting'],['LED headlights','Vehicle Lighting'],
+    ['iPhone case','Cell Phone Accessories'],['iPhone 15','Cell Phones'],
+    ['Samsung Galaxy','Cell Phones'],['Nike shoes','Shoes'],['Adidas sneakers','Shoes'],
+    ['PlayStation 5','Video Games'],['Nintendo Switch','Video Games'],
+    ['Lego sets','Toys & Hobbies'],['laptop computer','Computers'],
+    ['wireless headphones','Consumer Electronics'],['camera lens','Cameras & Photo']
+  ];
+  const normalize = value => String(value || '').normalize('NFKC').toLowerCase().replace(/é/g,'e').trim().replace(/\s+/g,' ');
+  const valid = value => value.length >= 2 && value.length <= 100 && !/https?:|www\.|ebay\.[a-z]|^\d{9,15}$/i.test(value);
+  let recent = [];
+  try {
+    const stored = JSON.parse(localStorage.getItem(key) || '[]');
+    if (Array.isArray(stored)) recent = stored.filter(v => typeof v === 'string' && valid(v)).slice(0,8);
+  } catch {}
+  const wrap = input.closest('.input-wrap');
+  const popup = element('div', '', 'pf-suggest');
+  popup.hidden = true;
+  const list = element('ul', '', 'pf-suggest-list');
+  list.id = 'pf-suggestion-list'; list.setAttribute('role','listbox');
+  list.setAttribute('aria-label','Search suggestions');
+  popup.append(list); wrap.append(popup);
+  input.setAttribute('role','combobox'); input.setAttribute('aria-autocomplete','list');
+  input.setAttribute('aria-controls',list.id); input.setAttribute('aria-expanded','false');
+  let options = [], active = -1;
+  function close() {
+    popup.hidden = true; active = -1;
+    input.setAttribute('aria-expanded','false'); input.removeAttribute('aria-activedescendant');
+  }
+  function highlight(index) {
+    active = index;
+    [...list.children].forEach((row,i) => {
+      row.setAttribute('aria-selected',String(i === index));
+      row.classList.toggle('is-active',i === index);
+    });
+    if (index >= 0) {
+      input.setAttribute('aria-activedescendant',list.children[index].id);
+      list.children[index].scrollIntoView({block:'nearest'});
+    } else input.removeAttribute('aria-activedescendant');
+  }
+  function pick(index) {
+    if (!options[index]) return;
+    input.value = options[index].value;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    close(); form.requestSubmit();
+  }
+  function renderSuggestions() {
+    const query = normalize(input.value);
+    if (input.value.length > 100 || /https?:|www\.|ebay\.[a-z]|^\d{9,15}$/i.test(input.value.trim()) || wrap.classList.contains('has-search-image')) { close(); return; }
+    const candidates = [
+      ...recent.map(value => ({value, category:'Recent search', recent:true})),
+      ...phrases.map(([value,category]) => ({value,category,recent:false}))
+    ];
+    const seen = new Set();
+    options = candidates.filter(item => {
+      const value = normalize(item.value);
+      if (seen.has(value) || (query ? !value.includes(query) : !item.recent)) return false;
+      seen.add(value); return true;
+    }).slice(0,8);
+    list.replaceChildren(); active = -1; input.removeAttribute('aria-activedescendant');
+    options.forEach((item,index) => {
+      const row = element('li','','pf-suggest-option');
+      row.id = 'pf-suggestion-' + index; row.setAttribute('role','option'); row.setAttribute('aria-selected','false');
+      const icon = element('span',item.recent ? '◷' : '⌕','pf-suggest-icon'); icon.setAttribute('aria-hidden','true');
+      const copy = element('span','','pf-suggest-copy');
+      copy.append(element('span',item.value,'pf-suggest-name'),element('small',item.category,'pf-suggest-category'));
+      row.append(icon,copy);
+      row.addEventListener('mousedown',event => event.preventDefault());
+      row.addEventListener('click',() => pick(index));
+      list.append(row);
+    });
+    if (!options.length) { close(); return; }
+    popup.hidden = false; input.setAttribute('aria-expanded','true');
+  }
+  input.addEventListener('input',renderSuggestions);
+  input.addEventListener('focus',renderSuggestions);
+  input.addEventListener('blur',close);
+  input.addEventListener('keydown',event => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') { if (!popup.hidden) { event.preventDefault(); close(); } return; }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (popup.hidden) renderSuggestions();
+      if (popup.hidden) return;
+      event.preventDefault();
+      highlight(event.key === 'ArrowDown' ? (active + 1) % options.length : (active <= 0 ? options.length - 1 : active - 1));
+    } else if (event.key === 'Enter' && !popup.hidden && active >= 0) {
+      event.preventDefault(); pick(active);
+    }
+  });
+  document.addEventListener('pointerdown',event => { if (!wrap.contains(event.target)) close(); });
+  form.addEventListener('submit',() => {
+    const value = input.value.trim();
+    if (valid(value)) {
+      recent = [value,...recent.filter(old => normalize(old) !== normalize(value))].slice(0,8);
+      try { localStorage.setItem(key,JSON.stringify(recent)); } catch {}
+    }
+    close();
+  },true);
+  wrap.querySelector('.unified-image-choose')?.addEventListener('click',close);
+  wrap.addEventListener('drop',close);
+  wrap.addEventListener('paste',event => {
+    if ([...(event.clipboardData?.items || [])].some(item => item.type.startsWith('image/'))) close();
+  });
+  const style = document.createElement('style');
+  style.textContent = `
+    .unified-search { overflow:visible!important }
+    .pf-suggest[hidden] { display:none!important }
+    .pf-suggest { position:absolute; top:calc(100% + 5px); left:0; right:0; z-index:100; background:#fff; color:#20262d; border:1px solid #c6ced6; border-radius:10px; box-shadow:0 12px 30px #17202d30; overflow:hidden; animation:pfSuggestIn .14s ease-out }
+    .pf-suggest-list { list-style:none; margin:0; padding:5px; max-height:min(360px,55vh); overflow-y:auto }
+    .pf-suggest-option { display:flex; align-items:center; gap:12px; padding:9px 12px; border-radius:6px; cursor:pointer; text-align:left; line-height:1.3; transition:background .12s ease }
+    .pf-suggest-option:hover,.pf-suggest-option.is-active { background:#edf2d3 }
+    .pf-suggest-icon { font-size:21px; line-height:1; color:#596570; width:20px; text-align:center; flex:none }
+    .pf-suggest-copy { display:grid; gap:2px; min-width:0 }
+    .pf-suggest-name { font-size:14px; font-weight:600; color:#20262d; overflow-wrap:anywhere }
+    .pf-suggest-category { color:#596570; font-size:11px; font-weight:400 }
+    @keyframes pfSuggestIn { from { opacity:0; transform:translateY(-4px) } to { opacity:1; transform:translateY(0) } }
+    @media(prefers-reduced-motion:reduce) { .pf-suggest,.pf-suggest-option { animation:none; transition:none } }
+  `;
+  document.head.append(style);
+}
