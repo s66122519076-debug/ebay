@@ -1662,7 +1662,58 @@ function buildCardResearchPanel() {
 
 // Local search suggestions keep typing responsive without spending eBay API quota.
 {
-  const key = 'pf-keyword-suggestions-v1';
+  const key = 'pf-keyword-suggestions-v2';
+  const scopes = [
+    ['', 'All categories'], ['6000', 'Automotive'], ['293', 'Consumer electronics'],
+    ['15032', 'Cell phones'], ['58058', 'Computers'], ['tcg', 'Trading cards'],
+    ['custom', 'Custom category']
+  ];
+  const scopeForLabel = label => {
+    if (label === 'Trading Cards') return 'tcg';
+    if (['Cars & Trucks','Parts & Accessories','Vehicle Lighting'].includes(label)) return '6000';
+    if (['Cell Phones','Cell Phone Accessories'].includes(label)) return '15032';
+    if (label === 'Computers') return '58058';
+    if (label === 'Consumer Electronics') return '293';
+    return '';
+  };
+  const scopeSelect = element('select','','pf-search-category-select');
+  scopeSelect.setAttribute('aria-label','Search category');
+  for (const [value,label] of scopes) {
+    const option = element('option',label); option.value = value; scopeSelect.append(option);
+  }
+  const scopeWrap = element('label','','pf-search-category');
+  scopeWrap.append(element('span','Category','pf-search-category-label'),scopeSelect);
+  const searchRow = input.closest('.search-row');
+  searchRow.insertBefore(scopeWrap,input.closest('.input-wrap'));
+  function syncScope() {
+    if (researchMode === 'tcg') scopeSelect.value = 'tcg';
+    else {
+      const id = categoryIdInput.value.trim();
+      scopeSelect.value = scopes.some(([v]) => v === id && v !== 'tcg') ? id : (id ? 'custom' : '');
+    }
+  }
+  scopeSelect.addEventListener('change',() => {
+    const chosen = scopeSelect.value;
+    if (chosen === 'tcg') {
+      form.querySelector('.research-mode-switch button:nth-child(2)')?.click();
+    } else {
+      if (researchMode === 'tcg') form.querySelector('.research-mode-switch button:first-child')?.click();
+      if (chosen !== 'custom') categoryIdInput.value = chosen;
+      else {
+        categoryIdInput.value = '';
+        const advanced = categoryIdInput.closest('details'); if (advanced) advanced.open = true;
+        categoryIdInput.focus();
+      }
+    }
+    scopeSelect.value = chosen;
+    if (document.activeElement === input) renderSuggestions(); else close();
+  });
+  document.addEventListener('pf-research-context',() => {
+    if (researchMode === 'tcg') categoryIdInput.value = '';
+    syncScope(); close();
+  });
+  categoryIdInput.addEventListener('input',() => { syncScope(); close(); });
+  syncScope();
   const phrases = [
     ['Porsche 911','Cars & Trucks'],['Porsche 911 parts','Parts & Accessories'],
     ['Porsche 911 headlights','Vehicle Lighting'],['Porsche 911 diecast','Diecast & Toy Vehicles'],
@@ -1687,7 +1738,7 @@ function buildCardResearchPanel() {
   let recent = [];
   try {
     const stored = JSON.parse(localStorage.getItem(key) || '[]');
-    if (Array.isArray(stored)) recent = stored.filter(v => typeof v === 'string' && valid(v)).slice(0,8);
+    if (Array.isArray(stored)) recent = stored.filter(v => v && typeof v.value === 'string' && valid(v.value)).slice(0,8);
   } catch {}
   const wrap = input.closest('.input-wrap');
   const popup = element('div', '', 'pf-suggest');
@@ -1742,14 +1793,18 @@ function buildCardResearchPanel() {
   function renderSuggestions() {
     const query = normalize(input.value);
     if (input.value.length > 100 || /https?:|www\.|ebay\.[a-z]|^\d{9,15}$/i.test(input.value.trim()) || wrap.classList.contains('has-search-image')) { close(); return; }
+    const scope = scopeSelect.value;
+    if (query.length === 1) { close(); return; }
     const candidates = [
-      ...recent.map(value => ({value, category:'Recent search', recent:true})),
-      ...phrases.map(([value,category]) => ({value,category,recent:false}))
+      ...recent.map(item => ({value:item.value, category:'Recent search', scope:item.scope || '', recent:true})),
+      ...phrases.map(([value,category]) => ({value,category,scope:scopeForLabel(category),recent:false}))
     ];
     const seen = new Set();
     options = candidates.filter(item => {
       const value = normalize(item.value);
-      if (seen.has(value) || (query ? !value.includes(query) : !item.recent)) return false;
+      if (scope && (scope === 'custom' || item.scope !== scope)) return false;
+      const matches = value.startsWith(query) || value.includes(' ' + query);
+      if (seen.has(value) || (query ? !matches : !item.recent)) return false;
       seen.add(value); return true;
     }).slice(0,8);
     list.replaceChildren(); active = -1; input.removeAttribute('aria-activedescendant');
@@ -1786,7 +1841,9 @@ function buildCardResearchPanel() {
   form.addEventListener('submit',() => {
     const value = input.value.trim();
     if (valid(value)) {
-      recent = [value,...recent.filter(old => normalize(old) !== normalize(value))].slice(0,8);
+      const known = phrases.find(([phrase]) => normalize(phrase) === normalize(value));
+      const scope = scopeSelect.value || (known ? scopeForLabel(known[1]) : '');
+      recent = [{value,scope},...recent.filter(old => normalize(old.value) !== normalize(value) || old.scope !== scope)].slice(0,8);
       try { localStorage.setItem(key,JSON.stringify(recent)); } catch {}
     }
     close();
@@ -1798,7 +1855,16 @@ function buildCardResearchPanel() {
   });
   const style = document.createElement('style');
   style.textContent = `
+    .search-row:has(.pf-search-category) { align-items:stretch }
+    .pf-search-category { display:flex; flex-direction:column; justify-content:center; gap:3px; min-width:0; flex:0 0 160px; padding:5px 9px; border:1px solid #78838d; border-radius:6px; background:#3b444d }
+    .pf-search-category-label { color:#dce3e8; font-size:10px; line-height:1 }
+    .search-panel .pf-search-category-select { width:100%; min-width:0; border:0!important; background:#3b444d!important; color:#fff!important; font:600 13px/1.3 Arial,sans-serif; padding:0; color-scheme:dark; cursor:pointer }
+    .pf-search-category-select option { background:#fff; color:#20262d }
     .unified-search { overflow:visible!important }
+    @media(max-width:600px) {
+      .search-row:has(.pf-search-category) { flex-wrap:wrap!important }
+      .pf-search-category { flex:1 0 100%; min-height:43px }
+    }
     .pf-suggest[hidden] { display:none!important }
     .pf-suggest { position:fixed; z-index:10000; box-sizing:border-box; background:#fff; color:#20262d; border:1px solid #c6ced6; border-radius:10px; box-shadow:0 12px 30px #17202d30; overflow:hidden; animation:pfSuggestIn .14s ease-out }
     .pf-suggest-list { list-style:none; margin:0; padding:5px; max-height:min(360px,55vh); overflow-y:auto }
