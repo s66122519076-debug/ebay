@@ -1272,25 +1272,54 @@ function buildCardResearchPanel() {
   const listingInput=field(lookupFields,'eBay listing URL or Item ID','text','https://www.ebay.com/itm/…');
   const lookupActions=element('div','','cr-actions');identity.append(lookupActions);
   const lookupStatus=element('p');lookupStatus.setAttribute('aria-live','polite');identity.append(lookupStatus);
-  const lookupButton=action(lookupActions,'Identify from listing',async()=>{
-    if(!listingInput.value.trim()){lookupStatus.textContent='Enter an eBay URL or Item ID.';return;}
+  let lookupVersion=0,lookupTimer,autoPurchaseValue='';
+  const lookupButton=action(lookupActions,'Analyze card',()=>analyzeListing(),true);
+  async function analyzeListing(){
+    const inputValue=listingInput.value.trim(),version=++lookupVersion;
+    if(!inputValue){lookupStatus.textContent='Enter an eBay URL or Item ID.';return;}
     lookupButton.disabled=true;lookupStatus.textContent='Loading listing details…';
     try{
-      const response=await fetch('/api/listing?'+new URLSearchParams({input:listingInput.value.trim(),market:marketplace.value}));
+      const response=await fetch('/api/listing?'+new URLSearchParams({input:inputValue,market:marketplace.value}));
       const data=await response.json();if(!response.ok)throw Error(data.error||'Listing lookup failed');
+      if(version!==lookupVersion)return;
       const aspects=data.cardAspects||[];
       const find=pattern=>aspects.find(a=>pattern.test(a.name))?.value||'';
       const cardName=find(/^(character|card name)$/i),cardSet=find(/^(set|set name)$/i),cardNumber=find(/^card number$/i);
-      if(cardName)name.value=cardName;
-      if(cardSet)set.value=cardSet;
-      if(cardNumber)number.value=cardNumber;
+      name.value=cardName;set.value=cardSet;number.value=cardNumber;
       const lang=find(/^language$/i);
-      if(lang)language.value=[...language.options].some(o=>o.value.toLowerCase()===lang.toLowerCase())?[...language.options].find(o=>o.value.toLowerCase()===lang.toLowerCase()).value:'Other';
-      const print=find(/^(parallel|variety|features)$/i);if(print)variant.value=print;
-      lookupStatus.textContent='Listing: '+(data.title||data.id)+'. Check and complete the card details below.';
+      language.value=lang?([...language.options].find(o=>o.value.toLowerCase()===lang.toLowerCase())?.value||'Other'):'Other';
+      variant.value=find(/^(parallel|variety|features)$/i);
+      const categoryText=String(data.categoryPath||'');
+      if(/non.sport/i.test(categoryText)||String(data.categoryId)==='183050')cardCategory.value='Non-sport trading card singles';
+      else if(/sports? trading card/i.test(categoryText)||String(data.categoryId)==='261328')cardCategory.value='Sports trading card singles';
+      else cardCategory.value='CCG individual cards';
+      const detected=(find(/^professional grader$/i)+' '+find(/^grade$/i)).match(/(PSA|BGS|CGC|SGC)\s*([0-9]+(?:\.[0-9]+)?)/i)
+        ||String(data.title||'').match(/\b(PSA|BGS|CGC|SGC)\s*([0-9]+(?:\.[0-9]+)?)\b/i);
+      const price=Number(data.price?.value),listedCurrency=data.price?.currency;
+      if(autoPurchaseValue&&buy.value===autoPurchaseValue){buy.value='';autoPurchaseValue='';}
+      if(Number.isFinite(price)&&price>0&&(!buy.value||buy.value===autoPurchaseValue)){
+        const otherMoney=[inbound,sell,fixed,outbound,extra].some(i=>i.value!==''&&Number(i.value)!==0);
+        if(listedCurrency&&(!otherMoney||currency.value===listedCurrency)){
+          if(![...currency.options].some(o=>o.value===listedCurrency)){
+            const option=element('option',listedCurrency);option.value=listedCurrency;currency.append(option);
+          }
+          currency.value=listedCurrency;buy.value=String(price);autoPurchaseValue=buy.value;
+        }
+      }
+      lookupStatus.textContent='Listing: '+(data.title||data.id)+(detected?' · '+detected[1].toUpperCase()+' '+detected[2]:' · Grade unavailable')+
+        (data.price?' · Listed price '+data.price.value+' '+listedCurrency:'')+'. Verify card details and purchase cost.';
       refresh();
-    }catch(error){lookupStatus.textContent=error.message;}
-    finally{lookupButton.disabled=false;}
+      if(valid()&&!marketButton.disabled)marketButton.click();
+      else if(!valid())lookupStatus.textContent+=' Complete the missing card name, set or number to search grades.';
+    }catch(error){if(version===lookupVersion)lookupStatus.textContent=error.message;}
+    finally{if(version===lookupVersion)lookupButton.disabled=false;}
+  }
+  listingInput.addEventListener('input',()=>{
+    ++lookupVersion;clearTimeout(lookupTimer);lookupButton.disabled=false;
+    const value=listingInput.value.trim();
+    if(/^\d{9,15}$/.test(value)||/^https?:\/\/(?:[a-z0-9-]+\.)?ebay\.[a-z.]+\/itm\//i.test(value)){
+      lookupTimer=setTimeout(analyzeListing,450);
+    }
   });
   const fields=element('div','','cr-fields');identity.append(fields);
   const name=field(fields,'Card name','text','Charizard');
@@ -1432,6 +1461,7 @@ function buildCardResearchPanel() {
   const sell=field(pf,'Expected sale price','number','0.00'), fee=field(pf,'Selling fee (%)','number','0');
   fee.max='100';const fixed=field(pf,'Fixed selling fees','number','0.00'), outbound=field(pf,'Shipping to buyer','number','0.00');
   const extra=field(pf,'Other costs (grading, tax etc.)','number','0.00');
+  buy.addEventListener('input',()=>{autoPurchaseValue='';});
   const profitOut=element('div','','cr-metrics');profit.append(profitOut);
   function calculate(){
     profitOut.replaceChildren();
