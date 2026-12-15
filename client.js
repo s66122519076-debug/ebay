@@ -513,6 +513,7 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
       if (researchMode === 'tcg' || /trading cards?|collectible card games?|ccg individual cards/i.test(item.categoryPath || '')) {
         const analyze = element('a', 'Analyze card', 'analyze-card-link');
         const params = new URLSearchParams({ page: 'cards', cardItem: String(item.id), market: item.market || marketplace.value });
+        if (/^v1\|\d{9,15}\|\d{1,20}$/.test(item.browseId || '')) params.set('browseId', item.browseId);
         analyze.href = '/?' + params.toString();
         actions.append(analyze);
       }
@@ -1279,14 +1280,16 @@ function buildCardResearchPanel() {
   const listingInput=field(lookupFields,'eBay listing URL or Item ID','text','https://www.ebay.com/itm/…');
   const lookupActions=element('div','','cr-actions');identity.append(lookupActions);
   const lookupStatus=element('p');lookupStatus.setAttribute('aria-live','polite');identity.append(lookupStatus);
-  let lookupVersion=0,lookupTimer,autoPurchaseValue='';
+  let lookupVersion=0,lookupTimer,autoPurchaseValue='',selectedBrowseId='';
   const lookupButton=action(lookupActions,'Analyze card',()=>analyzeListing(),true);
   async function analyzeListing(){
     const inputValue=listingInput.value.trim(),version=++lookupVersion;
     if(!inputValue){lookupStatus.textContent='Enter an eBay URL or Item ID.';return;}
     lookupButton.disabled=true;lookupStatus.textContent='Loading listing details…';
     try{
-      const response=await fetch('/api/listing?'+new URLSearchParams({input:inputValue,market:marketplace.value}));
+      const params=new URLSearchParams({input:inputValue,market:marketplace.value});
+      if(selectedBrowseId)params.set('browseId',selectedBrowseId);
+      const response=await fetch('/api/listing?'+params);
       const data=await response.json();if(!response.ok)throw Error(data.error||'Listing lookup failed');
       if(version!==lookupVersion)return;
       const aspects=data.cardAspects||[];
@@ -1322,6 +1325,7 @@ function buildCardResearchPanel() {
     finally{if(version===lookupVersion)lookupButton.disabled=false;}
   }
   listingInput.addEventListener('input',()=>{
+    selectedBrowseId='';
     ++lookupVersion;clearTimeout(lookupTimer);lookupButton.disabled=false;
     const value=listingInput.value.trim();
     if(/^\d{9,15}$/.test(value)||/^https?:\/\/(?:[a-z0-9-]+\.)?ebay\.[a-z.]+\/itm\//i.test(value)){
@@ -1333,6 +1337,8 @@ function buildCardResearchPanel() {
   if (incoming.get('page') === 'cards' && /^\d{9,15}$/.test(incomingId || '')) {
     if ([...marketplace.options].some(option => option.value === incomingMarket)) marketplace.value = incomingMarket;
     listingInput.value = incomingId;
+    const browseId=incoming.get('browseId')||'';
+    if(/^v1\|\d{9,15}\|\d{1,20}$/.test(browseId)&&browseId.split('|')[1]===incomingId)selectedBrowseId=browseId;
     setTimeout(analyzeListing, 0);
   }
   const fields=element('div','','cr-fields');identity.append(fields);
