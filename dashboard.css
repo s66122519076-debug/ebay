@@ -623,3 +623,15 @@ body.feature-mode :is(button,a,input,select,summary):focus-visible{
   outline:3px solid #91a800!important;outline-offset:3px!important
 }
 body.feature-mode .feature-search-link:focus-visible{outline-color:#fff!important}
+
+/* Keep tool navigation compact on narrow screens. */
+@media(max-width:700px){
+  body.feature-mode .feature-tabs{
+    grid-template-columns:none!important;grid-auto-flow:column;grid-auto-columns:minmax(112px,1fr);
+    overflow-x:auto;overscroll-behavior-x:contain;scroll-padding-inline:4px
+  }
+  body.feature-mode .feature-tab{min-height:58px!important;gap:3px;padding:5px 8px}
+  body.feature-mode .feature-tab>span{width:27px;height:27px;font-size:17px}
+  body.feature-mode .feature-tab strong{font-size:12px;white-space:nowrap}
+  body.feature-mode .feature-tab:focus-visible{outline-offset:-3px!important}
+}
