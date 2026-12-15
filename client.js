@@ -1241,8 +1241,7 @@ function buildCardResearchPanel() {
   const panel = element('section', '', 'card-research');
   panel.id = 'card-research-panel';
   panel.setAttribute('aria-label', 'Trading card research');
-  panel.append(element('h2', 'Trading card research'),
-    element('p', 'Identify a card, compare active listings by grade and estimate profit.'));
+  panel.append(element('h2', 'Trading card research'));
   const style = element('style');
   style.textContent = `
     .feature-tabs:has([data-feature-page="cards"]){grid-template-columns:repeat(5,minmax(0,1fr))}
@@ -1330,7 +1329,6 @@ function buildCardResearchPanel() {
     const b=element('button',label,primary?'cr-primary':'');b.type='button';b.addEventListener('click',fn);parent.append(b);return b;
   }
   const identity=makeSection('1 · Card identification');
-  identity.append(element('p','Paste an eBay link to identify the card. You can review or edit the details below.'));
   const lookupFields=element('div','','cr-fields');identity.append(lookupFields);
   const listingInput=field(lookupFields,'eBay listing URL or Item ID','text','https://www.ebay.com/itm/…');
   const lookupActions=element('div','','cr-actions');identity.append(lookupActions);
@@ -1389,8 +1387,7 @@ function buildCardResearchPanel() {
           currency.value=listedCurrency;buy.value=String(price);autoPurchaseValue=buy.value;
         }
       }
-      lookupStatus.textContent='Listing: '+(data.title||data.id)+(detected?' · '+detected[1].toUpperCase()+' '+detected[2]:' · Grade unavailable')+
-        (data.price?' · Listed price '+data.price.value+' '+listedCurrency:'')+'. Verify card details and purchase cost.';
+      lookupStatus.textContent=detected?'Detected grade: '+detected[1].toUpperCase()+' '+detected[2]:'';
       refresh();
       if(valid()&&!marketButton.disabled)marketButton.click();
       else if(!valid()){editDetails.open=true;lookupStatus.textContent+=' Complete the missing card name, set or number to search grades.';}
@@ -1429,7 +1426,6 @@ function buildCardResearchPanel() {
   const key=()=>JSON.stringify([name.value,set.value,number.value,language.value,variant.value,cardCategory.value,currency.value].map(v=>v.trim().toLowerCase()));
   const valid=()=>[name,set,number].every(x=>x.value.trim());
   const grade=makeSection('2 · Grade comparison');
-  grade.append(element('p','Search current eBay listings for Raw, PSA 9 and PSA 10. Verify the set, number, language and print in each listing before comparing.'));
   const gradeActions=element('div','','cr-actions');grade.append(gradeActions);
   const gradeOut=element('div','','cr-output');gradeOut.setAttribute('aria-live','polite');grade.append(gradeOut);
   const normalize=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -1461,7 +1457,7 @@ function buildCardResearchPanel() {
       if(key()!==requestKey){gradeOut.replaceChildren(element('p','Card details changed. Search again.'));marketButton.disabled=false;return;}
     }
     gradeOut.replaceChildren();
-    gradeOut.append(element('p','Active asking prices from up to 6 results per group. Title matches are approximate. Check each listing for edition and condition.','cr-warning'));
+    gradeOut.append(element('p','Asking prices from up to 6 title matches per grade. Verify edition and condition.','cr-warning'));
     const comparison=element('div','','cr-grade-grid');
     for(const group of results){
       const tile=element('article','','cr-grade-tile');const values=group.items.map(i=>Number(i.price.value));
@@ -1471,7 +1467,6 @@ function buildCardResearchPanel() {
       comparison.append(tile);
     }
     gradeOut.append(comparison);
-    gradeOut.append(element('p','Search totals include broader eBay matches and do not measure sales or sell-through.'));
     for(const group of results){
       const details=element('details');details.append(element('summary',group.label+' · matching listings'));
       if(group.error)details.append(element('p',group.error));
@@ -1485,7 +1480,6 @@ function buildCardResearchPanel() {
     marketButton.disabled=false;
   },true);
   const profit=makeSection('3 · Profit & ROI calculator');
-  profit.append(element('p','Use one currency for all amounts. Enter the expected selling price and your actual costs.'));
   const pf=element('div','','cr-fields');profit.append(pf);
   const buy=field(pf,'Purchase price','number','0.00'), inbound=field(pf,'Purchase shipping / costs','number','0.00');
   const sell=field(pf,'Expected sale price','number','0.00'), fee=field(pf,'Selling fee (%)','number','0');
