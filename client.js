@@ -611,25 +611,7 @@ async function search(inputValue, requestedMarket = marketplace.value) {
   status.textContent = searchMode === 'keyword' ? 'Searching eBay…' : 'Loading eBay listing details…';
   try {
     if (searchMode === 'keyword') {
-      const params = new URLSearchParams({ q: inputValue, market: requestedMarket, sort: sortOrder.value });
-      if (categoryIdInput.value.trim()) params.set('categoryId', categoryIdInput.value.trim());
-      if (conditionFilter.value) params.set('condition', conditionFilter.value);
-      if (minPriceInput.value) params.set('minPrice', minPriceInput.value);
-      if (maxPriceInput.value) params.set('maxPrice', maxPriceInput.value);
-      const data = await fetchKeywordResults(params);
-      const items = data.items || [];
-      result.replaceChildren();
-      if (items.length) {
-        result.append(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
-        const summary = element('div', '', 'market-summary');
-        if (data.marketMedian?.value) summary.append(iconText('chart', 'Active listing median: ' + data.marketMedian.value + ' ' + data.marketMedian.currency, 'market-median'), iconText('layers', 'Sample: ' + data.marketMedian.sampleSize + ' listings', 'market-sample'));
-        result.append(summary);
-        const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details', data.marketMedian); result.append(grid);
-        status.textContent = 'Found ' + items.length + ' listings on ' + requestedMarket;
-      } else {
-        result.append(element('div', 'No matching listings found', 'empty-result'));
-        status.textContent = 'No listings found. Try another keyword or marketplace.';
-      }
+      await researchUI.runKeyword(inputValue, requestedMarket);
     } else {
       const data = await fetchListing(inputValue, requestedMarket);
       render(data); status.textContent = '';
@@ -890,3 +872,200 @@ document.addEventListener('submit', event => {
     setTimeout(hide, 45000);
   }
 }, true);
+
+// Product research controls. Images stay in memory until explicitly searched.
+const researchUI = setupResearch();
+
+function setupResearch() {
+  const style = document.createElement('style');
+  style.textContent = `
+    .research-options{display:grid;gap:12px;margin:14px 0;color:#f1f3f5}
+    .research-image-row,.research-settings{display:flex;flex-wrap:wrap;align-items:end;gap:10px 14px}
+    .research-file-label,.research-field{display:grid;gap:5px;font-size:13px;font-weight:600;color:inherit}
+    .research-options input,.research-options select{height:auto;min-height:38px;max-width:100%;padding:7px 9px;border:1px solid #777;border-radius:6px;font-size:14px}
+    .research-options input[type=file]{width:235px}
+    .research-button{padding:8px 14px;border:1px solid #aaa;border-radius:6px;background:#fff;color:#202124;font:600 14px/1.3 inherit;cursor:pointer}
+    .research-button:disabled{opacity:.5;cursor:default}
+    .research-button[aria-current=page]{background:#d4f500;border-color:#a8bf00;color:#182000}
+    .research-preview{width:60px;height:52px;object-fit:contain;background:#fff;border-radius:5px}
+    .research-preview[hidden],.research-options [hidden]{display:none!important}
+    .research-note{font-size:13px;color:inherit;opacity:.85;margin:0}
+    .research-tcg{border:1px solid #72777b;border-radius:7px;padding:10px}
+    .research-tcg summary{cursor:pointer;font-weight:600}
+    .research-tcg .research-settings,.research-tcg .research-note{margin-top:10px}
+    .research-pagination{display:flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap;margin:20px 0}
+    .research-pagination .research-button{min-height:38px}
+  `;
+  document.head.append(style);
+  const panel = element('div', '', 'research-options');
+  const imageRow = element('div', '', 'research-image-row');
+  const fileLabel = element('label', 'Search by image ', 'research-file-label');
+  const file = element('input'); file.type = 'file'; file.accept = 'image/jpeg,image/png,image/webp';
+  fileLabel.append(file);
+  const imageButton = element('button', 'Search image', 'research-button'); imageButton.type = 'button'; imageButton.disabled = true;
+  const preview = element('img'); preview.className = 'research-preview'; preview.alt = 'Selected image'; preview.hidden = true;
+  const imageNote = element('span', 'Choose a photo of the item.', 'research-note');
+  imageRow.append(fileLabel, imageButton, preview, imageNote);
+  const options = element('div', '', 'research-settings');
+  function selectField(label, entries) {
+    const wrap = element('label', label + ' ', 'research-field');
+    const select = element('select');
+    for (const [value, name] of entries) {
+      const option = element('option', name); option.value = value; select.append(option);
+    }
+    wrap.append(select);
+    return { wrap, select };
+  }
+  const perPage = selectField('Results per page', [['6','6'],['12','12'],['24','24']]);
+  perPage.select.value = '12';
+  const maxResults = selectField('Maximum results', [['24','24'],['48','48'],['120','120'],['240','240'],['10000','Up to 10,000']]);
+  maxResults.select.value = '120';
+  options.append(perPage.wrap, maxResults.wrap);
+  const tcg = element('details', '', 'research-tcg');
+  const heading = element('summary', 'Trading cards (TCG) filters');
+  const tcgFields = element('div', '', 'research-settings');
+  const cardCategory = selectField('Card category', [['183454','CCG individual cards'],['261328','Sports trading card singles'],['183050','Non-sport trading card singles'],['custom','Custom category ID']]);
+  const custom = element('input'); custom.type = 'text'; custom.inputMode = 'numeric'; custom.placeholder = 'Category ID'; custom.hidden = true;
+  const cardType = selectField('Card condition', [['','Any card condition'],['2750','Graded'],['4000','Ungraded'],['3000','Used']]);
+  const descriptorFields = element('div', '', 'research-settings');
+  const policyNote = element('p', '', 'research-note'); policyNote.setAttribute('aria-live','polite');
+  tcgFields.append(cardCategory.wrap, custom, cardType.wrap);
+  tcg.append(heading, tcgFields, descriptorFields, policyNote);
+  panel.append(imageRow, options, tcg);
+  form.insertBefore(panel, form.querySelector('.search-footer'));
+  let imageData = '', imageVersion = 0, policyVersion = 0, requestVersion = 0;
+  let descriptors = {}, descriptorSelects = {}, active = null, busy = false;
+  const category = () => cardCategory.select.value === 'custom' ? custom.value.trim() : cardCategory.select.value;
+  async function loadPolicy() {
+    const version = ++policyVersion;
+    descriptorFields.replaceChildren(); descriptorSelects = {}; descriptors = {};
+    custom.hidden = cardCategory.select.value !== 'custom';
+    if (!tcg.open || !cardType.select.value || cardType.select.value === '3000' || !/^\d{1,12}$/.test(category())) {
+      policyNote.textContent = 'Subconditions are available when eBay provides a policy for this category.';
+      return;
+    }
+    policyNote.textContent = 'Loading eBay card conditions…';
+    try {
+      const response = await fetch('/api/tcg-policy?' + new URLSearchParams({ market: marketplace.value, categoryId: category() }));
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error);
+      if (version !== policyVersion) return;
+      descriptors = data[cardType.select.value] || [];
+      for (const d of descriptors) {
+        const field = selectField(d.name, [['','Any'], ...d.values.map(v => [v.id,v.name])]);
+        descriptorSelects[d.kind] = field.select;
+        descriptorFields.append(field.wrap);
+      }
+      policyNote.textContent = descriptors.length ? 'Options supplied by eBay. Detailed filters may take longer.' : 'No subconditions available for this category and marketplace.';
+    } catch (error) {
+      if (version === policyVersion) policyNote.textContent = error.message || 'Could not load card conditions.';
+    }
+  }
+  tcg.addEventListener('toggle', loadPolicy);
+  cardCategory.select.addEventListener('change', loadPolicy);
+  cardType.select.addEventListener('change', loadPolicy);
+  custom.addEventListener('change', loadPolicy);
+  marketplace.addEventListener('change', loadPolicy);
+  file.addEventListener('change', async () => {
+    const version = ++imageVersion;
+    imageData = ''; imageButton.disabled = true; preview.hidden = true;
+    const selected = file.files[0];
+    if (!selected) { imageNote.textContent = 'Choose a photo of the item.'; return; }
+    if (!['image/jpeg','image/png','image/webp'].includes(selected.type) || selected.size > 8 * 1024 * 1024) {
+      imageNote.textContent = 'Choose a JPEG, PNG or WebP under 8 MB.'; return;
+    }
+    const url = URL.createObjectURL(selected);
+    try {
+      const photo = new Image(); photo.src = url; await photo.decode();
+      if (version !== imageVersion) return;
+      const scale = Math.min(1, 1200 / Math.max(photo.naturalWidth, photo.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
+      const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0,0,canvas.width,canvas.height); ctx.drawImage(photo,0,0,canvas.width,canvas.height);
+      const data = canvas.toDataURL('image/jpeg', .8);
+      imageData = data.split(',')[1]; preview.src = data; preview.hidden = false; imageButton.disabled = false;
+      imageNote.textContent = 'Image ready to search on eBay.';
+    } catch { if (version === imageVersion) imageNote.textContent = 'Could not read this image.'; }
+    finally { URL.revokeObjectURL(url); }
+  });
+  function snapshot(market, image, query) {
+    const params = new URLSearchParams({ market, sort: sortOrder.value, limit: perPage.select.value, cap: maxResults.select.value });
+    if (!image) params.set('q', query);
+    if (tcg.open) {
+      if (!/^\d{1,12}$/.test(category())) throw Error('Enter a valid card category ID.');
+      params.set('categoryId', category());
+      if (cardType.select.value) params.set('tcg', cardType.select.value);
+      for (const [kind, select] of Object.entries(descriptorSelects)) if (select.value && cardType.select.value) params.set(kind, select.value);
+    } else {
+      if (categoryIdInput.value.trim()) params.set('categoryId', categoryIdInput.value.trim());
+      if (conditionFilter.value) params.set('condition', conditionFilter.value);
+    }
+    if (minPriceInput.value) params.set('minPrice', minPriceInput.value);
+    if (maxPriceInput.value) params.set('maxPrice', maxPriceInput.value);
+    return { params, image, offsets: [0], page: 0, cap: Number(maxResults.select.value), limit: Number(perPage.select.value) };
+  }
+  async function load(state, pageIndex, version) {
+    const params = new URLSearchParams(state.params);
+    const offset = state.offsets[pageIndex] ?? 0;
+    params.set('offset', String(offset));
+    const response = await fetch('/api/research?' + params, state.image ? {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: state.image })
+    } : undefined);
+    const data = await response.json();
+    if (!response.ok) throw Error(data.error || 'Search failed.');
+    if (version !== requestVersion) return;
+    state.page = pageIndex;
+    if (data.nextOffset != null) state.offsets[pageIndex + 1] = data.nextOffset;
+    else state.offsets.length = pageIndex + 1;
+    const items = data.items || [];
+    result.replaceChildren(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
+    const summary = element('div', '', 'market-summary');
+    if (data.marketMedian?.value) summary.append(iconText('chart', 'Active listing median: ' + data.marketMedian.value + ' ' + data.marketMedian.currency, 'market-median'), iconText('layers', 'Sample: ' + data.marketMedian.sampleSize + ' listings', 'market-sample'));
+    if (summary.childElementCount) result.append(summary);
+    if (items.length) {
+      const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details', data.marketMedian); result.append(grid);
+    } else result.append(element('div', data.nextOffset != null ? 'No matching subconditions in this batch. Continue to the next page.' : 'No matching listings found.', 'empty-result'));
+    const nav = element('nav', '', 'research-pagination'); nav.setAttribute('aria-label','Search result pages');
+    const addPage = (label, target, disabled = false) => {
+      const b = element('button', label, 'research-button'); b.type = 'button'; b.disabled = disabled;
+      if (target === pageIndex && /^\d+$/.test(label)) b.setAttribute('aria-current','page');
+      b.addEventListener('click', () => navigate(state, target)); nav.append(b);
+    };
+    addPage('Previous', pageIndex - 1, pageIndex === 0);
+    const knownTotal = data.total == null ? null : Math.min(data.total, state.cap);
+    if (knownTotal != null) {
+      const count = Math.max(1, Math.ceil(knownTotal / state.limit));
+      const first = Math.max(0, Math.min(pageIndex - 2, count - 5));
+      for (let i = first; i < Math.min(count, first + 5); i++) {
+        state.offsets[i] = i * state.limit; addPage(String(i + 1), i);
+      }
+    } else nav.append(element('span', 'Page ' + (pageIndex + 1), 'research-note'));
+    const canNext = data.nextOffset != null && (knownTotal == null ? pageIndex + 1 < Math.ceil(state.cap / state.limit) : (pageIndex + 1) * state.limit < knownTotal);
+    addPage('Next', pageIndex + 1, !canNext);
+    result.append(nav);
+    status.textContent = knownTotal == null ? 'Page ' + (pageIndex + 1) + ' · filtered results' : 'Showing ' + items.length + ' of ' + knownTotal.toLocaleString() + ' listings';
+  }
+  async function navigate(state, pageIndex) {
+    if (busy || pageIndex < 0 || state.offsets[pageIndex] == null) return;
+    busy = true; const version = ++requestVersion; status.textContent = 'Loading results…';
+    try { await load(state, pageIndex, version); if (version === requestVersion) result.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    catch (error) { if (version === requestVersion) { status.dataset.error = ''; status.textContent = error.message; } }
+    finally { busy = false; }
+  }
+  async function start(market, image, query) {
+    const version = ++requestVersion;
+    active = snapshot(market, image, query);
+    delete status.dataset.error;
+    await load(active, 0, version);
+  }
+  imageButton.addEventListener('click', async () => {
+    if (!imageData || button.disabled) return;
+    button.disabled = true; imageButton.disabled = true; imageButton.textContent = 'Searching…';
+    result.replaceChildren(); similarSection.hidden = true; status.textContent = 'Searching eBay by image…';
+    try { await start(marketplace.value, imageData, ''); }
+    catch (error) { status.dataset.error = ''; status.textContent = error.message; }
+    finally { button.disabled = false; imageButton.disabled = !imageData; imageButton.textContent = 'Search image'; }
+  });
+  return { runKeyword: (query, market) => start(market, '', query) };
+}
