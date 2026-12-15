@@ -611,3 +611,15 @@ body.feature-mode .feature-search-link:focus-visible{outline:3px solid #fff;outl
   body.feature-mode .feature-search-link{right:53px;padding:8px 9px}
   body.feature-mode .feature-banner .feature-close{right:10px!important}
 }
+
+/* Secondary controls must remain readable on the light tool panels. */
+body.feature-mode #compare-panel .compare-add{
+  color:#252b2d!important;background:#fff!important;border:1px solid #aeb8bc!important;
+  min-height:42px;border-radius:5px;font-weight:600
+}
+body.feature-mode #compare-panel .compare-add:hover{background:#eef2d5!important;border-color:#91a329!important}
+body.feature-mode #compare-panel .compare-add:disabled{opacity:.55}
+body.feature-mode :is(button,a,input,select,summary):focus-visible{
+  outline:3px solid #91a800!important;outline-offset:3px!important
+}
+body.feature-mode .feature-search-link:focus-visible{outline-color:#fff!important}
