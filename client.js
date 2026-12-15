@@ -1366,6 +1366,17 @@ function buildCardResearchPanel() {
   const sales=makeSection('3 · Sold price history');
   sales.append(element('p','Record confirmed completed sales with their source. Records stay in this browser. Active asking prices are excluded.'));
   sales.append(element('p','Automatic sold-price history requires an authorized sold-data source. No live sold feed is connected.','cr-warning'));
+  const soldLink=element('a','Open eBay sold listings ↗');soldLink.target='_blank';soldLink.rel='noopener noreferrer';
+  const soldLinkRow=element('p');soldLinkRow.append(soldLink);sales.append(soldLinkRow);
+  function updateSoldLink(){
+    const hosts={EBAY_US:'www.ebay.com',EBAY_GB:'www.ebay.co.uk',EBAY_DE:'www.ebay.de',EBAY_AU:'www.ebay.com.au',EBAY_CA:'www.ebay.ca',EBAY_FR:'www.ebay.fr',EBAY_IT:'www.ebay.it',EBAY_ES:'www.ebay.es'};
+    const url=new URL('https://'+(hosts[marketplace.value]||hosts.EBAY_US)+'/sch/i.html');
+    url.search=new URLSearchParams({_nkw:[name.value,set.value,number.value,language.value,variant.value].filter(Boolean).join(' '),LH_Sold:'1',LH_Complete:'1'});
+    soldLink.href=url.href;
+  }
+  marketplace.addEventListener('change',updateSoldLink);updateSoldLink();
+  const historyGrade=select(sales,'History grade',['All grades']);
+  historyGrade.addEventListener('change',renderSales);
   const saleFields=element('div','','cr-fields');sales.append(saleFields);
   const soldPrice=field(saleFields,'Sold price','number','0.00');
   const soldDate=field(saleFields,'Sale date','date');
@@ -1378,7 +1389,12 @@ function buildCardResearchPanel() {
   function records(){try{const a=JSON.parse(localStorage.getItem(storageKey)||'[]');return Array.isArray(a)?a:[];}catch{return [];}}
   function saveRecords(a){try{localStorage.setItem(storageKey,JSON.stringify(a));return true;}catch{saleStatus.textContent='Could not save in this browser.';return false;}}
   function renderSales(){
-    const rows=records().filter(r=>r.key===key()).sort((a,b)=>b.date.localeCompare(a.date));
+    const allRows=records().filter(r=>r.key===key()).sort((a,b)=>b.date.localeCompare(a.date));
+    const oldGrade=historyGrade.value;
+    const grades=[...new Set(allRows.map(r=>r.grade))];
+    historyGrade.replaceChildren(...['All grades',...grades].map(g=>{const o=element('option',g);o.value=g;return o;}));
+    historyGrade.value=grades.includes(oldGrade)?oldGrade:'All grades';
+    const rows=historyGrade.value==='All grades'?allRows:allRows.filter(r=>r.grade===historyGrade.value);
     saleOut.replaceChildren();
     if(!rows.length){saleOut.append(element('p','No confirmed sales recorded for these card details and currency.'));return;}
     const now=Date.now(), days=r=>(now-Date.parse(r.date+'T23:59:59Z'))/86400000;
@@ -1388,8 +1404,8 @@ function buildCardResearchPanel() {
     metric(metrics,'Recorded sales · 30 days',recent.length);metric(metrics,'Median · 30 days',money(median(recent.map(r=>r.price))));
     metric(metrics,'Recorded sales · 90 days',ninety.length);metric(metrics,'Median · 90 days',money(median(ninety.map(r=>r.price))));
     const a=median(recent.map(r=>r.price)),b=median(prior.map(r=>r.price));
-    metric(metrics,'30-day median change',a!=null&&b>0?((a-b)/b*100).toFixed(1)+'%':'Insufficient records');
-    saleOut.append(metrics,element('p','Medians combine recorded grades. Compare like grades using the entries below.'));
+    metric(metrics,'30-day median change',grades.length>1&&historyGrade.value==='All grades'?'Select a grade':a!=null&&b>0?((a-b)/b*100).toFixed(1)+'%':'Insufficient records');
+    saleOut.append(metrics,element('p','Select one grade for a like-for-like price trend.'));
     const table=element('table');
     for(const r of rows){
       const tr=element('tr');for(const value of [r.date,r.grade,money(r.price)])tr.append(element('td',value));
@@ -1433,7 +1449,7 @@ function buildCardResearchPanel() {
   const demand=makeSection('5 · Market demand');
   demand.append(element('p','Use the grade search above for current listing totals and the sold history for recorded sales. A reliable sell-through rate needs complete comparable sold and unsold data for the same period.'));
   const demandOut=element('div','','cr-output');demand.append(demandOut);
-  const refresh=()=>{demandOut.replaceChildren();identifyStatus.hidden=true;gradeOut.replaceChildren();saleStatus.textContent='';renderSales();calculate();};
+  const refresh=()=>{updateSoldLink();demandOut.replaceChildren();identifyStatus.hidden=true;gradeOut.replaceChildren();saleStatus.textContent='';renderSales();calculate();};
   identity.addEventListener('input',refresh);identity.addEventListener('change',refresh);
   renderSales();calculate();
   return panel;
