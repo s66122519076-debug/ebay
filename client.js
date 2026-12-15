@@ -432,6 +432,9 @@ function render(item) {
   const footer = element('div', '', 'listing-footer');
   footer.append(element('span', item.compatibleVehicles?.length ? 'Source: eBay Browse API and Trading API' : 'Source: eBay Browse API', 'listing-source'));
   const footerActions = element('div', '', 'listing-footer-actions');
+  if (item.id && isTradingCardListing(item)) {
+    footerActions.append(cardResearchLink(item));
+  }
   const link = secureUrl(item.link);
   if (link) {
     const visit = element('a', 'Open on eBay ↗', 'open-ebay');
@@ -465,6 +468,19 @@ function setSearchMode(mode) {
   searchHint.textContent = 'Type a keyword or link, or paste, drop, or choose an image in the search field.';
   marketNote.textContent = keyword ? 'Choose a marketplace for your keyword search.' : 'The marketplace is selected from the eBay link.';
   keywordFilters.hidden = !keyword || (!input.value.trim() && researchMode !== 'tcg');
+}
+
+function isTradingCardListing(item) {
+  return /trading cards?|collectible card games?|ccg individual cards|\b(?:pokemon|pokémon)\s+(?:tcg|card)|\b(?:tcg|sports? card|non.sport card)\b/i
+    .test([item.categoryPath, item.title].filter(Boolean).join(' '));
+}
+
+function cardResearchLink(item) {
+  const link = element('a', 'Analyze card', 'analyze-card-link');
+  const params = new URLSearchParams({ page: 'cards', cardItem: String(item.id), market: item.market || marketplace.value });
+  if (/^v1\|\d{9,15}\|\d{1,20}$/.test(item.browseId || '')) params.set('browseId', item.browseId);
+  link.href = '/?' + params.toString();
+  return link;
 }
 
 function renderDiscoveryCards(container, items, actionLabel = 'View details', marketMedian = null) {
@@ -510,13 +526,7 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
       const view = element('button', actionLabel); view.type = 'button';
       view.dataset.openListing = item.id; view.dataset.market = item.market || marketplace.value;
       actions.append(view);
-      if (researchMode === 'tcg' || /trading cards?|collectible card games?|ccg individual cards/i.test(item.categoryPath || '')) {
-        const analyze = element('a', 'Analyze card', 'analyze-card-link');
-        const params = new URLSearchParams({ page: 'cards', cardItem: String(item.id), market: item.market || marketplace.value });
-        if (/^v1\|\d{9,15}\|\d{1,20}$/.test(item.browseId || '')) params.set('browseId', item.browseId);
-        analyze.href = '/?' + params.toString();
-        actions.append(analyze);
-      }
+      if (researchMode === 'tcg' || isTradingCardListing(item)) actions.append(cardResearchLink(item));
       const save = element('button', '', 'watch-toggle');
       save.type = 'button'; save.dataset.watchId = String(item.id);
       watchCandidates.set(String(item.id), item);
@@ -1237,7 +1247,9 @@ function buildCardResearchPanel() {
   style.textContent = `
     .feature-tabs:has([data-feature-page="cards"]){grid-template-columns:repeat(5,minmax(0,1fr))}
     .card-research{color:#20252b!important}
-    .discovery-actions .analyze-card-link{background:#d4f500!important;color:#182000!important;border-color:#a4be00!important;font-weight:700;text-decoration:none}
+    .discovery-actions .analyze-card-link,.listing-footer-actions .analyze-card-link{background:#d4f500!important;color:#182000!important;border:1px solid #a4be00!important;font-weight:700;text-decoration:none}
+    .listing-footer-actions .analyze-card-link{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 14px;border-radius:6px;font-size:13px}
+    .listing-footer-actions .analyze-card-link:hover{background:#e4ff44!important}
     .card-research h2,.card-research h3{color:#20252b!important}
     .card-research p,.card-research small{color:#46515a!important;line-height:1.5}
     .card-research section{padding:18px;margin:18px 0;border:1px solid #cbd2d9;border-radius:10px;background:#f6f8fa}
