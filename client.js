@@ -76,7 +76,7 @@ function toolItem(item) {
   return { id: String(item.id), market: item.market || marketplace.value, title: item.title,
     price: item.price, shipping: item.shipping, browseId: item.browseId, link: item.link };
 }
-function appendToolActions(parent, item) {
+function appendToolActions(parent, item, costParent = parent) {
   if (!item?.id) return;
   const key = toolKey(item);
   toolCandidates.set(key, toolItem(item));
@@ -85,7 +85,8 @@ function appendToolActions(parent, item) {
   compare.setAttribute('aria-pressed', String(compareSelection.some(x => toolKey(x) === key)));
   const cost = element('button', 'Calculate cost', 'pf-tool-action');
   cost.type = 'button'; cost.dataset.toolCost = key;
-  parent.append(compare, cost);
+  parent.append(compare);
+  costParent.append(cost);
 }
 function updateCompareTray(message = '') {
   document.querySelectorAll('[data-tool-compare]').forEach(button => {
@@ -111,6 +112,10 @@ function updateCompareTray(message = '') {
   tray.append(open, clear);
 }
 document.addEventListener('click', event => {
+  const currentMenu = event.target.closest('.pf-more');
+  document.querySelectorAll('.pf-more[open]').forEach(menu => {
+    if (menu !== currentMenu || event.target.closest('.pf-more-menu a,.pf-more-menu button')) menu.open = false;
+  });
   const compare = event.target.closest('[data-tool-compare]');
   const cost = event.target.closest('[data-tool-cost]');
   if (compare) {
@@ -127,6 +132,20 @@ document.addEventListener('click', event => {
     writeToolSession(COST_TRANSFER_KEY, item);
     window.location.assign('/?page=cost&fromListing=1');
   }
+});
+document.addEventListener('toggle', event => {
+  const menu = event.target;
+  if (!(menu instanceof HTMLDetailsElement) || !menu.classList.contains('pf-more') || !menu.open) return;
+  document.querySelectorAll('.pf-more[open]').forEach(other => { if (other !== menu) other.open = false; });
+  const rect = menu.querySelector('summary').getBoundingClientRect();
+  menu.classList.toggle('opens-down', rect.top < 170 && window.innerHeight - rect.bottom > rect.top);
+}, true);
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  const menu = document.querySelector('.pf-more[open]');
+  if (!menu) return;
+  menu.open = false;
+  menu.querySelector('summary').focus();
 });
 let compareSlotCount = 2;
 let searchMode = 'listing';
@@ -329,7 +348,11 @@ function updateWatchButton(button, id, current = false) {
   const saved = isWatchlisted(id);
   button.classList.toggle('is-saved', saved);
   button.setAttribute('aria-pressed', String(saved));
-  button.textContent = saved ? '✓ Saved' : (button.classList.contains('listing-save-button') ? '☆ Save item' : (current ? '☆ Save for later' : '☆ Save'));
+  if (button.classList.contains('watch-icon')) {
+    button.textContent = saved ? '★' : '☆';
+    button.setAttribute('aria-label', saved ? 'Remove from saved items' : 'Save item');
+    button.title = saved ? 'Remove from saved items' : 'Save item';
+  } else button.textContent = saved ? '✓ Saved' : (button.classList.contains('listing-save-button') ? '☆ Save item' : (current ? '☆ Save for later' : '☆ Save'));
 }
 
 function refreshWatchButtons() {
@@ -587,22 +610,30 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
     if (item.seller) meta.append(iconText('user', item.seller, 'discovery-meta-item'));
     if (meta.childElementCount) copy.append(meta);
     const actions = element('div', '', 'discovery-actions');
+    const more = element('details', '', 'pf-more');
+    const summary = element('summary', '⋯', 'pf-more-toggle');
+    summary.setAttribute('aria-label', 'More actions for ' + (item.title || 'item'));
+    summary.title = 'More actions';
+    const menu = element('div', '', 'pf-more-menu');
+    more.append(summary, menu);
     const link = secureUrl(item.link);
     if (link) {
-      const open = element('a', 'Open on eBay ↗'); open.href = link; open.target = '_blank'; open.rel = 'noopener noreferrer'; actions.append(open);
+      const open = element('a', 'Open on eBay ↗'); open.href = link; open.target = '_blank'; open.rel = 'noopener noreferrer'; menu.append(open);
     }
     if (item.id) {
-      const view = element('button', actionLabel); view.type = 'button';
+      const view = element('button', actionLabel, 'pf-view-details'); view.type = 'button';
       view.dataset.openListing = item.id; view.dataset.market = item.market || marketplace.value;
       actions.append(view);
-      if (researchMode === 'tcg' || isTradingCardListing(item)) actions.append(cardResearchLink(item));
       const save = element('button', '', 'watch-toggle');
+      save.classList.add('watch-icon');
       save.type = 'button'; save.dataset.watchId = String(item.id);
       watchCandidates.set(String(item.id), item);
       updateWatchButton(save, item.id);
+      appendToolActions(actions, item, menu);
       actions.append(save);
-      appendToolActions(actions, item);
+      if (researchMode === 'tcg' || isTradingCardListing(item)) menu.append(cardResearchLink(item));
     }
+    if (menu.childElementCount) actions.append(more);
     copy.append(actions); card.append(photoWrap, copy); grid.append(card);
   }
 }
