@@ -1660,33 +1660,11 @@ function buildCardResearchPanel() {
   } else if (compareSelection.length) updateCompareTray();
 }
 
-// Local search suggestions keep typing responsive without spending eBay API quota.
+// Suggest matching live eBay listing titles, with a local recent-search fallback.
 {
   const key = 'pf-keyword-suggestions-v2';
-  const currentScope = () => researchMode === 'tcg' ? 'tcg' : '';
-  const scopeForLabel = label => label === 'Trading Cards' ? 'tcg' : '';
-  document.addEventListener('pf-research-context',() => close());
-  const phrases = [
-    ['Porsche 911','Cars & Trucks'],['Porsche 911 parts','Parts & Accessories'],
-    ['Porsche 911 headlights','Vehicle Lighting'],['Porsche 911 diecast','Diecast & Toy Vehicles'],
-    ['power steering pump','Parts & Accessories'],['power tools','Tools'],
-    ['Pokemon cards','Trading Cards'],['Pokemon PSA 10','Trading Cards'],
-    ['Pokemon booster box','Trading Cards'],['Pokemon 30th anniversary','Trading Cards'],
-    ['Pokemon card lot','Trading Cards'],['Pokemon Charizard','Trading Cards'],
-    ['Pokemon PSA 9','Trading Cards'],['Pokemon Japanese cards','Trading Cards'],
-    ['Magic The Gathering cards','Trading Cards'],['One Piece cards','Trading Cards'],
-    ['Yu-Gi-Oh cards','Trading Cards'],['sports trading cards','Trading Cards'],
-    ['Toyota Vios','Cars & Trucks'],['Toyota Vios tail light','Vehicle Lighting'],
-    ['Toyota Hilux parts','Parts & Accessories'],['Honda Civic parts','Parts & Accessories'],
-    ['LED lights','Lighting'],['LED strip lights','Lighting'],['LED headlights','Vehicle Lighting'],
-    ['iPhone case','Cell Phone Accessories'],['iPhone 15','Cell Phones'],
-    ['Samsung Galaxy','Cell Phones'],['Nike shoes','Shoes'],['Adidas sneakers','Shoes'],
-    ['PlayStation 5','Video Games'],['Nintendo Switch','Video Games'],
-    ['Lego sets','Toys & Hobbies'],['laptop computer','Computers'],
-    ['wireless headphones','Consumer Electronics'],['camera lens','Cameras & Photo']
-  ];
-  const normalize = value => String(value || '').normalize('NFKC').toLowerCase().replace(/é/g,'e').trim().replace(/\s+/g,' ');
-  const valid = value => value.length >= 2 && value.length <= 100 && !/https?:|www\.|ebay\.[a-z]|^\d{9,15}$/i.test(value);
+  const normalize = value => String(value || '').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');
+  const valid = value => value.length >= 2 && value.length <= 120 && !/https?:|www\.|ebay\.[a-z]|^\d{9,15}$/i.test(value);
   let recent = [];
   try {
     const stored = JSON.parse(localStorage.getItem(key) || '[]');
@@ -1699,29 +1677,26 @@ function buildCardResearchPanel() {
   list.id = 'pf-suggestion-list'; list.setAttribute('role','listbox');
   list.setAttribute('aria-label','Search suggestions');
   popup.append(list); document.body.append(popup);
-  // Render outside the translucent search panel to avoid its stacking context.
-  input.setAttribute('autocomplete','off');
-  form.setAttribute('autocomplete','off');
+  input.setAttribute('autocomplete','off'); form.setAttribute('autocomplete','off');
   input.setAttribute('role','combobox'); input.setAttribute('aria-autocomplete','list');
   input.setAttribute('aria-controls',list.id); input.setAttribute('aria-expanded','false');
-  let options = [], active = -1;
+  const cache = new Map();
+  let options = [], active = -1, timer, controller, revision = 0;
   function positionPopup() {
     if (popup.hidden) return;
-    const rect = input.getBoundingClientRect();
-    const gap = 5, margin = 8;
+    const rect = input.getBoundingClientRect(), gap = 5, margin = 8;
     const below = window.innerHeight - rect.bottom - gap - margin;
-    const above = rect.top - gap - margin;
-    const flip = below < 150 && above > below;
-    const available = Math.max(60, flip ? above : below);
+    const above = rect.top - gap - margin, flip = below < 150 && above > below;
     popup.style.left = Math.max(margin, rect.left) + 'px';
     popup.style.width = Math.min(rect.width, window.innerWidth - Math.max(margin, rect.left) - margin) + 'px';
-    list.style.maxHeight = Math.min(360, available) + 'px';
+    list.style.maxHeight = Math.min(360, Math.max(60, flip ? above : below)) + 'px';
     popup.style.top = flip ? 'auto' : (rect.bottom + gap) + 'px';
     popup.style.bottom = flip ? (window.innerHeight - rect.top + gap) + 'px' : 'auto';
   }
   window.addEventListener('resize',positionPopup);
   window.addEventListener('scroll',positionPopup,true);
   function close() {
+    clearTimeout(timer); controller?.abort(); ++revision;
     popup.hidden = true; active = -1;
     input.setAttribute('aria-expanded','false'); input.removeAttribute('aria-activedescendant');
   }
@@ -1742,21 +1717,11 @@ function buildCardResearchPanel() {
     input.dispatchEvent(new Event('input',{bubbles:true}));
     close(); form.requestSubmit();
   }
-  function renderSuggestions() {
-    const query = normalize(input.value);
-    if (input.value.length > 100 || /https?:|www\.|ebay\.[a-z]|^\d{9,15}$/i.test(input.value.trim()) || wrap.classList.contains('has-search-image')) { close(); return; }
-    const scope = currentScope();
-    if (query.length === 1) { close(); return; }
-    const candidates = [
-      ...recent.map(item => ({value:item.value, category:'Recent search', scope:item.scope || '', recent:true})),
-      ...phrases.map(([value,category]) => ({value,category,scope:scopeForLabel(category),recent:false}))
-    ];
+  function show(items) {
     const seen = new Set();
-    options = candidates.filter(item => {
+    options = items.filter(item => {
       const value = normalize(item.value);
-      if (scope && (scope === 'custom' || item.scope !== scope)) return false;
-      const matches = value.startsWith(query) || value.includes(' ' + query);
-      if (seen.has(value) || (query ? !matches : !item.recent)) return false;
+      if (!value || seen.has(value)) return false;
       seen.add(value); return true;
     }).slice(0,8);
     list.replaceChildren(); active = -1; input.removeAttribute('aria-activedescendant');
@@ -1771,12 +1736,52 @@ function buildCardResearchPanel() {
       row.addEventListener('click',() => pick(index));
       list.append(row);
     });
-    if (!options.length) { close(); return; }
-    popup.hidden = false; positionPopup(); input.setAttribute('aria-expanded','true');
+    popup.hidden = !options.length;
+    input.setAttribute('aria-expanded',String(!!options.length));
+    positionPopup();
+  }
+  function renderSuggestions() {
+    close();
+    const query = input.value.trim(), normalized = normalize(query), version = revision;
+    if (wrap.classList.contains('has-search-image')) return;
+    if (!query) {
+      show(recent.map(item => ({value:item.value,category:'Recent search',recent:true}))); return;
+    }
+    if (!valid(query)) return;
+    const historyMatches = recent.filter(item => normalize(item.value).includes(normalized))
+      .map(item => ({value:item.value,category:'Recent search',recent:true}));
+    const fallback = {value:query,category:'Search eBay'};
+    const market = marketplace.value;
+    const cardCategory = researchMode === 'tcg' ? document.querySelector('.research-tcg select')?.value : '';
+    const cacheKey = JSON.stringify([market,cardCategory || '',normalized]);
+    const saved = cache.get(cacheKey);
+    if (saved && Date.now() - saved.time < 300000) {
+      show([...historyMatches,...saved.items,fallback]); return;
+    }
+    show([...historyMatches,fallback]);
+    timer = setTimeout(async () => {
+      if (version !== revision) return;
+      controller = new AbortController();
+      try {
+        const params = new URLSearchParams({q:query,market,limit:'6',cap:'6'});
+        if (cardCategory && /^\d{1,12}$/.test(cardCategory)) params.set('categoryId',cardCategory);
+        const response = await fetch('/api/research?' + params, {signal:controller.signal});
+        if (!response.ok) return;
+        const data = await response.json();
+        if (version !== revision || document.activeElement !== input) return;
+        const items = (data.items || []).filter(item => typeof item.title === 'string' && item.title.trim())
+          .map(item => ({value:item.title.trim().slice(0,120),category:(item.categoryPath || 'eBay listing').split('|').filter(Boolean).at(-1) || 'eBay listing'}));
+        cache.set(cacheKey,{time:Date.now(),items});
+        if (cache.size > 100) cache.delete(cache.keys().next().value);
+        show([...historyMatches,...items,fallback]);
+      } catch { /* Keep the search action available if eBay is unavailable. */ }
+    },900);
   }
   input.addEventListener('input',renderSuggestions);
   input.addEventListener('focus',renderSuggestions);
   input.addEventListener('blur',close);
+  document.addEventListener('pf-research-context',() => { if (document.activeElement === input) renderSuggestions(); else close(); });
+  marketplace.addEventListener('change',() => { if (document.activeElement === input) renderSuggestions(); else close(); });
   input.addEventListener('keydown',event => {
     if (event.isComposing) return;
     if (event.key === 'Escape') { if (!popup.hidden) { event.preventDefault(); close(); } return; }
@@ -1793,9 +1798,7 @@ function buildCardResearchPanel() {
   form.addEventListener('submit',() => {
     const value = input.value.trim();
     if (valid(value)) {
-      const known = phrases.find(([phrase]) => normalize(phrase) === normalize(value));
-      const scope = currentScope() || (known ? scopeForLabel(known[1]) : '');
-      recent = [{value,scope},...recent.filter(old => normalize(old.value) !== normalize(value) || old.scope !== scope)].slice(0,8);
+      recent = [{value,scope:researchMode === 'tcg' ? 'tcg' : ''},...recent.filter(old => normalize(old.value) !== normalize(value))].slice(0,8);
       try { localStorage.setItem(key,JSON.stringify(recent)); } catch {}
     }
     close();
