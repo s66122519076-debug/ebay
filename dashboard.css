@@ -635,3 +635,43 @@ body.feature-mode .feature-search-link:focus-visible{outline-color:#fff!importan
   body.feature-mode .feature-tab strong{font-size:12px;white-space:nowrap}
   body.feature-mode .feature-tab:focus-visible{outline-offset:-3px!important}
 }
+
+/* Compact actions on listing cards */
+.discovery-card:has(.pf-more[open]){position:relative;z-index:20;overflow:visible!important}
+.discovery-card .discovery-actions{align-items:center;gap:7px;position:relative}
+.discovery-card .discovery-actions>button.pf-view-details{
+  background:var(--lime,#d5fb18)!important;color:#202319!important;border-color:#b9cf16!important
+}
+.discovery-card .discovery-actions>button.pf-view-details:hover{background:#e3ff46!important;border-color:#b9cf16!important}
+.discovery-card .discovery-actions>button[data-tool-compare][aria-pressed=true]{
+  background:#eef4cd!important;color:#344000!important;border-color:#9cad45!important
+}
+.discovery-card .discovery-actions>button.watch-icon,.pf-more-toggle{
+  width:38px;min-width:38px;height:38px;display:grid;place-items:center;padding:0!important;
+  border:1px solid #aeb8c5!important;border-radius:6px;background:#fff!important;color:#303844!important;
+  font:600 22px/1 Arial,sans-serif!important;cursor:pointer
+}
+.discovery-card .discovery-actions>button.watch-icon.is-saved{background:#fff4c8!important;color:#775600!important;border-color:#c89a24!important}
+.pf-more{position:relative;flex:0 0 auto}
+.pf-more-toggle{list-style:none}
+.pf-more-toggle::-webkit-details-marker{display:none}
+.pf-more[open]>.pf-more-toggle,.pf-more-toggle:hover{background:#eef2d5!important;border-color:#a8ba35!important}
+.pf-more-menu{
+  position:absolute;z-index:30;right:0;bottom:calc(100% + 6px);width:165px;
+  padding:5px;background:#fff;border:1px solid #c5cbd0;border-radius:7px;box-shadow:0 5px 16px #18212b38
+}
+.pf-more.opens-down .pf-more-menu{top:calc(100% + 6px);bottom:auto}
+.pf-more-menu>a,.pf-more-menu>button{
+  display:flex;align-items:center;width:100%;min-height:36px;padding:7px 10px!important;
+  border:0!important;border-radius:4px!important;background:#fff!important;color:#252b2d!important;
+  font:600 13px/1.3 "IBM Plex Sans","IBM Plex Sans Thai",Arial,sans-serif!important;
+  text-decoration:none!important;text-align:left;box-shadow:none!important;cursor:pointer
+}
+.pf-more-menu>a:hover,.pf-more-menu>button:hover{background:#eef2d5!important}
+.pf-more-toggle:focus-visible,.pf-more-menu :is(a,button):focus-visible{
+  outline:3px solid #91a800!important;outline-offset:2px!important
+}
+@media(max-width:700px){
+  .discovery-card .discovery-actions>button.watch-icon,.pf-more-toggle{min-height:44px;height:44px;width:44px;min-width:44px}
+  .pf-more-menu>a,.pf-more-menu>button{min-height:44px}
+}
