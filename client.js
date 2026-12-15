@@ -1695,10 +1695,29 @@ function buildCardResearchPanel() {
   const list = element('ul', '', 'pf-suggest-list');
   list.id = 'pf-suggestion-list'; list.setAttribute('role','listbox');
   list.setAttribute('aria-label','Search suggestions');
-  popup.append(list); wrap.append(popup);
+  popup.append(list); document.body.append(popup);
+  // Render outside the translucent search panel to avoid its stacking context.
+  input.setAttribute('autocomplete','off');
+  form.setAttribute('autocomplete','off');
   input.setAttribute('role','combobox'); input.setAttribute('aria-autocomplete','list');
   input.setAttribute('aria-controls',list.id); input.setAttribute('aria-expanded','false');
   let options = [], active = -1;
+  function positionPopup() {
+    if (popup.hidden) return;
+    const rect = input.getBoundingClientRect();
+    const gap = 5, margin = 8;
+    const below = window.innerHeight - rect.bottom - gap - margin;
+    const above = rect.top - gap - margin;
+    const flip = below < 150 && above > below;
+    const available = Math.max(60, flip ? above : below);
+    popup.style.left = Math.max(margin, rect.left) + 'px';
+    popup.style.width = Math.min(rect.width, window.innerWidth - Math.max(margin, rect.left) - margin) + 'px';
+    list.style.maxHeight = Math.min(360, available) + 'px';
+    popup.style.top = flip ? 'auto' : (rect.bottom + gap) + 'px';
+    popup.style.bottom = flip ? (window.innerHeight - rect.top + gap) + 'px' : 'auto';
+  }
+  window.addEventListener('resize',positionPopup);
+  window.addEventListener('scroll',positionPopup,true);
   function close() {
     popup.hidden = true; active = -1;
     input.setAttribute('aria-expanded','false'); input.removeAttribute('aria-activedescendant');
@@ -1746,7 +1765,7 @@ function buildCardResearchPanel() {
       list.append(row);
     });
     if (!options.length) { close(); return; }
-    popup.hidden = false; input.setAttribute('aria-expanded','true');
+    popup.hidden = false; positionPopup(); input.setAttribute('aria-expanded','true');
   }
   input.addEventListener('input',renderSuggestions);
   input.addEventListener('focus',renderSuggestions);
@@ -1763,7 +1782,7 @@ function buildCardResearchPanel() {
       event.preventDefault(); pick(active);
     }
   });
-  document.addEventListener('pointerdown',event => { if (!wrap.contains(event.target)) close(); });
+  document.addEventListener('pointerdown',event => { if (!wrap.contains(event.target) && !popup.contains(event.target)) close(); });
   form.addEventListener('submit',() => {
     const value = input.value.trim();
     if (valid(value)) {
@@ -1781,7 +1800,7 @@ function buildCardResearchPanel() {
   style.textContent = `
     .unified-search { overflow:visible!important }
     .pf-suggest[hidden] { display:none!important }
-    .pf-suggest { position:absolute; top:calc(100% + 5px); left:0; right:0; z-index:100; background:#fff; color:#20262d; border:1px solid #c6ced6; border-radius:10px; box-shadow:0 12px 30px #17202d30; overflow:hidden; animation:pfSuggestIn .14s ease-out }
+    .pf-suggest { position:fixed; z-index:10000; box-sizing:border-box; background:#fff; color:#20262d; border:1px solid #c6ced6; border-radius:10px; box-shadow:0 12px 30px #17202d30; overflow:hidden; animation:pfSuggestIn .14s ease-out }
     .pf-suggest-list { list-style:none; margin:0; padding:5px; max-height:min(360px,55vh); overflow-y:auto }
     .pf-suggest-option { display:flex; align-items:center; gap:12px; padding:9px 12px; border-radius:6px; cursor:pointer; text-align:left; line-height:1.3; transition:background .12s ease }
     .pf-suggest-option:hover,.pf-suggest-option.is-active { background:#edf2d3 }
