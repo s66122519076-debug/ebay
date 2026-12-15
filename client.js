@@ -1225,7 +1225,7 @@ function buildCardResearchPanel() {
   panel.id = 'card-research-panel';
   panel.setAttribute('aria-label', 'Trading card research');
   panel.append(element('h2', 'Trading card research'),
-    element('p', 'Identify a card, compare active listings by grade, record confirmed sales and estimate profit.'));
+    element('p', 'Identify a card, compare active listings by grade and estimate profit.'));
   const style = element('style');
   style.textContent = `
     .feature-tabs:has([data-feature-page="cards"]){grid-template-columns:repeat(5,minmax(0,1fr))}
@@ -1332,7 +1332,7 @@ function buildCardResearchPanel() {
   const identifyStatus=element('p','','cr-warning'); identifyStatus.hidden=true; identity.append(identifyStatus);
   const key=()=>JSON.stringify([name.value,set.value,number.value,language.value,variant.value,cardCategory.value,currency.value].map(v=>v.trim().toLowerCase()));
   const valid=()=>[name,set,number].every(x=>x.value.trim());
-  const grade=makeSection('2 · Grade comparison & market demand');
+  const grade=makeSection('2 · Grade comparison');
   grade.append(element('p','Search current eBay listings for Raw, PSA 9 and PSA 10. Verify the set, number, language and print in each listing before comparing.'));
   const gradeActions=element('div','','cr-actions');grade.append(gradeActions);
   const gradeOut=element('div','','cr-output');gradeOut.setAttribute('aria-live','polite');grade.append(gradeOut);
@@ -1376,10 +1376,6 @@ function buildCardResearchPanel() {
     }
     gradeOut.append(table);
     gradeOut.append(element('p','Search totals include broader eBay matches and do not measure sales or sell-through.'));
-    demandOut.replaceChildren();
-    const demandMetrics=element('div','','cr-metrics');demandOut.append(demandMetrics);
-    for(const group of results)metric(demandMetrics,group.label+' · active search matches',group.total==null?'Unavailable':Number(group.total).toLocaleString());
-    demandOut.append(element('p','Counts are eBay search totals for the query, before title matching. They show competing listings, not confirmed demand.'));
     for(const group of results){
       const details=element('details');details.append(element('summary',group.label+' · matching listings'));
       if(group.error)details.append(element('p',group.error));
@@ -1392,69 +1388,7 @@ function buildCardResearchPanel() {
     }
     marketButton.disabled=false;
   },true);
-  const sales=makeSection('3 · Sold price history');
-  sales.append(element('p','Record confirmed completed sales with their source. Records stay in this browser. Active asking prices are excluded.'));
-  sales.append(element('p','Automatic sold-price history requires an authorized sold-data source. No live sold feed is connected.','cr-warning'));
-  const soldLink=element('a','Open eBay sold listings ↗');soldLink.target='_blank';soldLink.rel='noopener noreferrer';
-  const soldLinkRow=element('p');soldLinkRow.append(soldLink);sales.append(soldLinkRow);
-  function updateSoldLink(){
-    const hosts={EBAY_US:'www.ebay.com',EBAY_GB:'www.ebay.co.uk',EBAY_DE:'www.ebay.de',EBAY_AU:'www.ebay.com.au',EBAY_CA:'www.ebay.ca',EBAY_FR:'www.ebay.fr',EBAY_IT:'www.ebay.it',EBAY_ES:'www.ebay.es'};
-    const url=new URL('https://'+(hosts[marketplace.value]||hosts.EBAY_US)+'/sch/i.html');
-    url.search=new URLSearchParams({_nkw:[name.value,set.value,number.value,language.value,variant.value].filter(Boolean).join(' '),LH_Sold:'1',LH_Complete:'1'});
-    soldLink.href=url.href;
-  }
-  marketplace.addEventListener('change',updateSoldLink);updateSoldLink();
-  const historyGrade=select(sales,'History grade',['All grades']);
-  historyGrade.addEventListener('change',renderSales);
-  const saleFields=element('div','','cr-fields');sales.append(saleFields);
-  const soldPrice=field(saleFields,'Sold price','number','0.00');
-  const soldDate=field(saleFields,'Sale date','date');
-  const soldGrade=field(saleFields,'Grade / condition','text','PSA 10 or Raw');
-  const source=field(saleFields,'Source URL','url','https://…');
-  const saleActions=element('div','','cr-actions');sales.append(saleActions);
-  const saleStatus=element('p');saleStatus.setAttribute('aria-live','polite');sales.append(saleStatus);
-  const saleOut=element('div','','cr-output');sales.append(saleOut);
-  const storageKey='pf-card-sales-v1';
-  function records(){try{const a=JSON.parse(localStorage.getItem(storageKey)||'[]');return Array.isArray(a)?a:[];}catch{return [];}}
-  function saveRecords(a){try{localStorage.setItem(storageKey,JSON.stringify(a));return true;}catch{saleStatus.textContent='Could not save in this browser.';return false;}}
-  function renderSales(){
-    const allRows=records().filter(r=>r.key===key()).sort((a,b)=>b.date.localeCompare(a.date));
-    const oldGrade=historyGrade.value;
-    const grades=[...new Set(allRows.map(r=>r.grade))];
-    historyGrade.replaceChildren(...['All grades',...grades].map(g=>{const o=element('option',g);o.value=g;return o;}));
-    historyGrade.value=grades.includes(oldGrade)?oldGrade:'All grades';
-    const rows=historyGrade.value==='All grades'?allRows:allRows.filter(r=>r.grade===historyGrade.value);
-    saleOut.replaceChildren();
-    if(!rows.length){saleOut.append(element('p','No confirmed sales recorded for these card details and currency.'));return;}
-    const now=Date.now(), days=r=>(now-Date.parse(r.date+'T23:59:59Z'))/86400000;
-    const recent=rows.filter(r=>days(r)>=0&&days(r)<30), ninety=rows.filter(r=>days(r)>=0&&days(r)<90);
-    const prior=rows.filter(r=>days(r)>=30&&days(r)<60);
-    const metrics=element('div','','cr-metrics');
-    metric(metrics,'Recorded sales · 30 days',recent.length);metric(metrics,'Median · 30 days',money(median(recent.map(r=>r.price))));
-    metric(metrics,'Recorded sales · 90 days',ninety.length);metric(metrics,'Median · 90 days',money(median(ninety.map(r=>r.price))));
-    const a=median(recent.map(r=>r.price)),b=median(prior.map(r=>r.price));
-    metric(metrics,'30-day median change',grades.length>1&&historyGrade.value==='All grades'?'Select a grade':a!=null&&b>0?((a-b)/b*100).toFixed(1)+'%':'Insufficient records');
-    saleOut.append(metrics,element('p','Select one grade for a like-for-like price trend.'));
-    const table=element('table');
-    for(const r of rows){
-      const tr=element('tr');for(const value of [r.date,r.grade,money(r.price)])tr.append(element('td',value));
-      const cell=element('td');const url=secureUrl(r.source);
-      if(url){const a=element('a','Source');a.href=url;a.target='_blank';a.rel='noopener noreferrer';cell.append(a);}
-      const remove=element('td');action(remove,'Remove',()=>{if(saveRecords(records().filter(x=>x.id!==r.id)))renderSales();});
-      tr.append(cell,remove);table.append(tr);
-    }
-    saleOut.append(table);
-  }
-  action(saleActions,'Record sale',()=>{
-    if(!valid()){saleStatus.textContent='Enter card name, set and number first.';return;}
-    const price=Number(soldPrice.value),date=soldDate.value,url=secureUrl(source.value);
-    if(!(price>0)||!date||!Number.isFinite(Date.parse(date))||Date.parse(date)>Date.now()||!soldGrade.value.trim()||!url){
-      saleStatus.textContent='Enter a positive price, valid past date, grade and HTTPS source URL.';return;
-    }
-    const all=records();all.push({id:crypto.randomUUID(),key:key(),price,date,grade:soldGrade.value.trim(),source:url});
-    if(saveRecords(all)){soldPrice.value='';soldDate.value='';source.value='';saleStatus.textContent='Sale recorded.';renderSales();}
-  },true);
-  const profit=makeSection('4 · Profit & ROI calculator');
+  const profit=makeSection('3 · Profit & ROI calculator');
   profit.append(element('p','Use one currency for all amounts. Enter the expected selling price and your actual costs.'));
   const pf=element('div','','cr-fields');profit.append(pf);
   const buy=field(pf,'Purchase price','number','0.00'), inbound=field(pf,'Purchase shipping / costs','number','0.00');
@@ -1476,11 +1410,8 @@ function buildCardResearchPanel() {
     metric(profitOut,'Estimated profit',money(net));metric(profitOut,'ROI',cost>0?(net/cost*100).toFixed(2)+'%':'—');
   }
   pf.addEventListener('input',calculate);
-  const demand=makeSection('5 · Market demand');
-  demand.append(element('p','Use the grade search above for current listing totals and the sold history for recorded sales. A reliable sell-through rate needs complete comparable sold and unsold data for the same period.'));
-  const demandOut=element('div','','cr-output');demand.append(demandOut);
-  const refresh=()=>{updateSoldLink();demandOut.replaceChildren();identifyStatus.hidden=true;gradeOut.replaceChildren();saleStatus.textContent='';renderSales();calculate();};
+  const refresh=()=>{identifyStatus.hidden=true;gradeOut.replaceChildren();calculate();};
   identity.addEventListener('input',refresh);identity.addEventListener('change',refresh);
-  renderSales();calculate();
+  calculate();
   return panel;
 }
