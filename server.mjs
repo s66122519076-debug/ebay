@@ -163,7 +163,7 @@ async function listing({ id, market, variation, browseId }) {
     .map(field => ({ name: field.name, value: field.value })).filter(field => field.value);
   const compatibleVehicles = await getCompatibleVehicles(id, market);
   return {
-    id, market, title: item.title, image: item.image?.imageUrl,
+    id, browseId: item.itemId || '', market, title: item.title, image: item.image?.imageUrl,
     price: item.currentBidPrice ?? item.price, condition: item.condition,
     seller: item.seller?.username, feedback: item.seller?.feedbackPercentage,
     shipping: item.shippingOptions?.[0]?.shippingCost, link: item.itemWebUrl,
