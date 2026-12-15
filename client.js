@@ -62,6 +62,7 @@ let currentListingItem = null;
 const watchCandidates = new Map();
 let compareSlotCount = 2;
 let searchMode = 'listing';
+let researchMode = 'all';
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -463,7 +464,7 @@ function setSearchMode(mode) {
   searchButtonLabel.textContent = 'Search';
   searchHint.textContent = 'Type a keyword or link, or paste, drop, or choose an image in the search field.';
   marketNote.textContent = keyword ? 'Choose a marketplace for your keyword search.' : 'The marketplace is selected from the eBay link.';
-  keywordFilters.hidden = !keyword || !input.value.trim();
+  keywordFilters.hidden = !keyword || (!input.value.trim() && researchMode !== 'tcg');
 }
 
 function renderDiscoveryCards(container, items, actionLabel = 'View details', marketMedian = null) {
@@ -880,11 +881,17 @@ const researchUI = setupResearch();
 function setupResearch() {
   const style = document.createElement('style');
   style.textContent = `
+    #search-panel [hidden]{display:none!important}
+    .research-mode-switch{display:flex;gap:5px;padding:4px;margin:0 0 16px;border:1px solid #66717a;border-radius:9px;width:max-content;max-width:100%;background:#30383f}
+    .research-mode-switch button{border:0;border-radius:6px;background:transparent;color:#e5e7eb;padding:9px 14px;font:600 14px/1.3 inherit;cursor:pointer}
+    .research-mode-switch button[aria-pressed=true]{background:#d4f500;color:#182000}
+    .research-mode-switch button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+    .research-tcg{display:grid;gap:10px}
+    .research-tcg h3{font-size:16px;margin:0;color:#f8fafc}
     #search-panel select{color-scheme:light!important;color:#f8fafc!important;background-color:#414a53!important}
     #search-panel select option,#search-panel select optgroup{color:#17212b!important;background-color:#fff!important}
     #search-panel select option:checked{color:#fff!important;background-color:#1769c2!important}
     #search-panel select:focus-visible{outline:2px solid #d4f500!important;outline-offset:2px}
-
     .unified-search{position:relative}
     .unified-search input:not([type=file]){padding-right:48px!important}
     .unified-image-choose,.unified-image-clear{position:absolute;top:50%;transform:translateY(-50%);display:grid;place-items:center;border:0;border-radius:6px;background:transparent;color:#e6eaed;cursor:pointer;padding:0;width:34px;height:34px}
@@ -917,6 +924,11 @@ function setupResearch() {
   `;
   document.head.append(style);
   const panel = element('div', '', 'research-options');
+  const modeSwitch = element('div', '', 'research-mode-switch');
+  modeSwitch.setAttribute('role','group'); modeSwitch.setAttribute('aria-label','Search mode');
+  const allMode = element('button', 'All products'); allMode.type = 'button';
+  const cardMode = element('button', 'Trading Cards (TCG)'); cardMode.type = 'button';
+  modeSwitch.append(allMode, cardMode); form.prepend(modeSwitch);
   const inputWrap = input.closest('.input-wrap');
   inputWrap.classList.add('unified-search');
   const file = element('input'); file.type = 'file'; file.accept = 'image/jpeg,image/png,image/webp'; file.hidden = true;
@@ -943,8 +955,8 @@ function setupResearch() {
   const maxResults = selectField('Maximum results', [['24','24'],['48','48'],['120','120'],['240','240'],['10000','Up to 10,000']]);
   maxResults.select.value = '120';
   options.append(perPage.wrap, maxResults.wrap);
-  const tcg = element('details', '', 'research-tcg');
-  const heading = element('summary', 'Trading cards (TCG) filters');
+  const tcg = element('section', '', 'research-tcg');
+  const heading = element('h3', 'Trading card filters');
   const tcgFields = element('div', '', 'research-settings');
   const cardCategory = selectField('Card category', [['183454','CCG individual cards'],['261328','Sports trading card singles'],['183050','Non-sport trading card singles'],['custom','Custom category ID']]);
   const custom = element('input'); custom.type = 'text'; custom.inputMode = 'numeric'; custom.placeholder = 'Category ID'; custom.hidden = true;
@@ -953,6 +965,7 @@ function setupResearch() {
   const policyNote = element('p', '', 'research-note'); policyNote.setAttribute('aria-live','polite');
   tcgFields.append(cardCategory.wrap, custom, cardType.wrap);
   tcg.append(heading, tcgFields, descriptorFields, policyNote);
+  tcg.hidden = true;
   panel.append(options, tcg);
   form.insertBefore(panel, form.querySelector('.search-footer'));
   let imageData = '', imageVersion = 0, policyVersion = 0, requestVersion = 0;
@@ -962,7 +975,7 @@ function setupResearch() {
     const version = ++policyVersion;
     descriptorFields.replaceChildren(); descriptorSelects = {}; descriptors = {};
     custom.hidden = cardCategory.select.value !== 'custom';
-    if (!tcg.open || !cardType.select.value || cardType.select.value === '3000' || !/^\d{1,12}$/.test(category())) {
+    if (researchMode !== 'tcg' || !cardType.select.value || cardType.select.value === '3000' || !/^\d{1,12}$/.test(category())) {
       policyNote.textContent = 'Subconditions are available when eBay provides a policy for this category.';
       return;
     }
@@ -983,7 +996,20 @@ function setupResearch() {
       if (version === policyVersion) policyNote.textContent = error.message || 'Could not load card conditions.';
     }
   }
-  tcg.addEventListener('toggle', loadPolicy);
+  function switchMode(mode) {
+    researchMode = mode;
+    const cards = mode === 'tcg';
+    allMode.setAttribute('aria-pressed', String(!cards));
+    cardMode.setAttribute('aria-pressed', String(cards));
+    tcg.hidden = !cards;
+    categoryIdInput.closest('label').hidden = cards;
+    conditionFilter.closest('label').hidden = cards;
+    keywordFilters.hidden = !cards && !input.value.trim();
+    loadPolicy();
+  }
+  allMode.addEventListener('click', () => switchMode('all'));
+  cardMode.addEventListener('click', () => switchMode('tcg'));
+  switchMode('all');
   cardCategory.select.addEventListener('change', loadPolicy);
   cardType.select.addEventListener('change', loadPolicy);
   custom.addEventListener('change', loadPolicy);
@@ -1050,7 +1076,7 @@ function setupResearch() {
   function snapshot(market, image, query) {
     const params = new URLSearchParams({ market, sort: sortOrder.value, limit: perPage.select.value, cap: maxResults.select.value });
     if (!image) params.set('q', query);
-    if (tcg.open) {
+    if (researchMode === 'tcg') {
       if (!/^\d{1,12}$/.test(category())) throw Error('Enter a valid card category ID.');
       params.set('categoryId', category());
       if (cardType.select.value) params.set('tcg', cardType.select.value);
