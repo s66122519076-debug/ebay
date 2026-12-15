@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { createResearch } from './research.mjs';
 
 const { EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_USER_ACCESS_TOKEN, EBAY_ENV = 'production', PORT = '3000', HOST = '127.0.0.1' } = process.env;
 if (!['production', 'sandbox'].includes(EBAY_ENV)) throw Error('Set EBAY_ENV to production or sandbox');
@@ -208,11 +209,12 @@ async function getCompatibleVehicles(id, market) {
   }
 }
 
-async function browseGet(path, market) {
+async function browseGet(path, market, body) {
   const call = bearer => {
     consumeEbayRequest();
     return fetch(base + path, {
-      headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market },
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+      headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       signal: AbortSignal.timeout(12000),
     });
   };
@@ -307,6 +309,8 @@ function json(res, status, data, cacheKey = null, cacheTtl = 0) {
   res.end(body);
 }
 
+const research = createResearch({ browseGet, shapeSummary, enrichListingMetrics, marketMedian, ApiError, marketIds });
+
 if (process.argv.includes('--check-token')) {
   try {
     await token();
@@ -317,6 +321,16 @@ if (process.argv.includes('--check-token')) {
   }
 } else {
   createServer(async (req, res) => {
+    const researchUrl = new URL(req.url, 'http://localhost');
+    if (researchUrl.pathname === '/api/research' && req.method === 'POST') {
+      try {
+        if (!checkRequestRate(req)) throw new ApiError(429, 'Too many searches. Please wait a minute.');
+        const image = await research.readImage(req);
+        return json(res, 200, await research.search(researchUrl, image));
+      } catch (error) {
+        return json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'Image search failed. Please try again.' });
+      }
+    }
     if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/search') {
@@ -344,6 +358,12 @@ if (process.argv.includes('--check-token')) {
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Response-Cache': 'HIT' });
           return res.end(hit.body);
         }
+      }
+      if (url.pathname === '/api/tcg-policy') {
+        return json(res, 200, await research.policy(url.searchParams.get('market') || 'EBAY_US', url.searchParams.get('categoryId')), url.pathname + url.search, 3600000);
+      }
+      if (url.pathname === '/api/research') {
+        return json(res, 200, await research.search(url), url.pathname + url.search, 60000);
       }
       if (url.pathname === '/api/search') {
         const query = url.searchParams.get('q')?.trim() ?? '';
