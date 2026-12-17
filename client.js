@@ -1668,6 +1668,19 @@ function classifyCardListing(title, aspects = []) {
   return 'review';
 }
 
+function isMultiCardListing(title, aspects = []) {
+  const text = String(title || '');
+  const splitValues = value => (Array.isArray(value) ? value : [value])
+    .flatMap(entry => String(entry ?? '').split(/[,;|]/))
+    .map(entry => entry.trim()).filter(Boolean);
+  const characters = aspects.filter(a => /^character$/i.test(a?.name || ''))
+    .flatMap(a => splitValues(a.value));
+  const namedCards = aspects.filter(a => /^card name$/i.test(a?.name || ''))
+    .flatMap(a => splitValues(a.value));
+  const titleSignals = /\b(?:lot of|bundle of|collection of|assorted|various sets?|multiple cards?|complete\s+\d+|set of \d+|\d+\s+(?:cards|trading cards))\b|\+\s*\d+\b/i.test(text);
+  return titleSignals || characters.length > 1 || namedCards.length > 1;
+}
+
 // Card research uses active Browse listings and explicitly labelled user-recorded sales.
 function buildCardResearchPanel() {
   const panel = element('section', '', 'card-research');
@@ -1701,6 +1714,8 @@ function buildCardResearchPanel() {
     .card-research .cr-edit-details{margin-top:16px;border-top:1px solid #dedfd8;padding:14px 0 0}
     .card-research .cr-edit-details>strong{font-size:14px;color:#33362e!important}
     .card-research .cr-edit-details .cr-fields{margin-top:10px}
+    .card-research .cr-lot-choice{margin-top:12px;max-width:520px}
+    .card-research .cr-lot-choice[hidden]{display:none!important}
     .card-research .cr-overview:not([hidden]){display:flex;gap:16px;align-items:center;padding:12px;background:#f1f2ed;border:1px solid #d9dad5;border-radius:4px;margin:14px 0}
     .card-research .cr-overview img{width:76px;height:104px;object-fit:contain;background:#e6e7e1}
     .card-research .cr-overview-text{display:grid;gap:4px}
@@ -1775,39 +1790,50 @@ function buildCardResearchPanel() {
       if(data.price)overviewText.append(element('span',data.price.value+' '+data.price.currency,'cr-listed-price'));
       overview.append(overviewText);overview.hidden=false;
       const aspects=data.cardAspects||[];
-      listingClassification=classifyCardListing(data.title||'',aspects);
-      const find=pattern=>aspects.find(a=>pattern.test(a.name))?.value||'';
+      const title=String(data.title||'');
+      const splitValues=value=>(Array.isArray(value)?value:[value])
+        .flatMap(entry=>String(entry??'').split(/[,;|]/)).map(entry=>entry.trim()).filter(Boolean);
+      const valuesFor=pattern=>aspects.filter(a=>pattern.test(a.name||'')).flatMap(a=>splitValues(a.value));
+      const find=pattern=>aspects.find(a=>pattern.test(a.name||''))?.value||'';
       const findSingle=pattern=>{
-        const raw=aspects.find(a=>pattern.test(a.name))?.value;
-        const values=(Array.isArray(raw)?raw:[raw]).flatMap(value=>String(value??'').split(/[,;|]/)).map(value=>value.trim()).filter(Boolean);
+        const values=valuesFor(pattern);
         return values.length===1?values[0]:'';
       };
-      const explicitCardName=findSingle(/^card name$/i);
-      const characterRaw=aspects.find(a=>/^character$/i.test(a.name))?.value;
-      const characterNames=(Array.isArray(characterRaw)?characterRaw:[characterRaw]).flatMap(value=>String(value??'').split(/[,;|]/)).map(value=>value.trim()).filter(Boolean);
-      const hasMultipleCharacters=characterNames.length>1;
+      const explicitCardNames=valuesFor(/^card name$/i);
+      const characterNames=valuesFor(/^character$/i);
+      multiCardListing=isMultiCardListing(title,aspects);
+      listingClassification=multiCardListing?'uncertain':classifyCardListing(title,aspects);
+      const explicitCardName=explicitCardNames.length===1?explicitCardNames[0]:'';
       let cardName=explicitCardName||(characterNames.length===1?characterNames[0]:'');
-      let cardSet=find(/^(set|set name)$/i),cardNumber=find(/^card number$/i);
-      // Some listings omit item specifics. Infer only from a recognizable set and number.
-      const title=String(data.title||'');
+      if(characterNames.length>1&&!explicitCardName)cardName='';
+      let cardSet=findSingle(/^(set|set name)$/i),cardNumber=findSingle(/^card number$/i);
+      // A number attached to a bundle may describe only one component, not the whole lot.
+      if(multiCardListing)cardNumber='';
+      // Infer title details only for listings that appear to describe one individual card.
       const numbered=title.match(/\b(\d{1,3}\/\d{1,3}|(?:SVP|SWSH|SM|XY)\s*\d{2,4})\b/i);
       const knownSet=title.match(/\b(Base Set 2|Base Set|Evolutions|Jungle|Fossil|Team Rocket|Neo Genesis|Paldean Fates|151|Paldea Evolved|Obsidian Flames|Paradox Rift|Twilight Masquerade|Surging Sparks)\b/i);
-      if(listingClassification!=='custom'&&numbered&&knownSet&&!/\b(lot|bundle|proxy|custom|replica|reprint)\b/i.test(title)){
+      if(!multiCardListing&&listingClassification!=='custom'&&numbered&&knownSet&&!/\b(lot|bundle|proxy|custom|replica|reprint)\b/i.test(title)){
         const prefix=title.slice(0,numbered.index).replace(/^(?:(?:pokemon|pokémon|tcg)\s+)+/i,'').trim();
         if(!cardName&&/^[a-zA-Z][a-zA-Z .'-]{1,35}$/.test(prefix))cardName=prefix;
         if(!cardSet)cardSet=knownSet[0];
         if(!cardNumber)cardNumber=numbered[1];
       }
-      cardNameAmbiguous=!explicitCardName&&hasMultipleCharacters&&!cardName;
-      if(cardNameAmbiguous)listingClassification='uncertain';
+      cardNameAmbiguous=!explicitCardName&&characterNames.length>1&&!cardName;
+      if(cardNameAmbiguous||multiCardListing)listingClassification='uncertain';
       if(listingClassification==='review'&&(!cardName||!cardSet||!cardNumber||/[,;|]/.test(cardName))){
         listingClassification='uncertain';
       }
+      const cardChoices=explicitCardNames.length>1?explicitCardNames:characterNames;
+      lotCardSelect.replaceChildren();
+      const chooseOption=element('option','Choose a card from this listing');chooseOption.value='';lotCardSelect.append(chooseOption);
+      for(const choice of [...new Set(cardChoices)]){const option=element('option',choice);option.value=choice;lotCardSelect.append(option);}
+      lotCardPicker.hidden=!(multiCardListing&&cardChoices.length>1);
+      lotSelectionConfirmed=!multiCardListing;
       updateIdentityNotice();
       name.value=cardName;set.value=cardSet;number.value=cardNumber;
-      const lang=find(/^language$/i);
+      const lang=findSingle(/^language$/i);
       language.value=lang?([...language.options].find(o=>o.value.toLowerCase()===lang.toLowerCase())?.value||'Other'):'';
-      variant.value=find(/^(parallel|variety|features)$/i);
+      variant.value=findSingle(/^(parallel|variety|features)$/i);
       const categoryText=String(data.categoryPath||'');
       if(/non.sport/i.test(categoryText)||String(data.categoryId)==='183050')cardCategory.value='Non-sport trading card singles';
       else if(/sports? trading card/i.test(categoryText)||String(data.categoryId)==='261328')cardCategory.value='Sports trading card singles';
@@ -1827,9 +1853,12 @@ function buildCardResearchPanel() {
           buy.value=String(price);autoPurchaseValue=buy.value;
         }
       }
-      lookupStatus.textContent=detected?'Detected grade: '+detected[1].toUpperCase()+' '+detected[2]:'';
+      lookupStatus.textContent=multiCardListing
+        ?'Multiple-card listing detected. Choose one exact card and enter its card number to compare grades.'
+        :detected?'Detected grade: '+detected[1].toUpperCase()+' '+detected[2]:'';
       refresh();
-      if(valid()&&listingClassification!=='custom'&&!marketButton.disabled)marketButton.click();
+      if(valid()&&listingClassification==='review'&&!multiCardListing&&!marketButton.disabled)marketButton.click();
+      else if(multiCardListing)gradeOut.replaceChildren(element('p','This listing contains multiple cards. Choose one card, enter its exact card number, and grade comparison will run automatically.','cr-warning'));
       else if(listingClassification!=='custom')gradeOut.replaceChildren(element('p','Grade prices need a card name, set and number. Add the missing details to search.'));
     }catch(error){if(version===lookupVersion)lookupStatus.textContent=error.message;}
     finally{if(version===lookupVersion)lookupButton.disabled=false;}
@@ -1837,7 +1866,9 @@ function buildCardResearchPanel() {
   listingInput.addEventListener('input',()=>{
     selectedBrowseId='';
     overview.hidden=true;
-    listingClassification='manual';updateIdentityNotice();
+    listingClassification='manual';cardNameAmbiguous=false;multiCardListing=false;lotSelectionConfirmed=false;
+    lotCardPicker.hidden=true;lotCardSelect.replaceChildren();
+    updateIdentityNotice();
     name.value='';set.value='';number.value='';variant.value='';
     gradeOut.replaceChildren();
     lookupStatus.textContent='';
@@ -1866,17 +1897,22 @@ function buildCardResearchPanel() {
   const variant=field(fields,'Variant / print','text','Holo, 1st edition, etc.');
   const cardCategory=select(fields,'Card category',['CCG individual cards','Sports trading card singles','Non-sport trading card singles','']);
   const currency=select(fields,'Currency',['USD','THB','GBP','EUR','AUD','CAD']);
-  let listingClassification='manual',cardNameAmbiguous=false;
+  let listingClassification='manual',cardNameAmbiguous=false,multiCardListing=false,lotSelectionConfirmed=false;
   const identityNotice=element('div','','cr-identity-notice');identityNotice.setAttribute('aria-live','polite');
   identityNotice.tabIndex=-1;
   editDetails.append(identityNotice);
+  const lotCardPicker=element('label','Choose a card to compare','cr-lot-choice');
+  const lotCardSelect=element('select');lotCardPicker.append(lotCardSelect);editDetails.append(lotCardPicker);
+  lotCardPicker.hidden=true;
   function updateIdentityNotice(){
     const custom=listingClassification==='custom';
     const ambiguous=listingClassification==='uncertain'&&cardNameAmbiguous;
     identityNotice.dataset.kind=listingClassification;
-    identityNotice.hidden=!(custom||ambiguous);
+    identityNotice.hidden=!(custom||ambiguous||multiCardListing);
     if(custom){
       identityNotice.replaceChildren(element('strong','⚠ Custom / Replica detected'),element('span','This listing may be a custom or replica card. PSA price comparison is disabled for this listing.'));
+    }else if(multiCardListing){
+      identityNotice.replaceChildren(element('strong','⚠ Multiple-card listing detected'),element('span','This listing appears to contain more than one card. Choose the exact card to compare, then enter or confirm its card number. Grade prices will be calculated automatically once the card identity is complete.'));
     }else if(ambiguous){
       identityNotice.replaceChildren(element('strong','⚠ Multiple characters detected'),element('span','eBay lists several Pokémon characters for this item. Card name was left blank because the exact card cannot be identified from this listing. Enter the specific card name manually.'));
     }else{
@@ -2020,9 +2056,21 @@ function buildCardResearchPanel() {
   }
   pf.addEventListener('input',calculate);
   const refresh=()=>{gradeController?.abort();marketButton.disabled=false;identifyStatus.hidden=true;gradeOut.replaceChildren();calculate();};
-  identity.addEventListener('input',event=>{
+  lotCardSelect.addEventListener('change',()=>{
+    if(!lotCardSelect.value)return;
+    name.value=lotCardSelect.value;
+    lotSelectionConfirmed=true;
     refresh();
-  });identity.addEventListener('change',refresh);
+    if(valid())marketButton.click();
+  });
+  identity.addEventListener('input',event=>{
+    if(multiCardListing&&(event.target===name||event.target===number))lotSelectionConfirmed=true;
+    refresh();
+  });
+  identity.addEventListener('change',event=>{
+    refresh();
+    if(valid()&&(!multiCardListing||lotSelectionConfirmed))marketButton.click();
+  });
   calculate();
   return panel;
 }
