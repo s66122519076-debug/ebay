@@ -702,7 +702,7 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
         const label = comparison.status === 'identity-incomplete' ? 'Card details incomplete' :
           comparison.status === 'excluded' ? 'Bundle excluded' :
           comparison.status === 'unavailable' ? 'Market data unavailable' :
-          'Insufficient exact matches (' + activeCount + '/5)';
+          'ยังพบรายการตรงกัน ' + activeCount + ' รายการ';
         metrics.append(iconText('info', label, 'market-delta unavailable'));
       }
     } else {
@@ -1496,7 +1496,7 @@ function setupResearch() {
           if (activeMedian.min != null && activeMedian.max != null)
             summary.append(element('span', 'ช่วงราคา ' + activeMedian.min + '–' + activeMedian.max + ' ' + activeMedian.currency, 'market-range'));
         } else {
-          summary.append(element('span', 'ข้อมูลตรงกัน ' + (active?.sampleSize || 0) + '/5 รายการ — ยังไม่คำนวณราคากลาง', 'note'));
+          summary.append(element('span', 'พบรายการตรงกัน ' + (active?.sampleSize || 0) + ' รายการ — ยังไม่มีราคากลาง', 'note'));
         }
       } else {
         summary.append(element('span', marketStats?.reason || data.medianUnavailableReason ||
