@@ -341,16 +341,21 @@ function shapeSummary(item, market) {
   };
 }
 
-function marketMedian(items) {
-  const first = items.find(item => item.price?.value != null && Number.isFinite(Number(item.price.value)) && item.price?.currency);
-  if (!first) return { value: null, currency: null, sampleSize: 0 };
+function marketMedian(items, minimum = 5) {
+  const first = (items || []).find(item => item.price?.value != null &&
+    Number.isFinite(Number(item.price.value)) && item.price?.currency);
+  if (!first) return { value: null, min: null, max: null, currency: null, sampleSize: 0,
+    minimumSampleSize: minimum, status: 'no-data', checkedAt: new Date().toISOString() };
   const prices = items.filter(item => item.price?.value != null && item.price.currency === first.price.currency)
-    .map(item => Number(item.price.value)).filter(Number.isFinite).sort((a, b) => a - b);
-  if (!prices.length) return { value: null, currency: null, sampleSize: 0 };
+    .map(item => Number(item.price.value)).filter(value => Number.isFinite(value) && value > 0).sort((a, b) => a - b);
+  const enough = prices.length >= minimum;
   const middle = Math.floor(prices.length / 2);
-  const median = prices.length % 2 ? prices[middle] : (prices[middle - 1] + prices[middle]) / 2;
-  return { value: median.toFixed(2), min: prices[0].toFixed(2), max: prices[prices.length - 1].toFixed(2),
-    currency: first.price.currency, sampleSize: prices.length, checkedAt: new Date().toISOString() };
+  const median = enough ? (prices.length % 2 ? prices[middle] : (prices[middle - 1] + prices[middle]) / 2) : null;
+  return { value: median == null ? null : median.toFixed(2),
+    min: prices.length ? prices[0].toFixed(2) : null,
+    max: prices.length ? prices[prices.length - 1].toFixed(2) : null,
+    currency: first.price.currency, sampleSize: prices.length, minimumSampleSize: minimum,
+    status: enough ? 'ready' : 'insufficient-sample', checkedAt: new Date().toISOString() };
 }
 
 async function searchItems({ query, market, categoryId, condition, minPrice, maxPrice, sort = 'BEST_MATCH', limit = 12 }) {
@@ -781,16 +786,41 @@ if (process.argv.includes('--check-token')) {
       if (url.pathname === '/api/research') {
         const data = await research.search(url);
         const params = url.searchParams;
-        const isFirstTcgKeywordPage = params.get('researchMode') === 'tcg' &&
-          Number(params.get('offset') || 0) === 0 && /^\d{1,12}$/.test(params.get('categoryId') || '');
-        if (isFirstTcgKeywordPage) {
+        const firstPage = Number(params.get('offset') || 0) === 0;
+        const market = params.get('market') || 'EBAY_US';
+        if (params.get('researchMode') === 'tcg' && firstPage &&
+            /^\d{1,12}$/.test(params.get('categoryId') || '')) {
           data.marketStats = await exactActiveMedianForTcg(
-            data.items || [], params.get('market') || 'EBAY_US', params.get('categoryId')
+            data.items || [], market, params.get('categoryId')
           );
-          data.marketMedian = null; // Do not compare unrelated cards against one anchor card's median.
+          data.marketMedian = null; // Card identity differs across keyword results; show only the anchor-card median in the summary.
           data.matchedInput = 'tcg-keyword';
           data.medianUnavailableReason = data.marketStats.reason ||
             'Active median is calculated only from verified exact-card listings.';
+        } else if (params.get('researchMode') !== 'tcg' && firstPage &&
+                   !req.headers['content-type']?.startsWith('application/json') &&
+                   (params.get('q') || '').trim().length >= 2) {
+          // General product keyword search: calculate a market-wide median from
+          // up to 50 active eBay listings using the same query and user filters.
+          const sample = await searchItems({
+            query: params.get('q').trim(), market,
+            categoryId: params.get('categoryId') || '',
+            condition: params.get('condition') || '',
+            minPrice: params.get('minPrice') || '',
+            maxPrice: params.get('maxPrice') || '',
+            sort: params.get('sort') || 'BEST_MATCH',
+            limit: 50,
+          });
+          data.marketMedian = marketMedian(sample.items, 5);
+          data.marketStats = {
+            ready: Boolean(data.marketMedian.value),
+            type: 'keyword-active-listings',
+            matchingMethod: 'keyword-search',
+            active: { available: true, median: data.marketMedian },
+          };
+          data.matchedInput = 'keywords';
+          data.medianUnavailableReason = data.marketMedian.value ? null
+            : 'Only ' + data.marketMedian.sampleSize + ' priced active listings were found. At least 5 are required to calculate a median.';
         }
         return json(res, 200, data, url.pathname + url.search, 60000);
       }
