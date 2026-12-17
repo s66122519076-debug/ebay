@@ -334,6 +334,7 @@ function shapeSummary(item, market) {
     link: item.itemWebUrl, shipping: item.shippingOptions?.[0]?.shippingCost,
     location: item.itemLocation?.country,
     categoryPath: item.categoryPath || (item.categories || []).map(category => category.categoryName).filter(Boolean).join('|'),
+    localizedAspects: item.localizedAspects || [],
     soldQuantity,
     compatibleVehicles: [],
     vehicleFitment: [...(item.compatibilityProperties || []), ...(item.localizedAspects || [])]
@@ -785,7 +786,15 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       const itemId = String(candidate.id || '');
       let detail;
       try {
-        detail = candidate.detailVerified
+        const summaryIdentity = strictCardIdentity(candidate, selectedCategoryId);
+        const missingSummaryCore = strictIdentityMissing(summaryIdentity)
+          .filter(field => !['Language', 'Variant / print'].includes(field));
+        const summaryConditionVerified = summaryIdentity.gradingStatus === 'Graded' ||
+          (summaryIdentity.gradingStatus === 'Ungraded' && Boolean(summaryIdentity.cardCondition));
+        const summaryHasUsableIdentity = Array.isArray(candidate.localizedAspects) &&
+          candidate.localizedAspects.length > 0 && missingSummaryCore.length === 0 &&
+          summaryConditionVerified && tcgGradingMatchesQuery(candidate.title, summaryIdentity, query);
+        detail = candidate.detailVerified || summaryHasUsableIdentity
           ? candidate
           : await listing({
               id: itemId, market, browseId: candidate.browseId, includeVehicles: false,
