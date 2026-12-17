@@ -1483,7 +1483,7 @@ function setupResearch() {
     if (version !== requestVersion) return;
     state.page = pageIndex;
     const items = data.items || [];
-    if (data.marketStats?.identity) state.marketStats = data.marketStats;
+    if (data.marketStats?.identity || Array.isArray(data.marketStats?.groups)) state.marketStats = data.marketStats;
     else if (pageIndex === 0) state.marketStats = data.marketStats || null;
     const marketStats = state.marketStats || data.marketStats || null;
     result.replaceChildren(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
