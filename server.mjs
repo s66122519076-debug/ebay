@@ -663,6 +663,15 @@ function titleMatchesTcgQuery(title, query) {
   return true;
 }
 
+function listingMatchesTcgQuery(candidate, identity, query) {
+  const searchable = [
+    candidate?.title, identity?.cardName, identity?.set, identity?.number,
+    identity?.language, identity?.variant, identity?.grader, identity?.grade,
+    identity?.cardCondition,
+  ].filter(Boolean).join(' ');
+  return titleMatchesTcgQuery(searchable, query);
+}
+
 function sameTcgMarketIdentity(target, candidate) {
   if (!target || !candidate || !strictIdentityMatches(target, candidate)) return false;
   if (exactNormalize(target.gradingStatus) !== exactNormalize(candidate.gradingStatus)) return false;
@@ -707,8 +716,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       const index = detailNext++;
       const candidate = candidates[index];
       const itemId = String(candidate?.id || '');
-      if (!itemId || bundlePattern.test(candidate.title || '') ||
-          !titleMatchesTcgQuery(candidate.title, query)) continue;
+      if (!itemId || bundlePattern.test(candidate.title || '')) continue;
       let detail;
       try {
         detail = await listing({ id: itemId, market, browseId: candidate.browseId, includeVehicles: false });
@@ -718,7 +726,8 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       const identity = strictCardIdentity(detail, selectedCategoryId);
       if (!/^\d{1,12}$/.test(identity.categoryId)) continue;
       const suppliedTarget = parseTcgTargetIdentity(suppliedIdentity);
-      if (!suppliedTarget && strictIdentityMissing(identity).length) continue;
+      if (!suppliedTarget && (strictIdentityMissing(identity).length ||
+          !listingMatchesTcgQuery(candidate, identity, query))) continue;
       if (identity.gradingStatus === 'Graded') {
         if (!['PSA', 'BGS', 'CGC', 'SGC'].includes(String(identity.grader || '').toUpperCase()) ||
             !/^(?:10|9|8|7|6|5|4|3|2|1)(?:\.5)?$/.test(String(identity.grade || ''))) continue;
