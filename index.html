@@ -115,39 +115,84 @@ main{width:auto;max-width:none;margin:0 0 0 252px;padding:26px 34px 64px}.intro{
 
 
 <style>
-/* Make the seller-declared card grade the clearest item in Listing Details. */
-.listing-details .detail-grade-highlight{
+/* Three clear information cards at the bottom of Listing Details. */
+.listing-metrics{
+  display:grid!important;
+  grid-template-columns:repeat(3,minmax(0,1fr))!important;
+  gap:11px!important;
+  margin-top:14px!important;
+}
+.listing-metric{
+  display:flex;
+  min-width:0;
+  min-height:86px;
+  flex-direction:column;
+  justify-content:center;
+  gap:8px;
+  padding:12px 14px!important;
+  border:1px solid rgba(255,255,255,.24)!important;
+  border-radius:9px!important;
+  background:rgba(255,255,255,.07)!important;
+}
+.listing-metric-label{
   display:flex!important;
   align-items:center;
-  min-height:50px;
-  padding:11px 14px!important;
-  border:1.5px solid rgba(224,255,0,.98)!important;
-  border-radius:9px!important;
-  background:linear-gradient(135deg,rgba(213,249,0,.25),rgba(213,249,0,.12))!important;
-  color:#efff72!important;
+  gap:7px;
+  margin:0!important;
+  color:#d8e0e5!important;
+  font-size:12px!important;
+  font-weight:650!important;
+  letter-spacing:0!important;
+  line-height:1.35;
+  text-transform:none!important;
+}
+.listing-metric-label .data-icon{
+  width:16px;
+  height:16px;
+  flex:0 0 16px;
+  color:#d9f400!important;
+}
+.listing-metric strong{
+  display:block;
+  overflow-wrap:anywhere;
+  color:#f6f8fa!important;
+  font-size:21px!important;
   font-weight:800!important;
-  box-shadow:0 0 0 2px rgba(213,249,0,.12),0 0 18px rgba(213,249,0,.12);
+  line-height:1.2;
+  white-space:normal!important;
 }
-.listing-details .detail-term.detail-grade-highlight{
-  gap:9px;
-  font-size:15px!important;
-  letter-spacing:.01em;
+.listing-metric--sold{
+  border-color:rgba(88,205,228,.65)!important;
+  background:rgba(35,151,181,.15)!important;
 }
-.listing-details .detail-grade-highlight .data-icon{
-  width:19px;
-  height:19px;
-  color:#eaff43!important;
+.listing-metric--sold .listing-metric-label,
+.listing-metric--sold .listing-metric-label .data-icon,
+.listing-metric--sold strong{color:#83e5f6!important}
+.listing-metric--feedback{
+  border-color:rgba(213,249,0,.5)!important;
+  background:rgba(213,249,0,.12)!important;
 }
-.listing-details dd.detail-grade-highlight{
-  font-size:23px!important;
-  line-height:1.2!important;
+.listing-metric--feedback .listing-metric-label,
+.listing-metric--feedback .listing-metric-label .data-icon,
+.listing-metric--feedback strong{color:#eaff78!important}
+.listing-metric--grade{
+  border:1.5px solid rgba(224,255,0,.98)!important;
+  background:linear-gradient(135deg,rgba(213,249,0,.25),rgba(213,249,0,.12))!important;
+  box-shadow:0 0 0 2px rgba(213,249,0,.1),0 0 18px rgba(213,249,0,.1)!important;
+}
+.listing-metric--grade .listing-metric-label,
+.listing-metric--grade .listing-metric-label .data-icon,
+.listing-metric--grade strong{color:#efff72!important}
+.listing-metric--grade strong{
+  font-size:25px!important;
   letter-spacing:.025em;
   text-shadow:0 0 14px rgba(225,255,50,.2);
 }
 @media(max-width:760px){
-  .listing-details .detail-grade-highlight{min-height:46px;padding:9px 10px!important}
-  .listing-details .detail-term.detail-grade-highlight{font-size:13px!important}
-  .listing-details dd.detail-grade-highlight{font-size:19px!important}
+  .listing-metrics{grid-template-columns:1fr!important;gap:8px!important}
+  .listing-metric{min-height:68px;padding:10px 12px!important}
+  .listing-metric strong{font-size:19px!important}
+  .listing-metric--grade strong{font-size:22px!important}
 }
 </style>
 </head>
