@@ -534,13 +534,26 @@ function render(item) {
   details.append(topLine, element('h2', item.title ?? 'Listing details'));
   if (item.price) details.append(element('p', money(item.price), 'listing-price'));
   const fields = element('dl', '', 'listing-details');
-  const detailIcons = { Condition: 'tag', Seller: 'user', 'Seller feedback': 'star', 'Item location': 'pin', Shipping: 'truck', 'Estimated quantity sold': 'package' };
-  for (const [label, value] of [
+  const detailIcons = {
+    Condition: 'tag', Seller: 'user', 'Seller feedback': 'star', 'Item location': 'pin',
+    Shipping: 'truck', 'Estimated quantity sold': 'package', 'Grading company': 'info',
+    Grade: 'star', 'Certification number': 'tag', 'Grading status': 'layers'
+  };
+  const listingFields = [
     ['Condition', item.condition], ['Seller', item.seller],
     ['Item location', item.location], ['Shipping', money(item.shipping)],
     ['Estimated quantity sold', item.soldQuantity == null ? '' : item.soldQuantity.toLocaleString()],
     ['Seller feedback', item.feedback == null ? '' : item.feedback + '%'],
-  ]) if (value) {
+  ];
+  if (isTradingCardListing(item)) {
+    listingFields.push(
+      ['Grading company', item.grading?.company || 'Not specified'],
+      ['Grade', item.grading?.grade || 'Not specified'],
+      ['Certification number', item.grading?.certificationNumber || '—'],
+      ['Grading status', item.grading?.status || 'Not specified']
+    );
+  }
+  for (const [label, value] of listingFields) if (value) {
     const emphasized = label === 'Seller feedback' || label === 'Estimated quantity sold';
     const term = iconText(detailIcons[label], label, 'detail-term');
     const data = element('dd', value);
