@@ -682,40 +682,27 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
     else if (researchMode !== 'tcg') metrics.append(iconText('info', 'Sales data unavailable', 'sales-badge unavailable'));
     if (researchMode === 'tcg') {
       const comparison = item.marketComparison || {};
-      const soldMedian = comparison.sold?.median;
-      const activeMedian = comparison.active?.median;
-      const cardMedian = soldMedian?.value ? soldMedian
-        : activeMedian?.value ? activeMedian : comparison.median;
-      const source = soldMedian?.value ? 'sold' : activeMedian?.value ? 'active'
-        : comparison.primarySource || 'none';
+      const cardMedian = comparison.active?.median?.value
+        ? comparison.active.median : comparison.median;
+      const activeCount = Number(comparison.active?.sampleSize || comparison.sampleSize || 0);
       const itemPrice = Number(item.price?.value);
       const medianPrice = Number(cardMedian?.value);
       if (cardMedian?.value && Number.isFinite(itemPrice) && Number.isFinite(medianPrice) &&
           item.price?.currency === cardMedian.currency && medianPrice > 0) {
-        const sourceLabel = source === 'sold' ? 'Sold median (90d): ' : 'Active median: ';
-        metrics.append(iconText('chart', sourceLabel + cardMedian.value + ' ' + cardMedian.currency,
+        metrics.append(iconText('chart', 'Market median: ' + cardMedian.value + ' ' + cardMedian.currency,
           'market-card-median'));
         const delta = itemPrice - medianPrice;
         const pct = Math.abs(delta / medianPrice * 100);
-        const referenceLabel = source === 'sold' ? 'sold median' : 'active median';
-        const label = delta === 0 ? 'At ' + referenceLabel :
+        const label = delta === 0 ? 'At market median' :
           Math.abs(delta).toFixed(2) + ' ' + item.price.currency + ' (' + pct.toFixed(1) + '%) ' +
-          (delta > 0 ? 'above ' : 'below ') + referenceLabel;
+          (delta > 0 ? 'above market' : 'below market');
         metrics.append(iconText(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', label,
           'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
-        if (source === 'sold' && activeMedian?.value) {
-          metrics.append(iconText('layers', 'Active median: ' + activeMedian.value + ' ' + activeMedian.currency,
-            'market-active-secondary'));
-        }
       } else {
-        const soldCount = Number(comparison.sold?.sampleSize || 0);
-        const activeCount = Number(comparison.active?.sampleSize || comparison.sampleSize || 0);
         const label = comparison.status === 'identity-incomplete' ? 'Card details incomplete' :
-          comparison.status === 'excluded' ? 'Bundle excluded from market pricing' :
-          comparison.sold?.available ? 'Insufficient sold matches (' + soldCount + '/5); active ' + activeCount + '/5' :
-          comparison.sold?.reason ? 'Sold data unavailable; active ' + activeCount + '/5' :
-          activeCount > 0 ? 'Insufficient exact matches (' + activeCount + '/5)' :
-          'Market data unavailable';
+          comparison.status === 'excluded' ? 'Bundle excluded' :
+          comparison.status === 'unavailable' ? 'Market data unavailable' :
+          'Insufficient exact matches (' + activeCount + '/5)';
         metrics.append(iconText('info', label, 'market-delta unavailable'));
       }
     } else {
@@ -1493,43 +1480,29 @@ function setupResearch() {
     let comparableIds = null;
     let exactOnly = false;
     if (state.params.get('researchMode') === 'tcg') {
-      summary.append(element('strong', 'Market price reference · Exact card', 'market-section-heading'));
-      const sold = marketStats?.sold || null;
+      summary.append(element('strong', 'ราคากลางตลาด (Active Listings) · Exact Match', 'market-section-heading'));
       const active = marketStats?.active || null;
-      const soldMedian = sold?.median;
       const activeMedian = active?.median;
-      comparisonMedian = marketStats?.comparisonMedian || soldMedian ||
-        (activeMedian?.value ? activeMedian : null);
+      comparisonMedian = marketStats?.comparisonMedian || (activeMedian?.value ? activeMedian : null);
       comparableIds = new Set((marketStats?.comparisonItemIds || [
         marketStats?.anchorItemId,
         ...(active?.items || []).map(item => item.id),
       ]).filter(Boolean).map(String));
       exactOnly = Boolean(marketStats?.ready);
       if (marketStats?.ready) {
-        if (soldMedian?.value) {
-          summary.append(element('span', 'Sold median (90 days): ' + soldMedian.value + ' ' + soldMedian.currency, 'market-median'));
-          summary.append(element('span', soldMedian.sampleSize + ' matching sold listings', 'market-sample'));
-        } else if (sold?.available === false) {
-          summary.append(element('span', 'Sold median unavailable: ' +
-            (sold.reason || 'eBay Marketplace Insights access is not enabled.'), 'note'));
-        } else {
-          summary.append(element('span', 'Sold median unavailable: ' +
-            (sold?.sampleSize || 0) + '/5 exact sold listings.', 'note'));
-        }
         if (activeMedian?.value) {
-          summary.append(element('span', 'Active median: ' + activeMedian.value + ' ' + activeMedian.currency, 'market-active-secondary'));
-          summary.append(element('span', activeMedian.sampleSize + ' matching active listings', 'market-sample'));
+          summary.append(element('span', activeMedian.value + ' ' + activeMedian.currency, 'market-median'));
+          summary.append(element('span', activeMedian.sampleSize + ' รายการที่ตรงกัน', 'market-sample'));
+          if (activeMedian.min != null && activeMedian.max != null)
+            summary.append(element('span', 'ช่วงราคา ' + activeMedian.min + '–' + activeMedian.max + ' ' + activeMedian.currency, 'market-range'));
         } else {
-          summary.append(element('span', 'Active median unavailable: ' +
-            (active?.sampleSize || 0) + '/5 exact active listings.', 'note'));
+          summary.append(element('span', 'ข้อมูลตรงกัน ' + (active?.sampleSize || 0) + '/5 รายการ — ยังไม่คำนวณราคากลาง', 'note'));
         }
-        if (soldMedian?.min != null && soldMedian?.max != null)
-          summary.append(element('span', 'Sold range: ' + soldMedian.min + '–' + soldMedian.max + ' ' + soldMedian.currency, 'market-range'));
       } else {
         summary.append(element('span', marketStats?.reason || data.medianUnavailableReason ||
-          'Exact-card identity could not be verified. No market median was calculated.', 'note'));
+          'ไม่พบข้อมูลระบุตัวตนการ์ดที่ครบถ้วน จึงยังคำนวณราคากลางไม่ได้', 'note'));
         if (Array.isArray(marketStats?.missing) && marketStats.missing.length)
-          summary.append(element('span', 'Missing identity: ' + marketStats.missing.join(', '), 'note'));
+          summary.append(element('span', 'ข้อมูลที่ขาด: ' + marketStats.missing.join(', '), 'note'));
       }
     } else {
       const median = data.marketMedian;
