@@ -148,6 +148,23 @@ async function listing({ id, market, variation, browseId }) {
     if (cached?.token === bearer) cached = undefined;
     response = await call(await token());
   }
+  // Legacy IDs alone can fail for multi-variation listings. Resolve the exact
+  // listing through Browse search, which returns a full REST item identifier.
+  if (!browseId && (response.status === 400 || response.status === 404)) {
+    if (variation) {
+      await response.body?.cancel();
+      return listing({ id, market, browseId: 'v1|' + id + '|' + variation });
+    }
+    const candidates = await searchItems({ query: id, market, limit: 12 });
+    const match = candidates.items.find(item => String(item.id) === id &&
+      /^v1\|\d{9,15}\|\d{1,20}$/.test(item.browseId || '') &&
+      item.browseId.split('|')[1] === id);
+    if (match) {
+      await response.body?.cancel();
+      const resolved = await listing({ id, market, browseId: match.browseId });
+      return { ...resolved, resolvedVariation: match.browseId.split('|')[2] !== '0' };
+    }
+  }
   const messages = {
     400: 'eBay ไม่รับหมายเลขสินค้าหรือตัวเลือกสินค้านี้',
     403: 'eBay ปฏิเสธสิทธิ์ Browse API ตรวจสิทธิ์ของคีย์และ environment',
