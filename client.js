@@ -777,7 +777,7 @@ function search(inputValue, requestedMarket = marketplace.value, browseId = '') 
   const url = new URL('/', location.origin);
   url.searchParams.set('page', 'search');
   url.searchParams.set('q', inputValue);
-  url.searchParams.set('market', requestedMarket);
+  if (requestedMarket && requestedMarket !== 'EBAY_US') url.searchParams.set('market', requestedMarket);
   if (/^v1\|\d{9,15}\|\d{1,20}$/.test(browseId || '')) url.searchParams.set('browseId', browseId);
   if (detectSearchMode(inputValue) === 'keyword') {
     const filters = researchUI.navigationFilters();
@@ -1413,7 +1413,8 @@ function setupResearch() {
   function navigationFilters() {
     const params = new URLSearchParams();
     if (researchMode === 'tcg') {
-      params.set('mode', 'tcg'); params.set('category', cardCategory.select.value);
+      params.set('mode', 'tcg');
+      if (cardCategory.select.value !== '183454') params.set('category', cardCategory.select.value);
       if (custom.value) params.set('custom', custom.value);
       if (cardType.select.value) params.set('type', cardType.select.value);
       for (const [kind, select] of Object.entries(descriptorSelects)) if (select.value) params.set('d_' + kind, select.value);
@@ -1424,7 +1425,8 @@ function setupResearch() {
     if (sortOrder.value !== 'BEST_MATCH') params.set('sort', sortOrder.value);
     if (minPriceInput.value) params.set('minPrice', minPriceInput.value);
     if (maxPriceInput.value) params.set('maxPrice', maxPriceInput.value);
-    params.set('limit', perPage.select.value); params.set('cap', maxResults.select.value);
+    if (perPage.select.value !== '12') params.set('limit', perPage.select.value);
+    if (maxResults.select.value !== '120') params.set('cap', maxResults.select.value);
     return params.toString();
   }
   async function restoreNavigationFilters(value) {
@@ -1935,7 +1937,7 @@ async function restoreSearchEntry() {
   const params = new URLSearchParams(location.search);
   const query = params.get('q');
   if (params.get('page') === 'search' && query) {
-    const market = params.get('market');
+    const market = params.get('market') || 'EBAY_US';
     if ([...marketplace.options].some(option => option.value === market)) marketplace.value = market;
     await researchUI.restoreNavigationFilters(params.get('filters'));
     await executeSearch(query, marketplace.value, params.get('browseId') || '');
