@@ -507,7 +507,7 @@ function exactPhraseInTitle(title, value) {
   return (' ' + source + ' ').includes(' ' + phrase + ' ');
 }
 
-function medianSummary(items, currency, minimum = 5) {
+function medianSummary(items, currency, minimum = 1) {
   const valid = (items || []).filter(item => item?.price?.currency === currency &&
     item?.price?.value != null && Number.isFinite(Number(item.price.value)));
   const prices = valid.map(item => Number(item.price.value)).sort((a, b) => a - b);
@@ -615,7 +615,7 @@ async function exactCardMarketSearch(params, options = {}) {
     ready: true,
     matchingMethod: titleMatches ? 'structured-and-title-verified' : 'structured-exact-match',
     marketSource: 'active-listings',
-    minimumSampleSize: 5,
+    minimumSampleSize: 1,
     identity, gradeGroup: group, grader, grade, rawCondition,
     active: { available: true, items: activeMatches, median: active,
       structuredMatches, titleMatches },
@@ -1005,7 +1005,7 @@ if (process.argv.includes('--check-token')) {
           data.items = (data.items || []).map(item => ({
             ...item,
             marketComparison: cardMarkets.byItem?.[String(item.id)] || {
-              status: 'unavailable', sampleSize: 0, minimumSampleSize: 5,
+              status: 'unavailable', sampleSize: 0, minimumSampleSize: 1,
               reason: 'Market comparison could not be calculated for this listing',
             },
           }));
