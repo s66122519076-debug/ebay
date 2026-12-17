@@ -679,12 +679,19 @@ function titleCardNumberConsistent(title, number) {
   if (!target) return true;
   const titleNumbers = [...String(title || '').matchAll(/\b(\d{1,4})\s*\/\s*(\d{1,4})\b/g)];
   if (!titleNumbers.length) return true;
-  return titleNumbers.some(match =>
-    Number(match[1]) === Number(target[1]) && Number(match[2]) === Number(target[2]));
+  const uniqueNumbers = [...new Set(titleNumbers.map(match =>
+    Number(match[1]) + '/' + Number(match[2])))];
+  return uniqueNumbers.length === 1 &&
+    uniqueNumbers[0] === Number(target[1]) + '/' + Number(target[2]);
 }
 
 function listingMatchesTcgQuery(candidate, identity, query) {
   if (!titleCardNumberConsistent(candidate?.title, identity?.number)) return false;
+  const cardName = String(identity?.cardName || '').trim();
+  // If the search explicitly names the card, require that name in the listing title too.
+  // Structured item specifics alone must not make a different card title pass.
+  if (cardName && titleHasWords(query, cardName) &&
+      !titleHasWords(candidate?.title, cardName)) return false;
   const searchable = [
     candidate?.title, identity?.cardName, identity?.set, identity?.number,
     identity?.language, identity?.variant, identity?.grader, identity?.grade,
@@ -747,8 +754,10 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       const identity = strictCardIdentity(detail, selectedCategoryId);
       if (!/^\d{1,12}$/.test(identity.categoryId)) continue;
       const suppliedTarget = parseTcgTargetIdentity(suppliedIdentity);
-      if (!suppliedTarget && (strictIdentityMissing(identity).length ||
-          !listingMatchesTcgQuery(candidate, identity, query))) continue;
+      // Keep query/title verification active on every page, including pages
+      // that already carry the anchor identity from the first page.
+      if (!listingMatchesTcgQuery(candidate, identity, query)) continue;
+      if (!suppliedTarget && strictIdentityMissing(identity).length) continue;
       if (identity.gradingStatus === 'Graded') {
         if (!['PSA', 'BGS', 'CGC', 'SGC'].includes(String(identity.grader || '').toUpperCase()) ||
             !/^(?:10|9|8|7|6|5|4|3|2|1)(?:\.5)?$/.test(String(identity.grade || ''))) continue;
