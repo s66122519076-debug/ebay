@@ -680,19 +680,45 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
     const metrics = element('div', '', 'discovery-metrics');
     if (item.soldQuantity != null) metrics.append(iconText('package', 'Est. sold ' + Number(item.soldQuantity).toLocaleString(), 'sales-badge'));
     else if (researchMode !== 'tcg') metrics.append(iconText('info', 'Sales data unavailable', 'sales-badge unavailable'));
-    const itemPrice = Number(item.price?.value), medianPrice = Number(marketMedian?.value);
-    const isComparable = !comparableIds || comparableIds.has(String(item.id));
-    if (isComparable && Number.isFinite(itemPrice) && Number.isFinite(medianPrice) &&
-        item.price?.currency === marketMedian.currency && medianPrice > 0) {
-      const delta = itemPrice - medianPrice;
-      const pct = Math.abs(delta / medianPrice * 100);
-      const label = delta === 0 ? 'At market median' :
-        Math.abs(delta).toFixed(2) + ' ' + item.price.currency + ' (' + pct.toFixed(1) + '%) ' +
-        (delta > 0 ? 'above median' : 'below median');
-      metrics.append(iconText(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', label,
-        'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
-    } else if (exactOnly && !isComparable) {
-      metrics.append(iconText('info', 'Different card — no exact-card comparison', 'market-delta unavailable'));
+    if (researchMode === 'tcg') {
+      const comparison = item.marketComparison || {};
+      const cardMedian = comparison.median;
+      const itemPrice = Number(item.price?.value);
+      const medianPrice = Number(cardMedian?.value);
+      if (cardMedian?.value && Number.isFinite(itemPrice) && Number.isFinite(medianPrice) &&
+          item.price?.currency === cardMedian.currency && medianPrice > 0) {
+        metrics.append(iconText('chart', 'Market median: ' + cardMedian.value + ' ' + cardMedian.currency,
+          'market-card-median'));
+        const delta = itemPrice - medianPrice;
+        const pct = Math.abs(delta / medianPrice * 100);
+        const label = delta === 0 ? 'At market median' :
+          Math.abs(delta).toFixed(2) + ' ' + item.price.currency + ' (' + pct.toFixed(1) + '%) ' +
+          (delta > 0 ? 'above median' : 'below median');
+        metrics.append(iconText(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', label,
+          'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
+      } else {
+        const sampleSize = Number(comparison.sampleSize || 0);
+        const label = comparison.status === 'identity-incomplete' ? 'Card details incomplete' :
+          comparison.status === 'excluded' ? 'Bundle excluded from market pricing' :
+          sampleSize > 0 ? 'Insufficient exact matches (' + sampleSize + '/5)' :
+          'Market data unavailable';
+        metrics.append(iconText('info', label, 'market-delta unavailable'));
+      }
+    } else {
+      const itemPrice = Number(item.price?.value), medianPrice = Number(marketMedian?.value);
+      const isComparable = !comparableIds || comparableIds.has(String(item.id));
+      if (isComparable && Number.isFinite(itemPrice) && Number.isFinite(medianPrice) &&
+          item.price?.currency === marketMedian.currency && medianPrice > 0) {
+        const delta = itemPrice - medianPrice;
+        const pct = Math.abs(delta / medianPrice * 100);
+        const label = delta === 0 ? 'At market median' :
+          Math.abs(delta).toFixed(2) + ' ' + item.price.currency + ' (' + pct.toFixed(1) + '%) ' +
+          (delta > 0 ? 'above median' : 'below median');
+        metrics.append(iconText(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', label,
+          'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
+      } else if (exactOnly && !isComparable) {
+        metrics.append(iconText('info', 'Different card — no exact-card comparison', 'market-delta unavailable'));
+      }
     }
     copy.append(metrics);
     appendCompatibleVehicles(copy, item.compatibleVehicles);
