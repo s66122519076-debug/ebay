@@ -1859,7 +1859,7 @@ function buildCardResearchPanel() {
         :detected?'Detected grade: '+detected[1].toUpperCase()+' '+detected[2]:'';
       refresh();
       if(valid()&&listingClassification==='review'&&!multiCardListing&&!marketButton.disabled)marketButton.click();
-      else if(multiCardListing)gradeOut.replaceChildren(element('p','This listing contains multiple cards. Choose one card, enter its exact card number, and grade comparison will run automatically.','cr-warning'));
+      else if(multiCardListing)gradeOut.replaceChildren(element('p','This listing contains multiple cards. Choose one card and complete its exact card name, set/expansion, and card number. Grade comparison will run automatically when all three are available.','cr-warning'));
       else if(listingClassification!=='custom')gradeOut.replaceChildren(element('p','Grade prices need a card name, set and number. Add the missing details to search.'));
     }catch(error){if(version===lookupVersion)lookupStatus.textContent=error.message;}
     finally{if(version===lookupVersion)lookupButton.disabled=false;}
@@ -1913,7 +1913,7 @@ function buildCardResearchPanel() {
     if(custom){
       identityNotice.replaceChildren(element('strong','⚠ Custom / Replica detected'),element('span','This listing may be a custom or replica card. PSA price comparison is disabled for this listing.'));
     }else if(multiCardListing){
-      identityNotice.replaceChildren(element('strong','⚠ Multiple-card listing detected'),element('span','This listing appears to contain more than one card. Choose the exact card to compare, then enter or confirm its card number. Grade prices will be calculated automatically once the card identity is complete.'));
+      identityNotice.replaceChildren(element('strong','⚠ Multiple-card listing detected'),element('span','This listing appears to contain more than one card. Choose the exact card to compare, then complete its card name, set/expansion, and card number. Grade prices will be calculated automatically once all three are available.'));
     }else if(ambiguous){
       identityNotice.replaceChildren(element('strong','⚠ Multiple characters detected'),element('span','eBay lists several Pokémon characters for this item. Card name was left blank because the exact card cannot be identified from this listing. Enter the specific card name manually.'));
     }else{
