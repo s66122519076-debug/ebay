@@ -66,7 +66,7 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
     const query = p.get('researchMode') === 'tcg'
       ? [...new Set(exactQuery.toLowerCase().match(/[a-z0-9]+/g) || [])]
           .filter(word => !new Set(['pokemon','holo','holographic','rare','gem','mt','mint','tcg','trading','card','cards']).has(word) &&
-            !/^(?:19|20)\\d{2}$/.test(word)).join(' ').slice(0, 100) || exactQuery
+            !/^(?:19|20)\d{2}$/.test(word)).join(' ').slice(0, 100) || exactQuery
       : exactQuery;
     if (p.get('researchMode') === 'tcg') p.set('tcgExactQuery', exactQuery);
     if (query !== rawQuery) p.set('q', query);
