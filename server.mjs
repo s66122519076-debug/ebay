@@ -42,21 +42,31 @@ function consumeEbayRequest() {
   apiCallsToday += 1;
 }
 
-function checkRequestRate(req) {
+// Separate user searches from auxiliary requests. Cached responses do not
+// consume either budget. The independent daily eBay call budget still applies.
+function checkRequestRate(req, res, path) {
   const forwarded = req.headers['x-forwarded-for'];
   const clientIp = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
+  const bucket = ['/api/similar', '/api/tcg-policy'].includes(path) ? 'auxiliary' : 'search';
+  const limit = bucket === 'auxiliary' ? 60 : 30;
+  const key = clientIp + ':' + bucket;
   const now = Date.now();
-  const window = rateWindows.get(clientIp);
+  let window = rateWindows.get(key);
   if (!window || now - window.start >= 60_000) {
     if (rateWindows.size >= 5000) {
-      for (const [ip, entry] of rateWindows) if (now - entry.start >= 60_000) rateWindows.delete(ip);
+      for (const [id, entry] of rateWindows) if (now - entry.start >= 60_000) rateWindows.delete(id);
       if (rateWindows.size >= 5000) rateWindows.delete(rateWindows.keys().next().value);
     }
-    rateWindows.set(clientIp, { start: now, count: 1 });
-    return true;
+    window = { start: now, count: 0 };
+    rateWindows.set(key, window);
   }
-  window.count += 1;
-  return window.count <= 12;
+  if (window.count >= limit) {
+    const seconds = Math.max(1, Math.ceil((60_000 - (now - window.start)) / 1000));
+    res.setHeader('Retry-After', String(seconds));
+    return false;
+  }
+  window.count++;
+  return true;
 }
 
 function cachedResponse(url) {
@@ -366,11 +376,11 @@ if (process.argv.includes('--check-token')) {
     const researchUrl = new URL(req.url, 'http://localhost');
     if (researchUrl.pathname === '/api/research' && req.method === 'POST') {
       try {
-        if (!checkRequestRate(req)) throw new ApiError(429, 'Too many searches. Please wait a minute.');
+        if (!checkRequestRate(req, res, researchUrl.pathname)) throw new ApiError(429, 'ค้นหาถี่เกินไป กรุณารอสักครู่แล้วลองใหม่');
         const image = await research.readImage(req);
         return json(res, 200, await research.search(researchUrl, image));
       } catch (error) {
-        return json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'Image search failed. Please try again.' });
+        return json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'Image search failed. Please try again.', ...(res.getHeader('Retry-After') ? { retryAfter: Number(res.getHeader('Retry-After')) } : {}) });
       }
     }
     if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
@@ -394,11 +404,13 @@ if (process.argv.includes('--check-token')) {
     }
     try {
       if (url.pathname.startsWith('/api/')) {
-        if (!checkRequestRate(req)) return json(res, 429, { error: 'ค้นหาถี่เกินไป กรุณารอสักครู่แล้วลองใหม่' });
         const hit = cachedResponse(url);
         if (hit) {
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Response-Cache': 'HIT' });
           return res.end(hit.body);
+        }
+        if (!checkRequestRate(req, res, url.pathname)) {
+          return json(res, 429, { error: 'ค้นหาถี่เกินไป กรุณารอสักครู่แล้วลองใหม่', retryAfter: Number(res.getHeader('Retry-After')) });
         }
       }
       if (url.pathname === '/api/tcg-policy') {
