@@ -711,8 +711,9 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
         continue;
       }
       const identity = strictCardIdentity(detail, selectedCategoryId);
-      if (strictIdentityMissing(identity).length ||
-          !/^\d{1,12}$/.test(identity.categoryId)) continue;
+      if (!/^\d{1,12}$/.test(identity.categoryId)) continue;
+      const suppliedTarget = parseTcgTargetIdentity(suppliedIdentity);
+      if (!suppliedTarget && strictIdentityMissing(identity).length) continue;
       if (identity.gradingStatus === 'Graded') {
         if (!['PSA', 'BGS', 'CGC', 'SGC'].includes(String(identity.grader || '').toUpperCase()) ||
             !/^(?:10|9|8|7|6|5|4|3|2|1)(?:\.5)?$/.test(String(identity.grade || ''))) continue;
@@ -744,9 +745,12 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
   const grader = gradeGroup === 'graded' ? String(target.grader || '').toUpperCase() : '';
   const grade = gradeGroup === 'graded' ? String(target.grade || '') : '';
   const rawCondition = gradeGroup === 'raw' ? String(target.cardCondition || '') : '';
-  const matchingRecords = verified.filter(record =>
-    record && record.currency === String(target.currency || record.currency).toUpperCase() &&
-    sameTcgMarketIdentity(target, record.identity));
+  const matchingRecords = verified.filter(record => {
+    if (!record || record.currency !== String(target.currency || record.currency).toUpperCase()) return false;
+    if (sameTcgMarketIdentity(target, record.identity)) return true;
+    return gradeGroup === 'graded' && record.identity.gradingStatus === 'Graded' &&
+      titleSupportsGradedCard(target, record.identity, record.detail.title, grader, grade);
+  });
   const currency = String(target.currency || matchingRecords[0]?.currency || 'USD').toUpperCase();
   const cacheKey = JSON.stringify([
     market, target.categoryId, exactNormalize(target.cardName), exactNormalize(target.set),
@@ -992,8 +996,12 @@ if (process.argv.includes('--check-token')) {
           }));
           // eBay's broad keyword total is not the exact-card result count.
           data.total = null;
-          if (firstPage || !suppliedIdentity) {
+          {
             const { byItem, matchingItemIds, ...primaryMarketStats } = cardMarkets;
+            if (primaryMarketStats.active) {
+              const { items: activeItems, ...activeSummary } = primaryMarketStats.active;
+              primaryMarketStats.active = activeSummary;
+            }
             data.marketStats = primaryMarketStats;
             data.marketMedian = null;
             data.matchedInput = 'tcg-keyword';
