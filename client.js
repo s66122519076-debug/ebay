@@ -445,12 +445,39 @@ function calculateProductCost() {
     : 'Enter an exchange rate to show the total in Thai baht.';
 }
 
+let costActiveCurrency = costCurrency.value;
+let costPendingCurrency = '';
+const costRatePanel = element('div', '', 'cost-rate-panel');
+costRatePanel.hidden = true;
+const costRateLabel = element('label', 'Exchange rate');
+const costRateInput = element('input');
+costRateInput.type = 'number'; costRateInput.min = '0.000001'; costRateInput.step = 'any';
+costRateLabel.append(costRateInput);
+const costApply = element('button', 'Apply exchange rate');
+const costCancel = element('button', 'Cancel');
+costApply.type = costCancel.type = 'button';
+costRatePanel.append(costRateLabel, costApply, costCancel);
+costCurrency.closest('label').after(costRatePanel);
+costCancel.addEventListener('click', () => { costPendingCurrency = ''; costRatePanel.hidden = true; costCurrency.value = costActiveCurrency; });
+costApply.addEventListener('click', () => {
+  const rate = Number(costRateInput.value);
+  if (!costPendingCurrency || !Number.isFinite(rate) || rate <= 0) { costRateInput.reportValidity(); return; }
+  const oldThbRate = Number(costExchangeRateInput.value);
+  for (const field of [costPriceInput, costShippingInput, costExtraInput]) {
+    if (field.value !== '') field.value = String(Math.round(Number(field.value) * rate * 100) / 100);
+  }
+  const target = costPendingCurrency;
+  costExchangeRateInput.value = target === 'THB' ? '1' : oldThbRate > 0 ? String(oldThbRate / rate) : '';
+  costRatePanel.hidden = true; costPendingCurrency = '';
+  setCostCurrency(target);
+});
 function setCostCurrency(currency) {
   const normalized = String(currency || 'USD').toUpperCase();
   if (![...costCurrency.options].some(option => option.value === normalized)) {
     const option = element('option', normalized + ' · Listing currency'); option.value = normalized; costCurrency.append(option);
   }
-  costCurrency.value = normalized;
+  costCurrency.value = normalized; costActiveCurrency = normalized;
+  costPendingCurrency = ''; costRatePanel.hidden = true;
   if (normalized === 'THB') costExchangeRateInput.value = '1';
   else if (costExchangeRateInput.value === '1') costExchangeRateInput.value = '';
   calculateProductCost();
@@ -591,6 +618,26 @@ function cardResearchLink(item) {
   return link;
 }
 
+function apiErrorMessage(data, response) {
+  const message = data?.error || 'Request failed. Please try again.';
+  const seconds = Number(data?.retryAfter || response.headers.get('Retry-After'));
+  return response.status === 429 && seconds > 0
+    ? message + ' (ลองใหม่ได้ในประมาณ ' + seconds + ' วินาที)' : message;
+}
+
+function listingDetailsLink(item, content, className = '') {
+  const link = element('a', '', className);
+  const params = new URLSearchParams({ page: 'search', q: String(item.id) });
+  const market = item.market || marketplace.value;
+  if (market !== 'EBAY_US') params.set('market', market);
+  if (/^v1\|\d{9,15}\|\d{1,20}$/.test(item.browseId || '')) params.set('browseId', item.browseId);
+  link.href = '/?' + params.toString();
+  link.dataset.openListing = item.id; link.dataset.market = market;
+  if (item.browseId) link.dataset.browseId = item.browseId;
+  if (content) link.append(content);
+  return link;
+}
+
 function renderDiscoveryCards(container, items, actionLabel = 'View details', marketMedian = null) {
   const grid = container;
   grid.replaceChildren();
@@ -603,7 +650,14 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
       photoWrap.append(photo);
     } else photoWrap.append(element('span', 'Image unavailable', 'discovery-no-image'));
     const copy = element('div', '', 'discovery-copy');
-    copy.append(element('div', item.title || ('Item ' + item.id), 'discovery-title'));
+    const title = element('span', item.title || ('Item ' + item.id), 'discovery-title');
+    if (item.id) {
+      const titleLink = listingDetailsLink(item, title, 'discovery-title-link');
+      copy.append(titleLink);
+      const imageLink = listingDetailsLink(item, photoWrap, 'discovery-image-link');
+      imageLink.setAttribute('aria-label', 'View details: ' + (item.title || item.id));
+      card.append(imageLink);
+    } else { card.append(photoWrap); copy.append(title); }
     if (item.price) copy.append(element('p', money(item.price), 'discovery-price'));
     const metrics = element('div', '', 'discovery-metrics');
     if (item.soldQuantity != null) metrics.append(iconText('package', 'Est. sold ' + Number(item.soldQuantity).toLocaleString(), 'sales-badge'));
@@ -651,7 +705,7 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
       if (researchMode === 'tcg' || isTradingCardListing(item)) menu.append(cardResearchLink(item));
     }
     if (menu.childElementCount) actions.append(more);
-    copy.append(actions); card.append(photoWrap, copy); grid.append(card);
+    copy.append(actions); card.append(copy); grid.append(card);
   }
 }
 
@@ -691,7 +745,7 @@ setupSimilarSort();
 async function fetchKeywordResults(params, endpoint = '/api/search') {
   const response = await fetch(endpoint + '?' + params);
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
+  if (!response.ok) throw new Error(apiErrorMessage(data, response));
   return data;
 }
 
@@ -745,7 +799,7 @@ async function fetchListing(inputValue, market, browseId) {
   if (/^v1\|\d{9,15}\|\d{1,20}$/.test(browseId || '')) params.set('browseId', browseId);
   const response = await fetch('/api/listing?' + params);
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
+  if (!response.ok) throw new Error(apiErrorMessage(data, response));
   return data;
 }
 
@@ -783,7 +837,13 @@ function search(inputValue, requestedMarket = marketplace.value, browseId = '') 
     const filters = researchUI.navigationFilters();
     if (filters) url.searchParams.set('filters', filters);
   }
-  if (url.href === location.href) return executeSearch(inputValue, requestedMarket, browseId);
+  if (url.href === location.href) {
+    // An explicit repeat search starts a fresh sample.
+    const entry = { ...window.history.state };
+    delete entry.pfSearchPage;
+    window.history.replaceState(entry, '', location.href);
+    return executeSearch(inputValue, requestedMarket, browseId);
+  }
   saveNavigationScroll();
   window.location.assign(url.href);
 }
@@ -871,9 +931,16 @@ clearWatchlistButton.addEventListener('click', () => {
 
 [costPriceInput, costShippingInput, costExtraInput, costExchangeRateInput].forEach(field => field.addEventListener('input', calculateProductCost));
 costCurrency.addEventListener('change', () => {
-  if (costCurrency.value === 'THB') costExchangeRateInput.value = '1';
-  else if (costExchangeRateInput.value === '1') costExchangeRateInput.value = '';
-  calculateProductCost();
+  const target = costCurrency.value;
+  if (target === costActiveCurrency) return;
+  const amounts = [costPriceInput, costShippingInput, costExtraInput];
+  if (!amounts.some(field => Number(field.value) > 0)) {
+    costExchangeRateInput.value = ''; setCostCurrency(target); return;
+  }
+  costCurrency.value = costActiveCurrency; costPendingCurrency = target;
+  costRateLabel.firstChild.textContent = '1 ' + costActiveCurrency + ' in ' + target + ' ';
+  costRateInput.value = target === 'THB' ? costExchangeRateInput.value : '';
+  costRatePanel.hidden = false; costRateInput.focus();
 });
 
 result.addEventListener('click', async event => {
@@ -883,6 +950,10 @@ result.addEventListener('click', async event => {
   if (saveSearchResult) return toggleWatchlistItem(watchCandidates.get(saveSearchResult.dataset.watchId));
   const openListing = event.target.closest('[data-open-listing]');
   if (openListing) {
+    if (openListing.tagName === 'A') {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+    }
     setSearchMode('listing');
     return search(openListing.dataset.openListing, openListing.dataset.market || marketplace.value, openListing.dataset.browseId || '');
   }
@@ -902,6 +973,10 @@ similarResults.addEventListener('click', event => {
   if (save) return toggleWatchlistItem(watchCandidates.get(save.dataset.watchId));
   const openListing = event.target.closest('[data-open-listing]');
   if (!openListing) return;
+  if (openListing.tagName === 'A') {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+  }
   setSearchMode('listing');
   search(openListing.dataset.openListing, openListing.dataset.market || marketplace.value, openListing.dataset.browseId || '');
 });
@@ -1043,6 +1118,14 @@ function setupResearch() {
   const style = document.createElement('style');
   style.textContent = `
     #search-panel [hidden]{display:none!important}
+    .discovery-title-link{color:inherit;text-decoration:none;display:block}
+    .discovery-title-link:hover,.discovery-title-link:focus-visible{text-decoration:underline}
+    .discovery-image-link{display:block;color:inherit;text-decoration:none;min-width:0}
+    .similar-section #similar-results .discovery-image-link{height:100%}
+    .similar-section #similar-results .discovery-image-link .discovery-image{height:100%;min-height:174px}
+    .discovery-title-link:hover .discovery-title,.discovery-title-link:focus-visible .discovery-title{text-decoration:underline}
+    .discovery-title-link:focus-visible,.discovery-image-link:focus-visible{outline:2px solid #b4dc00;outline-offset:3px}
+    #status[data-error]{color:#7b1b25!important;background:#fff1f2!important;border-color:#b83245!important;font-size:14px!important}
     .research-mode-switch{display:flex;gap:5px;padding:4px;margin:0 0 16px;border:1px solid #66717a;border-radius:9px;width:max-content;max-width:100%;background:#30383f}
     .research-mode-switch button{border:0;border-radius:6px;background:transparent;color:#e5e7eb;padding:9px 14px;font:600 14px/1.3 inherit;cursor:pointer}
     .research-mode-switch button[aria-pressed=true]{background:#d4f500;color:#182000}
@@ -1300,19 +1383,22 @@ function setupResearch() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: state.image })
     } : undefined);
     const data = await response.json();
-    if (!response.ok) throw Error(data.error || 'Search failed.');
+    if (!response.ok) throw Error(apiErrorMessage(data, response));
     if (version !== requestVersion) return;
     state.page = pageIndex;
     if (data.nextOffset != null) state.offsets[pageIndex + 1] = data.nextOffset;
     else state.offsets.length = pageIndex + 1;
     const items = data.items || [];
+    // Freeze the first page's sample for the lifetime of this search.
+    if (!state.median && pageIndex === 0) state.median = data.marketMedian;
+    const median = state.median;
     result.replaceChildren(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
     const summary = element('div', '', 'market-summary');
-    if (data.marketMedian?.value) summary.append(iconText('chart', 'Active listing median: ' + data.marketMedian.value + ' ' + data.marketMedian.currency, 'market-median'), iconText('layers', 'Sample: ' + data.marketMedian.sampleSize + ' listings', 'market-sample'));
-    appendMarketFacts(summary, data.marketMedian);
+    if (median?.value) summary.append(iconText('chart', 'Active listing median: ' + median.value + ' ' + median.currency, 'market-median'), iconText('layers', 'First-page sample: ' + median.sampleSize + ' listings', 'market-sample'));
+    appendMarketFacts(summary, median);
     if (summary.childElementCount) result.append(summary);
     if (items.length) {
-      const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details', data.marketMedian); result.append(grid);
+      const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details', median); result.append(grid);
     } else result.append(element('div', data.nextOffset != null ? 'No matching subconditions in this batch. Continue to the next page.' : 'No matching listings found.', 'empty-result'));
     if (data.detailFailures) result.append(element('p', 'Some listing details could not be checked. Results may be incomplete.', 'research-note'));
     const nav = element('nav', '', 'research-pagination'); nav.setAttribute('aria-label','Search result pages');
@@ -1351,6 +1437,10 @@ function setupResearch() {
   }
   function updatePageSize() {
     if (!active || busy || !options.isConnected) return;
+    if (!active.image) {
+      search(input.value.trim(), marketplace.value);
+      return;
+    }
     active.limit = Number(perPage.select.value); active.cap = Number(maxResults.select.value);
     active.params.set('limit', String(active.limit)); active.params.set('cap', String(active.cap));
     active.offsets = [0];
@@ -1360,6 +1450,7 @@ function setupResearch() {
   maxResults.select.addEventListener('change', updatePageSize);
   async function navigate(state, pageIndex, keyboard = false) {
     if (busy || pageIndex < 0 || state.offsets[pageIndex] == null) return;
+    if (!state.image) saveNavigationScroll();
     busy = true; const version = ++requestVersion; status.textContent = 'Loading results…';
     const nav = result.querySelector('.research-pagination');
     const buttons = [...(nav?.querySelectorAll('.research-button') || [])].map(b => [b, b.disabled]);
@@ -1373,6 +1464,7 @@ function setupResearch() {
     try {
       await load(state, pageIndex, version);
       if (version === requestVersion) {
+        if (!state.image) writePageEntry(state, pageIndex);
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         result.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
         if (keyboard) {
@@ -1394,11 +1486,41 @@ function setupResearch() {
       if (feedback && !feedback.classList.contains('is-error')) feedback.remove();
     }
   }
+  function writePageEntry(state, index, replace = false) {
+    const url = new URL(location.href);
+    if (index) url.searchParams.set('p', String(index + 1)); else url.searchParams.delete('p');
+    const offset = state.offsets[index] ?? 0;
+    if (index && offset !== index * state.limit) url.searchParams.set('offset', String(offset));
+    else url.searchParams.delete('offset');
+    const id = replace ? navigationEntry : (globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random());
+    const entry = { ...window.history.state, [navigationKey]: id, pfSearchPage: { median: state.median, offsets: [...state.offsets] } };
+    window.history[replace ? 'replaceState' : 'pushState'](entry, '', url);
+    navigationEntry = id;
+  }
+  async function restorePage(entry) {
+    if (!active || active.image) return;
+    const params = new URLSearchParams(location.search);
+    const index = Math.max(0, Math.min(Math.ceil(active.cap / active.limit) - 1, (Number.parseInt(params.get('p'), 10) || 1) - 1));
+    const saved = entry?.pfSearchPage;
+    if (saved?.median) active.median = saved.median;
+    if (Array.isArray(saved?.offsets)) active.offsets = [...saved.offsets];
+    const offset = Number(params.get('offset') ?? index * active.limit);
+    if (Number.isInteger(offset) && offset >= 0 && offset < 10000) active.offsets[index] = offset;
+    for (let i = 0; i < index; i++) if (active.offsets[i] == null) active.offsets[i] = i * active.limit;
+    const version = ++requestVersion;
+    await load(active, index, version);
+  }
   async function start(market, image, query) {
     const version = ++requestVersion;
     active = snapshot(market, image, query);
     delete status.dataset.error;
+    const saved = window.history.state?.pfSearchPage;
+    if (saved?.median) active.median = saved.median;
     await load(active, 0, version);
+    if (version !== requestVersion || image) return;
+    const index = Math.max(0, Math.min(Math.ceil(active.cap / active.limit) - 1, (Number.parseInt(new URLSearchParams(location.search).get('p'), 10) || 1) - 1));
+    if (index) await restorePage(window.history.state);
+    writePageEntry(active, active.page, true);
   }
   form.addEventListener('submit', async event => {
     if (!imageData) return;
@@ -1448,7 +1570,7 @@ function setupResearch() {
       setSelect(conditionFilter, 'condition'); categoryIdInput.value = params.get('categoryId') || '';
     }
   }
-  return { clearImage, navigationFilters, restoreNavigationFilters, runKeyword: (query, market) => start(market, '', query) };
+  return { clearImage, navigationFilters, restoreNavigationFilters, restorePage, runKeyword: (query, market) => start(market, '', query) };
 }
 
 // Card research uses active Browse listings and explicitly labelled user-recorded sales.
@@ -1477,6 +1599,8 @@ function buildCardResearchPanel() {
     .card-research button.cr-primary:hover,.listing-footer-actions .analyze-card-link:hover{background:#e1ff47!important}
     .card-research button:disabled{opacity:.6;cursor:wait}
     .card-research input:focus,.card-research select:focus,.card-research button:focus-visible{outline:2px solid #728300;outline-offset:2px}
+    .card-research .cr-exchange:not([hidden]),.cost-rate-panel:not([hidden]){padding:12px;margin:12px 0;border:1px solid #c8cbc2;border-radius:6px;background:#f1f2e6}
+    .card-research .cr-exchange[hidden],.card-research .cr-exchange [hidden],.cost-rate-panel[hidden]{display:none!important}
     .card-research .cr-actions{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
     .card-research p:empty{display:none}
     .card-research .cr-edit-details{margin-top:16px;border-top:1px solid #dedfd8;padding:14px 0 0}
@@ -1579,7 +1703,8 @@ function buildCardResearchPanel() {
           if(![...currency.options].some(o=>o.value===listedCurrency)){
             const option=element('option',listedCurrency);option.value=listedCurrency;currency.append(option);
           }
-          currency.value=listedCurrency;buy.value=String(price);autoPurchaseValue=buy.value;
+          currency.value=listedCurrency;activeCurrency=listedCurrency;pendingCurrency='';ratePanel.hidden=true;
+          buy.value=String(price);autoPurchaseValue=buy.value;
         }
       }
       lookupStatus.textContent=detected?'Detected grade: '+detected[1].toUpperCase()+' '+detected[2]:'';
@@ -1617,6 +1742,50 @@ function buildCardResearchPanel() {
   const variant=field(fields,'Variant / print','text','Holo, 1st edition, etc.');
   const cardCategory=select(fields,'Card category',['CCG individual cards','Sports trading card singles','Non-sport trading card singles']);
   const currency=select(fields,'Currency',['USD','THB','GBP','EUR','AUD','CAD']);
+  let activeCurrency=currency.value, pendingCurrency='';
+  const exchangeRates=new Map();
+  function exchangeRate(from,to,seen=new Set()){
+    if(from===to)return 1;
+    if(seen.has(from))return null;
+    seen.add(from);
+    for(const [pair,rate] of exchangeRates){
+      const [a,b]=pair.split(':');
+      const next=a===from?[b,rate]:b===from?[a,1/rate]:null;
+      if(!next||seen.has(next[0]))continue;
+      const rest=exchangeRate(next[0],to,new Set(seen));
+      if(rest!=null)return next[1]*rest;
+    }
+    return null;
+  }
+  const ratePanel=element('div','','cr-exchange');identity.append(ratePanel);
+  const rateLabel=element('label'),rateInput=element('input');
+  rateInput.type='number';rateInput.min='0.000001';rateInput.step='any';rateInput.placeholder='Enter exchange rate';
+  rateLabel.append(rateInput);
+  const rateTitle=element('p');ratePanel.append(rateTitle,rateLabel);
+  const rateApply=action(ratePanel,'Apply exchange rate',()=>{
+    const rate=Number(rateInput.value);
+    if(!pendingCurrency||!Number.isFinite(rate)||rate<=0){rateInput.setCustomValidity('Enter a positive exchange rate.');rateInput.reportValidity();return;}
+    const from=activeCurrency,to=pendingCurrency;
+    exchangeRates.delete(to+':'+from);exchangeRates.set(from+':'+to,rate);
+    for(const field of [buy,inbound,sell,fixed,outbound,extra]){
+      if(field.value!==''&&Number.isFinite(Number(field.value)))field.value=String(Math.round(Number(field.value)*rate*100)/100);
+    }
+    activeCurrency=to;currency.value=to;pendingCurrency='';
+    rateLabel.hidden=true;rateApply.hidden=true;rateCancel.hidden=true;
+    rateTitle.textContent='Applied rate: 1 '+from+' = '+rate+' '+to+'.';
+    autoPurchaseValue='';refresh();
+  });
+  const rateCancel=action(ratePanel,'Cancel',()=>{pendingCurrency='';currency.value=activeCurrency;ratePanel.hidden=true;});
+  rateInput.addEventListener('input',()=>rateInput.setCustomValidity(''));
+  ratePanel.hidden=true;
+  currency.addEventListener('change',()=>{
+    const target=currency.value;
+    if(target===activeCurrency)return;
+    currency.value=activeCurrency;pendingCurrency=target;
+    rateTitle.textContent='Enter the rate for 1 '+activeCurrency+' in '+target+'. Existing amounts will be converted.';
+    rateInput.value=String(exchangeRate(activeCurrency,target)??'');
+    rateInput.setCustomValidity('');rateLabel.hidden=false;rateApply.hidden=false;rateCancel.hidden=false;ratePanel.hidden=false;rateInput.focus();
+  });
   const identifyStatus=element('p','','cr-warning'); identifyStatus.hidden=true; identity.append(identifyStatus);
   const key=()=>JSON.stringify([name.value,set.value,number.value,language.value,variant.value,cardCategory.value,currency.value].map(v=>v.trim().toLowerCase()));
   const valid=()=>[name,set,number].every(x=>x.value.trim());
@@ -1630,7 +1799,7 @@ function buildCardResearchPanel() {
   const marketButton=action(gradeActions,'Search grade prices',async()=>{
     if(!valid()){identifyStatus.hidden=false;identifyStatus.textContent='Enter card name, set and card number first.';name.focus();return;}
     identifyStatus.hidden=true;marketButton.disabled=true;gradeOut.replaceChildren(element('p','Searching eBay…'));
-    const requestKey=key(), selectedCurrency=currency.value;
+    const requestKey=key(), selectedCurrency=activeCurrency;
     const market=marketplace.value, query=[name.value,set.value,number.value,language.value,variant.value].filter(Boolean).join(' ').slice(0,120);
     const groups=[['Raw','4000',''],['PSA 9','2750','9'],['PSA 10','2750','10']];
     const results=[];
@@ -1645,7 +1814,7 @@ function buildCardResearchPanel() {
           const identityMatch=title.includes(name.value.trim().toLowerCase())&&title.includes(numberToken);
           const detected=title.match(/\b(psa|bgs|cgc|sgc)\s*([0-9]+(?:\.[0-9]+)?)\b/i);
           const gradeMatch=g?detected?.[1].toLowerCase()==='psa'&&detected?.[2]===g:!detected;
-          return identityMatch&&gradeMatch&&item.price?.currency===selectedCurrency&&Number.isFinite(Number(item.price.value));
+          return identityMatch&&gradeMatch&&exchangeRate(item.price?.currency,selectedCurrency)!=null&&Number.isFinite(Number(item.price?.value));
         });
         results.push({label,items:matches,total:data.total});
       }catch(error){results.push({label,error:error.message,items:[]});}
@@ -1655,7 +1824,7 @@ function buildCardResearchPanel() {
     gradeOut.append(element('p','Asking prices from up to 6 title matches per grade. Verify edition and condition.','cr-warning'));
     const comparison=element('div','','cr-grade-grid');
     for(const group of results){
-      const tile=element('article','','cr-grade-tile');const values=group.items.map(i=>Number(i.price.value));
+      const tile=element('article','','cr-grade-tile');const values=group.items.map(i=>Number(i.price.value)*exchangeRate(i.price.currency,selectedCurrency));
       tile.append(element('small',group.label),element('strong',money(median(values))),
         element('span',group.error?'Search unavailable':values.length+' matching listings'),
         element('span',group.total==null?'eBay total unavailable':'eBay search total: '+Number(group.total).toLocaleString()));
@@ -1668,7 +1837,7 @@ function buildCardResearchPanel() {
       else if(!group.items.length)details.append(element('p','No matching listings in this sample.'));
       for(const item of group.items){
         const row=element('p');const link=element('a',item.title||'eBay listing');const url=secureUrl(item.link);
-        if(url){link.href=url;link.target='_blank';link.rel='noopener noreferrer';}row.append(link,document.createTextNode(' · '+money(Number(item.price.value))));details.append(row);
+        if(url){link.href=url;link.target='_blank';link.rel='noopener noreferrer';}row.append(link,document.createTextNode(' · '+money(Number(item.price.value)*exchangeRate(item.price.currency,selectedCurrency))));details.append(row);
       }
       gradeOut.append(details);
     }
@@ -1684,6 +1853,11 @@ function buildCardResearchPanel() {
   const profitOut=element('div','','cr-metrics');profit.append(profitOut);
   function calculate(){
     profitOut.replaceChildren();
+    if(sell.value===''){
+      metric(profitOut,'Total investment',money(Number(buy.value)+Number(inbound.value)+Number(extra.value)));
+      metric(profitOut,'Selling costs','—');metric(profitOut,'Estimated profit','—');metric(profitOut,'ROI','—');
+      profitOut.dataset.loss='false';return;
+    }
     const inputs=[buy,inbound,sell,fee,fixed,outbound,extra];
     if(inputs.some(i=>i.value!==''&&(!Number.isFinite(Number(i.value))||Number(i.value)<0))||Number(fee.value)>100){
       profitOut.append(element('p','Enter nonnegative amounts and a fee from 0 to 100%.'));return;
@@ -1944,4 +2118,13 @@ async function restoreSearchEntry() {
   }
   requestAnimationFrame(restoreNavigationScroll);
 }
+window.addEventListener('popstate', async event => {
+  if (!event.state?.[navigationKey]) return;
+  navigationEntry = event.state[navigationKey];
+  const params = new URLSearchParams(location.search);
+  if (params.get('page') === 'search' && params.has('q')) {
+    try { await researchUI.restorePage(event.state); } catch (error) { status.textContent = error.message; }
+    requestAnimationFrame(restoreNavigationScroll);
+  }
+});
 restoreSearchEntry();
