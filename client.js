@@ -1406,7 +1406,7 @@ function setupResearch() {
     if (selected) { event.preventDefault(); selectImage(selected); }
   });
   function normalizeTcgKeywordQuery(value) {
-    return String(value || '').replace(/^share\\s+(?=pok[eé]mon\\b)/i, '').trim();
+    return String(value || '').replace(/^share\s+(?=pok[eé]mon\b)/i, '').trim();
   }
   function snapshot(market, image, query) {
     const params = new URLSearchParams({ market, sort: sortOrder.value, limit: perPage.select.value, cap: maxResults.select.value });
