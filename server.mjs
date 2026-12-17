@@ -752,7 +752,7 @@ function parseTcgTargetIdentity(value) {
 
 // TCG search is anchored to one verified card identity. Every displayed listing
 // must match that same card, language, print, grading company and grade.
-async function exactActiveMedianForTcg(items, market, selectedCategoryId, query = '', suppliedIdentity = '') {
+async function exactActiveMedianForTcg(items, market, selectedCategoryId, query = '', suppliedIdentity = '', marketCacheKey = '') {
   const bundlePattern = /\b(?:lot|bundle|collection|assorted|various|booster|sealed|pack|box|tin|bulk|you pick|choose your card|master set|complete set|set of|multiple cards)\b/i;
   // Filter by the visible query before requesting individual listing details.
   // This avoids spending Browse API calls on unrelated Pokémon or wrong card names.
@@ -805,7 +805,13 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
   // A keyword such as "Pikachu PSA 10" can contain many different Pikachu
   // prints. Group by the complete identity so card numbers, sets, languages,
   // variants, grading companies and grades are never pooled together.
-  const groupMap = new Map();
+  const cacheId = marketCacheKey || JSON.stringify([
+    market, selectedCategoryId, exactNormalize(query),
+  ]);
+  let cacheEntry = tcgMarketCache.get(cacheId);
+  if (!cacheEntry || cacheEntry.expires <= Date.now()) {
+    cacheEntry = { groups: new Map(), expires: Date.now() + 300000 };
+  }
   for (const record of verified) {
     const identity = record.identity;
     const key = JSON.stringify([
@@ -816,16 +822,27 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       exactNormalize(identity.grade), exactNormalize(identity.cardCondition),
       record.currency,
     ]);
-    if (!groupMap.has(key)) groupMap.set(key, {
-      identity, currency: record.currency, records: [],
-    });
-    groupMap.get(key).records.push(record);
+    let group = cacheEntry.groups.get(key);
+    if (!group) {
+      group = { identity, currency: record.currency, records: new Map() };
+      cacheEntry.groups.set(key, group);
+    }
+    group.records.set(String(record.detail.id || record.candidate.id), record);
   }
+  cacheEntry.expires = Date.now() + 300000;
+  if (!tcgMarketCache.has(cacheId) && tcgMarketCache.size >= 100) {
+    tcgMarketCache.delete(tcgMarketCache.keys().next().value);
+  }
+  tcgMarketCache.set(cacheId, cacheEntry);
 
   const byItem = Object.create(null);
   const groups = [];
   const comparisonItemIds = [];
-  for (const group of groupMap.values()) {
+  for (const cachedGroup of cacheEntry.groups.values()) {
+    const group = {
+      ...cachedGroup,
+      records: [...cachedGroup.records.values()],
+    };
     const activeItems = group.records.map(record => record.detail);
     const median = medianSummary(activeItems, group.currency, 1);
     if (!median.value) continue;
@@ -1003,8 +1020,11 @@ if (process.argv.includes('--check-token')) {
           const suppliedIdentity = params.get('tcgIdentity') || '';
           const exactQuery = params.get('tcgExactQuery') || params.get('q') || '';
           const candidateItems = data.items || [];
+          const marketCacheParams = new URLSearchParams(params);
+          for (const key of ['offset', 'take', 'tcgIdentity']) marketCacheParams.delete(key);
           const cardMarkets = await exactActiveMedianForTcg(
-            candidateItems, market, params.get('categoryId'), exactQuery, suppliedIdentity
+            candidateItems, market, params.get('categoryId'), exactQuery,
+            suppliedIdentity, marketCacheParams.toString()
           );
           const displayIds = new Set((cardMarkets.displayItemIds || []).map(String));
           data.items = candidateItems.filter(item => displayIds.has(String(item.id))).map(item => ({
