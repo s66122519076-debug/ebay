@@ -1518,18 +1518,6 @@ function setupResearch() {
         if (groups.length > 8) {
           summary.append(element('span', 'และอีก ' + (groups.length - 8) + ' รุ่น', 'note'));
         }
-      } else if (marketStats?.ready && activeMedian?.value) {
-        summary.append(element('span', activeMedian.value + ' ' + activeMedian.currency, 'market-median'));
-        summary.append(element('span', activeMedian.sampleSize + ' รายการที่ตรงกัน', 'market-sample'));
-      } else {
-        summary.append(element('span', marketStats?.reason || data.medianUnavailableReason ||
-          'ไม่พบข้อมูลระบุตัวตนการ์ดที่ครบถ้วน จึงยังคำนวณราคากลางไม่ได้', 'note'));
-        if (Array.isArray(marketStats?.missing) && marketStats.missing.length)
-          summary.append(element('span', 'ข้อมูลที่ขาด: ' + marketStats.missing.join(', '), 'note'));
-      }
-    } else {
-          summary.append(element('span', 'พบรายการตรงกัน ' + (active?.sampleSize || 0) + ' รายการ — ยังไม่มีราคากลาง', 'note'));
-        }
       } else {
         summary.append(element('span', marketStats?.reason || data.medianUnavailableReason ||
           'ไม่พบข้อมูลระบุตัวตนการ์ดที่ครบถ้วน จึงยังคำนวณราคากลางไม่ได้', 'note'));
