@@ -142,7 +142,9 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
     }
     const more = candidates.length > skip && cursor < total && cursor < 10000 && (checks.length > 0 || cursor < cap);
     return { items, total: checks.length ? null : total, nextOffset: more ? cursor : null,
-      marketMedian: marketMedian(items), scanned: checks.length ? cursor - offset : undefined, detailFailures };
+      marketMedian: null,
+      medianUnavailableReason: 'Broad eBay search candidates are not an exact card identity and are excluded from market median calculations.',
+      scanned: checks.length ? cursor - offset : undefined, detailFailures };
   }
   return { policy, readImage, search };
 }
