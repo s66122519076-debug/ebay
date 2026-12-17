@@ -706,3 +706,40 @@ body.feature-mode .feature-search-link:focus-visible{outline-color:#fff!importan
   .research-pagination .research-page-buttons .research-button{transition:none!important;transform:none!important;will-change:auto}
   .research-loading-label::before{animation:none!important}
 }
+
+
+/* Market median: restore the prominent original summary-bar treatment. */
+.market-summary{
+  display:flex!important;align-items:center;flex-wrap:wrap;gap:11px 18px;
+  min-height:78px;margin:12px 0 18px;padding:17px 20px!important;
+  border:1px solid rgba(255,255,255,.22)!important;border-radius:9px!important;
+  background:#343b43!important;color:#f2f4f6!important;
+  box-shadow:0 5px 16px rgba(12,18,24,.12)!important;
+}
+.market-summary .market-median{
+  display:inline-flex;align-items:center;gap:7px;
+  color:#e0f95b!important;font-size:18px!important;font-weight:800!important;line-height:1.35;
+}
+.market-summary .market-sample,.market-summary .market-range,.market-summary .market-checked{
+  display:inline-flex;align-items:center;gap:6px;
+  color:#e4e8ec!important;font-size:13px!important;font-weight:650!important;line-height:1.45;
+}
+.market-summary .note{
+  flex:1 0 100%;margin:0!important;padding-top:2px;
+  color:#d9dee3!important;font-size:12px!important;font-weight:500!important;line-height:1.5;
+}
+.market-delta{
+  display:inline-flex!important;align-items:center;gap:5px;
+  width:max-content;max-width:100%;margin-top:5px;padding:5px 8px;
+  border:1px solid currentColor;border-radius:6px;
+  font-size:11px!important;font-weight:750!important;line-height:1.35;
+}
+.market-delta.unavailable{
+  border-color:rgba(255,255,255,.22);background:rgba(255,255,255,.07);color:#d7dce1;
+}
+@media(max-width:700px){
+  .market-summary{gap:8px 12px;padding:14px!important}
+  .market-summary .market-median{font-size:16px!important}
+  .market-summary .market-sample,.market-summary .market-range,.market-summary .market-checked{font-size:12px!important}
+  .market-summary .note{font-size:11px!important}
+}
