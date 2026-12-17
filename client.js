@@ -1453,6 +1453,7 @@ function setupResearch() {
     let comparableIds = null;
     let exactOnly = false;
     if (state.params.get('researchMode') === 'tcg') {
+      summary.append(element('strong', '1. ราคากลางจากประกาศขาย (Active Listings)', 'market-section-heading'));
       const active = marketStats?.active?.median;
       comparisonMedian = marketStats?.comparisonMedian || (active?.value ? active : null);
       comparableIds = new Set((marketStats?.comparisonItemIds || [
