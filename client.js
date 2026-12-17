@@ -1777,7 +1777,17 @@ function buildCardResearchPanel() {
       const aspects=data.cardAspects||[];
       listingClassification=classifyCardListing(data.title||'',aspects);
       const find=pattern=>aspects.find(a=>pattern.test(a.name))?.value||'';
-      let cardName=find(/^(character|card name)$/i),cardSet=find(/^(set|set name)$/i),cardNumber=find(/^card number$/i);
+      const findSingle=pattern=>{
+        const raw=aspects.find(a=>pattern.test(a.name))?.value;
+        const values=(Array.isArray(raw)?raw:[raw]).flatMap(value=>String(value??'').split(/[,;|]/)).map(value=>value.trim()).filter(Boolean);
+        return values.length===1?values[0]:'';
+      };
+      const explicitCardName=findSingle(/^card name$/i);
+      const characterRaw=aspects.find(a=>/^character$/i.test(a.name))?.value;
+      const characterNames=(Array.isArray(characterRaw)?characterRaw:[characterRaw]).flatMap(value=>String(value??'').split(/[,;|]/)).map(value=>value.trim()).filter(Boolean);
+      const hasMultipleCharacters=characterNames.length>1;
+      let cardName=explicitCardName||(characterNames.length===1?characterNames[0]:'');
+      let cardSet=find(/^(set|set name)$/i),cardNumber=find(/^card number$/i);
       // Some listings omit item specifics. Infer only from a recognizable set and number.
       const title=String(data.title||'');
       const numbered=title.match(/\b(\d{1,3}\/\d{1,3}|(?:SVP|SWSH|SM|XY)\s*\d{2,4})\b/i);
@@ -1788,6 +1798,8 @@ function buildCardResearchPanel() {
         if(!cardSet)cardSet=knownSet[0];
         if(!cardNumber)cardNumber=numbered[1];
       }
+      cardNameAmbiguous=!explicitCardName&&hasMultipleCharacters&&!cardName;
+      if(cardNameAmbiguous)listingClassification='uncertain';
       if(listingClassification==='review'&&(!cardName||!cardSet||!cardNumber||/[,;|]/.test(cardName))){
         listingClassification='uncertain';
       }
@@ -1854,15 +1866,22 @@ function buildCardResearchPanel() {
   const variant=field(fields,'Variant / print','text','Holo, 1st edition, etc.');
   const cardCategory=select(fields,'Card category',['CCG individual cards','Sports trading card singles','Non-sport trading card singles','']);
   const currency=select(fields,'Currency',['USD','THB','GBP','EUR','AUD','CAD']);
-  let listingClassification='manual';
+  let listingClassification='manual',cardNameAmbiguous=false;
   const identityNotice=element('div','','cr-identity-notice');identityNotice.setAttribute('aria-live','polite');
   identityNotice.tabIndex=-1;
   editDetails.append(identityNotice);
   function updateIdentityNotice(){
     const custom=listingClassification==='custom';
+    const ambiguous=listingClassification==='uncertain'&&cardNameAmbiguous;
     identityNotice.dataset.kind=listingClassification;
-    identityNotice.hidden=!custom;
-    if(custom)identityNotice.replaceChildren(element('strong','⚠ Custom / Replica detected'),element('span','This listing may be a custom or replica card. PSA price comparison is disabled for this listing.'));
+    identityNotice.hidden=!(custom||ambiguous);
+    if(custom){
+      identityNotice.replaceChildren(element('strong','⚠ Custom / Replica detected'),element('span','This listing may be a custom or replica card. PSA price comparison is disabled for this listing.'));
+    }else if(ambiguous){
+      identityNotice.replaceChildren(element('strong','⚠ Multiple characters detected'),element('span','eBay lists several Pokémon characters for this item. Card name was left blank because the exact card cannot be identified from this listing. Enter the specific card name manually.'));
+    }else{
+      identityNotice.replaceChildren();
+    }
   }
   updateIdentityNotice();
   let activeCurrency=currency.value, pendingCurrency='';
