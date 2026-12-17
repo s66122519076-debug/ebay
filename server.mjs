@@ -857,12 +857,31 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
       try {
         stats = await exactCardMarketSearch(marketParams, { candidateLimit: 50 });
       } catch {
-        for (const record of group.records) {
-          byItem[String(record.detail.id || record.candidate.id)] = {
-            status: 'unavailable', sampleSize: group.records.length,
-            minimumSampleSize: 5, reason: 'Could not retrieve matching active listings',
-          };
-        }
+        // The visible, identity-verified listings remain a valid sample. Use
+        // them if they meet the minimum; never mix in unverified listings.
+        const fallbackItems = group.records.map(record => record.detail);
+        const fallbackMedian = medianSummary(fallbackItems, currency, 5);
+        group.activeItems = fallbackItems;
+        group.activeMedian = fallbackMedian;
+        group.stats = { active: { structuredMatches: 0, titleMatches: 0 } };
+        const fallbackComparison = {
+          status: fallbackMedian.value ? 'ready' : 'insufficient-sample',
+          median: fallbackMedian.value ? fallbackMedian : null,
+          sampleSize: fallbackMedian.sampleSize,
+          minimumSampleSize: 5,
+          min: fallbackMedian.min,
+          max: fallbackMedian.max,
+          currency,
+          identityLabel: [
+            identity.cardName, identity.set, '#' + identity.number, identity.language, identity.variant,
+            gradeGroup === 'graded' ? grader + ' ' + grade : rawCondition,
+          ].filter(Boolean).join(' · '),
+          reason: fallbackMedian.value ? null
+            : 'Only ' + fallbackMedian.sampleSize + ' matching active listings; 5 are required',
+        };
+        group.records.forEach(record => {
+          byItem[String(record.detail.id || record.candidate.id)] = fallbackComparison;
+        });
         continue;
       }
 
