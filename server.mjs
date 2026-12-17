@@ -152,12 +152,14 @@ function extractSellerDeclaredGrading(title, aspects, condition) {
     return field ? String(field.value).trim() : '';
   };
   const graderAspect = aspectValue(/professional\s*grader|grading\s*company|grader|grading\s*service/i);
-  const gradeAspect = aspectValue(/^(?:grade|card\s*grade|professional\s*grade|grading\s*grade)$/i);
+  const gradeAspectRaw = aspectValue(/^(?:grade|card\s*grade|professional\s*grade|grading\s*grade)$/i);
   const certificationNumber = aspectValue(/certification|cert(?:ificate)?\s*(?:number|no\.?|#)|serial\s*(?:number|no\.?|#)/i);
   const companyPattern = /\b(?:PSA|BGS|CGC|SGC|Beckett|Professional Sports Authenticator|Certified Guaranty Company|Sportscard Guaranty)\b/i;
   const titleText = String(title || '');
   const titleCompany = titleText.match(companyPattern)?.[0] || '';
-  const company = normalizeGradingCompany(graderAspect || titleCompany);
+  const gradeCompany = gradeAspectRaw.match(companyPattern)?.[0] || '';
+  const company = normalizeGradingCompany(graderAspect || titleCompany || gradeCompany);
+  const gradeAspect = gradeAspectRaw.replace(companyPattern, '').replace(/^[\s:#-]+/, '').trim();
   const gradeFromTitle = titleText.match(/\b(?:PSA|BGS|CGC|SGC|Beckett|Professional Sports Authenticator|Certified Guaranty Company|Sportscard Guaranty)\b[\s:#-]*(?:(?:GEM\s*MINT|GEM\s*MT|MINT|PRISTINE|NEAR\s*MINT|NM-MT)\s*)?(10(?:\.0)?|[1-9](?:\.5)?)\b/i)?.[1] || '';
   const grade = gradeAspect || gradeFromTitle;
   const evidenceText = [condition, titleText, ...fields.map(entry => entry?.value)].filter(Boolean).join(' ');
