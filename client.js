@@ -324,7 +324,21 @@ function renderHistory() {
     remove.type = 'button';
     remove.dataset.removeIndex = String(index);
     remove.setAttribute('aria-label', 'Remove from history');
-    row.append(run, remove);
+    const thumb = element('span', '', 'history-thumb');
+    thumb.setAttribute('aria-hidden', 'true');
+    const saved = watchlist.find(entry => String(entry.id) === String(item.id) && entry.market === item.market)
+      || watchlist.find(entry => entry.title === item.title);
+    const imageUrl = secureUrl(item.image) || secureUrl(saved?.image);
+    const showPlaceholder = () => { thumb.replaceChildren(); thumb.textContent = '▧'; };
+    if (imageUrl) {
+      const image = element('img');
+      image.alt = '';
+      image.loading = 'lazy';
+      image.addEventListener('error', showPlaceholder, { once: true });
+      image.src = imageUrl;
+      thumb.append(image);
+    } else showPlaceholder();
+    row.append(thumb, run, remove);
     historyList.append(row);
   }
 }
@@ -452,8 +466,10 @@ function fillCostFromListing(item) {
 }
 
 async function saveHistory(item, inputValue) {
+  const previous = history.find(old => String(old.id) === String(item.id) && old.market === item.market);
   const entry = {
     input: inputValue, id: item.id, title: item.title, price: item.price,
+    image: secureUrl(item.image) || secureUrl(previous?.image),
     market: item.market, searchedAt: new Date().toISOString(),
   };
   history = [entry, ...history.filter(old => old.id !== entry.id)].slice(0, HISTORY_LIMIT);
@@ -974,7 +990,7 @@ document.addEventListener('click',e=>{const exit=e.target.closest('.feature-clos
  sf?.addEventListener('input',()=>document.querySelectorAll('.watchlist-entry').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(sf.value.toLowerCase())));
  hf?.addEventListener('input',()=>document.querySelectorAll('.history-entry').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(hf.value.toLowerCase())));
  const decoSaved=()=>{document.querySelectorAll('.watchlist-remove').forEach(b=>{if(b.textContent!=='☆')b.textContent='☆';b.title='Remove saved item';});document.querySelectorAll('.watchlist-ebay').forEach(a=>{if(a.textContent!=='View on eBay ↗')a.textContent='View on eBay ↗';});updateSaved();};
- const decoHistory=()=>{document.querySelectorAll('.history-entry').forEach(r=>{if(r.querySelector('.history-thumb'))return;const t=r.querySelector('.history-name')?.textContent||'',match=watchlist.find(i=>i.title===t),s=document.createElement('span');s.className='history-thumb';if(match?.image){const im=document.createElement('img');im.src=match.image;im.alt='';s.append(im);}else s.textContent='⚙';r.prepend(s);});updateHistory();};
+ const decoHistory=()=>{updateHistory();};
  new MutationObserver(decoSaved).observe(document.querySelector('#watchlist-list'),{childList:true,subtree:true});
  new MutationObserver(decoHistory).observe(document.querySelector('#history-list'),{childList:true,subtree:true});decoSaved();decoHistory();
  const style=document.createElement('style');style.id='pf-feature-style';document.head.append(style);
