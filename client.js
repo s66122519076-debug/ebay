@@ -761,7 +761,7 @@ async function search(inputValue, requestedMarket = marketplace.value) {
       await researchUI.runKeyword(inputValue, requestedMarket);
     } else {
       const data = await fetchListing(inputValue, requestedMarket);
-      render(data); status.textContent = '';
+      render(data); status.textContent = data.resolvedVariation ? 'Showing an available eBay variation. Open on eBay to choose another option.' : '';
       await saveHistory(data, inputValue);
       loadSimilar(data);
     }
