@@ -8,17 +8,16 @@
 
 ## Market Median Logic
 
-Product Finder uses **Exact Match Only** for card-market calculations:
+Product Finder uses **Exact Match Only** for TCG card-market calculations:
 
-- Card name, set/expansion, card number, language, variant/print, and eBay card category must match exactly.
-- Graded cards must also match grading company and grade. Raw cards must be ungraded and match the same card-condition descriptor.
-- Sold Listings from the last 90 days are the primary market reference, using eBay Marketplace Insights API when the developer account has access.
-- Active Listings are calculated separately from eBay Browse results and are never mixed with Sold Listings.
-- A median is shown only when at least 5 verified records are available. If identity fields or structured sale details are missing, or the sample is smaller, the app reports insufficient data instead of using similar cards.
-- Broad keyword results and related/discovery listings are never used to calculate a card market median.
+- The TCG keyword search anchors to one verified card identity. Displayed listings and the Active median must match the same card name, set/expansion, full card number, language, variant/print, and eBay card category.
+- Graded cards must also match the grading company and grade. Raw cards must be ungraded and match the same card-condition descriptor.
+- Listings with conflicting printed card numbers, different queried card names, bundles, or unverified identity fields are excluded from both display and calculation.
+- The current TCG market median is based on **Active Listings** with valid prices and matching currency. It uses the verified priced matches returned by the bounded eBay search; one valid match is enough to calculate a median.
+- Active asking prices are **not Sold prices**. The current implementation does not retrieve historical Sold prices or claim that an Active median represents completed sales.
+- If required identity fields are missing, or no exact active listing with a valid price can be verified, the market median is reported as unavailable rather than using similar cards.
 
-**API access note:** eBay Marketplace Insights is a separately permissioned API. If the account receives HTTP 403 or the endpoint is unavailable, Sold median is reported as unavailable. The app does not substitute Active asking prices and label them as Sold prices.
-
+Broad keyword results outside TCG exact-match mode are for discovery only and are not used to calculate a single-card market median.
 ## เริ่มใช้งานในเครื่อง
 
 ใช้ Node.js 22 ขึ้นไป ไม่ต้องติดตั้งแพ็กเกจ
