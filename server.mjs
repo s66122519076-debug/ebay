@@ -781,7 +781,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
         continue;
       }
       const identity = strictCardIdentity(detail, selectedCategoryId);
-      if (!/^\\d{1,12}$/.test(identity.categoryId)) continue;
+      if (!/^\d{1,12}$/.test(identity.categoryId)) continue;
       if (!listingMatchesTcgQuery(candidate, identity, query)) continue;
       if (suppliedTarget && !sameTcgMarketIdentity(suppliedTarget, identity)) continue;
 
@@ -791,7 +791,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       if (strictIdentityMissing(identity).length) continue;
       if (identity.gradingStatus === 'Graded') {
         if (!['PSA', 'BGS', 'CGC', 'SGC'].includes(String(identity.grader || '').toUpperCase()) ||
-            !/^(?:10|9|8|7|6|5|4|3|2|1)(?:\\.5)?$/.test(String(identity.grade || ''))) continue;
+            !/^(?:10|9|8|7|6|5|4|3|2|1)(?:\.5)?$/.test(String(identity.grade || ''))) continue;
       } else if (identity.gradingStatus === 'Ungraded') {
         if (!identity.cardCondition) continue;
       } else continue;
