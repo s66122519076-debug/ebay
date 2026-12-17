@@ -483,13 +483,26 @@ async function insightsSalesSearch({ query, market, categoryId, identity, grade,
     seen.add(id);
     const title = row.title || '';
     if (!title || /\b(?:lot|bundle|collection|assorted|proxy|replica|custom|reprint)\b/i.test(title)) return false;
-    if (!['cardName','set','number','language','variant'].every(key => exactPhraseInTitle(title, identity[key]))) return false;
+    const soldAspects = row.localizedAspects || row.itemSpecifics || row.item?.localizedAspects || [];
+    if (!Array.isArray(soldAspects) || !soldAspects.length) return false;
+    const normalizedAspects = soldAspects.map(a => ({
+      name: a.name || a.attributeName || a.localizedName || '',
+      value: a.value ?? a.valueName ?? a.localizedValue ?? '',
+    }));
+    const soldIdentity = strictCardIdentity({
+      cardAspects: normalizedAspects,
+      categoryId: String(row.categoryId || row.category?.categoryId || categoryId),
+      grading: extractSellerDeclaredGrading(title, normalizedAspects, row.condition),
+      condition: row.condition || '',
+      conditionDescriptors: row.conditionDescriptors || [],
+    });
+    if (!strictIdentityMatches(identity, soldIdentity)) return false;
     if (grade) {
-      if (!exactPhraseInTitle(title, grader) || !exactPhraseInTitle(title, grade)) return false;
+      if (soldIdentity.gradingStatus !== 'Graded' || soldIdentity.grader.toUpperCase() !== grader ||
+          exactNormalize(soldIdentity.grade) !== exactNormalize(grade)) return false;
     } else {
-      const rowCondition = row.condition || row.conditionDescriptors?.find(d => /card\s*condition/i.test(d.name || ''))?.values?.[0]?.content || '';
-      if (!rawCondition || (exactNormalize(rowCondition) !== exactNormalize(rawCondition) && !exactPhraseInTitle(title, rawCondition))) return false;
-      if (/\b(?:psa|bgs|cgc|sgc)\s*\d/i.test(title)) return false;
+      if (soldIdentity.gradingStatus !== 'Ungraded' ||
+          !rawCondition || exactNormalize(soldIdentity.cardCondition) !== exactNormalize(rawCondition)) return false;
     }
     const price = row.price || row.salePrice || row.lastSoldPrice;
     const value = typeof price === 'object' ? price.value : price;
