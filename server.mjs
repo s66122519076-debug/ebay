@@ -645,44 +645,57 @@ async function exactCardMarketSearch(params, options = {}) {
     group === 'graded' ? grader + ' ' + grade : rawCondition].join(' ').slice(0, 120);
   const candidateLimit = Number(options.candidateLimit || 50);
   if (!Number.isInteger(candidateLimit) || candidateLimit < 5 || candidateLimit > 50) throw new ApiError(400, 'Invalid exact-match candidate limit.');
-  const candidates = await searchItems({ query, market, categoryId, limit: candidateLimit });
+  const queryVariants = group === 'graded' ? [
+    query,
+    [identity.cardName, identity.set, identity.number, grader, grade].join(' ').slice(0, 120),
+    [identity.cardName, identity.set, grader, grade].join(' ').slice(0, 120),
+    [identity.cardName, identity.number, grader, grade].join(' ').slice(0, 120),
+  ] : [query];
+  const seenQueries = new Set();
   const seen = new Set();
   const activeMatches = [];
-  let structuredMatches = 0, titleMatches = 0, next = 0;
-  const workers = Array.from({ length: Math.min(4, candidates.items.length) }, async () => {
-    while (next < candidates.items.length) {
-      const index = next++;
-      const candidate = candidates.items[index];
-      if (!candidate.id || candidate.id === params.get('excludeId') || seen.has(candidate.id)) continue;
-      seen.add(candidate.id);
-      if (group === 'graded' &&
-          !titleSupportsGradedCard(identity, null, candidate.title, grader, grade)) continue;
-      try {
-        const detail = await listing({ id: candidate.id, market, browseId: candidate.browseId, includeVehicles: false });
-        const candidateIdentity = strictCardIdentity(detail, categoryId);
-        let matchType = '';
-        if (group === 'graded') {
-          if (candidateIdentity.gradingStatus !== 'Graded' || candidateIdentity.grader.toUpperCase() !== grader ||
-              exactNormalize(candidateIdentity.grade) !== exactNormalize(grade)) continue;
-          if (strictIdentityMatches(identity, candidateIdentity)) matchType = 'structured';
-          else if (titleSupportsGradedCard(identity, candidateIdentity, detail.title, grader, grade)) matchType = 'title';
-          else continue;
-        } else {
-          if (!strictIdentityMatches(identity, candidateIdentity) ||
-              candidateIdentity.gradingStatus !== 'Ungraded' ||
-              exactNormalize(candidateIdentity.cardCondition) !== exactNormalize(rawCondition)) continue;
-          matchType = 'structured';
+  let structuredMatches = 0, titleMatches = 0;
+  for (const searchQuery of queryVariants) {
+    const normalizedQuery = searchQuery.toLowerCase().replace(/\\s+/g, ' ').trim();
+    if (!normalizedQuery || seenQueries.has(normalizedQuery) || activeMatches.length >= 5) continue;
+    seenQueries.add(normalizedQuery);
+    const candidates = await searchItems({ query: searchQuery, market, categoryId, limit: candidateLimit });
+    let next = 0;
+    const workers = Array.from({ length: Math.min(4, candidates.items.length) }, async () => {
+      while (next < candidates.items.length && activeMatches.length < 5) {
+        const index = next++;
+        const candidate = candidates.items[index];
+        if (!candidate.id || candidate.id === params.get('excludeId') || seen.has(candidate.id)) continue;
+        seen.add(candidate.id);
+        if (group === 'graded' &&
+            !titleSupportsGradedCard(identity, null, candidate.title, grader, grade)) continue;
+        try {
+          const detail = await listing({ id: candidate.id, market, browseId: candidate.browseId, includeVehicles: false });
+          const candidateIdentity = strictCardIdentity(detail, categoryId);
+          let matchType = '';
+          if (group === 'graded') {
+            if (candidateIdentity.gradingStatus !== 'Graded' || candidateIdentity.grader.toUpperCase() !== grader ||
+                exactNormalize(candidateIdentity.grade) !== exactNormalize(grade)) continue;
+            if (strictIdentityMatches(identity, candidateIdentity)) matchType = 'structured';
+            else if (titleSupportsGradedCard(identity, candidateIdentity, detail.title, grader, grade)) matchType = 'title';
+            else continue;
+          } else {
+            if (!strictIdentityMatches(identity, candidateIdentity) ||
+                candidateIdentity.gradingStatus !== 'Ungraded' ||
+                exactNormalize(candidateIdentity.cardCondition) !== exactNormalize(rawCondition)) continue;
+            matchType = 'structured';
+          }
+          if (detail.price?.currency !== currency || !Number.isFinite(Number(detail.price?.value))) continue;
+          if (matchType === 'structured') structuredMatches++;
+          else if (matchType === 'title') titleMatches++;
+          activeMatches.push(detail);
+        } catch {
+          // A candidate that cannot be verified is excluded, never treated as a match.
         }
-        if (detail.price?.currency !== currency || !Number.isFinite(Number(detail.price?.value))) continue;
-        if (matchType === 'structured') structuredMatches++;
-        else if (matchType === 'title') titleMatches++;
-        activeMatches.push(detail);
-      } catch {
-        // A candidate that cannot be verified is excluded, never treated as a match.
       }
-    }
-  });
-  await Promise.all(workers);
+    });
+    await Promise.all(workers);
+  }
   const active = medianSummary(activeMatches, currency, 5);
   return {
     ready: true,
