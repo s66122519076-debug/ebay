@@ -137,10 +137,10 @@ async function token() {
 
 function normalizeGradingCompany(value) {
   const text = String(value || '').trim();
-  if (/\\bPSA\\b|professional sports authenticator/i.test(text)) return 'PSA';
-  if (/\\bBGS\\b|\\bBeckett\\b/i.test(text)) return 'BGS';
-  if (/\\bCGC\\b|certified guaranty company/i.test(text)) return 'CGC';
-  if (/\\bSGC\\b|sportscard guaranty/i.test(text)) return 'SGC';
+  if (/\bPSA\b|professional sports authenticator/i.test(text)) return 'PSA';
+  if (/\bBGS\b|\bBeckett\b/i.test(text)) return 'BGS';
+  if (/\bCGC\b|certified guaranty company/i.test(text)) return 'CGC';
+  if (/\bSGC\b|sportscard guaranty/i.test(text)) return 'SGC';
   return text;
 }
 
@@ -151,17 +151,17 @@ function extractSellerDeclaredGrading(title, aspects, condition) {
       String(entry?.value ?? '').trim());
     return field ? String(field.value).trim() : '';
   };
-  const graderAspect = aspectValue(/professional\\s*grader|grading\\s*company|grader|grading\\s*service/i);
-  const gradeAspect = aspectValue(/^(?:grade|card\\s*grade|professional\\s*grade|grading\\s*grade)$/i);
-  const certificationNumber = aspectValue(/certification|cert(?:ificate)?\\s*(?:number|no\\.?|#)|serial\\s*(?:number|no\\.?|#)/i);
-  const companyPattern = /\\b(?:PSA|BGS|CGC|SGC|Beckett|Professional Sports Authenticator|Certified Guaranty Company|Sportscard Guaranty)\\b/i;
+  const graderAspect = aspectValue(/professional\s*grader|grading\s*company|grader|grading\s*service/i);
+  const gradeAspect = aspectValue(/^(?:grade|card\s*grade|professional\s*grade|grading\s*grade)$/i);
+  const certificationNumber = aspectValue(/certification|cert(?:ificate)?\s*(?:number|no\.?|#)|serial\s*(?:number|no\.?|#)/i);
+  const companyPattern = /\b(?:PSA|BGS|CGC|SGC|Beckett|Professional Sports Authenticator|Certified Guaranty Company|Sportscard Guaranty)\b/i;
   const titleText = String(title || '');
   const titleCompany = titleText.match(companyPattern)?.[0] || '';
   const company = normalizeGradingCompany(graderAspect || titleCompany);
-  const gradeFromTitle = titleText.match(/\\b(?:PSA|BGS|CGC|SGC|Beckett|Professional Sports Authenticator|Certified Guaranty Company|Sportscard Guaranty)\\b[\\s:#-]*(?:(?:GEM\\s*MINT|GEM\\s*MT|MINT|PRISTINE|NEAR\\s*MINT|NM-MT)\\s*)?(10(?:\\.0)?|[1-9](?:\\.5)?)\\b/i)?.[1] || '';
+  const gradeFromTitle = titleText.match(/\b(?:PSA|BGS|CGC|SGC|Beckett|Professional Sports Authenticator|Certified Guaranty Company|Sportscard Guaranty)\b[\s:#-]*(?:(?:GEM\s*MINT|GEM\s*MT|MINT|PRISTINE|NEAR\s*MINT|NM-MT)\s*)?(10(?:\.0)?|[1-9](?:\.5)?)\b/i)?.[1] || '';
   const grade = gradeAspect || gradeFromTitle;
   const evidenceText = [condition, titleText, ...fields.map(entry => entry?.value)].filter(Boolean).join(' ');
-  const explicitlyUngraded = /\\bungraded\\b|\\braw(?:\\s+card)?\\b|\\bnot\\s+graded\\b/i.test(evidenceText);
+  const explicitlyUngraded = /\bungraded\b|\braw(?:\s+card)?\b|\bnot\s+graded\b/i.test(evidenceText);
   const status = company || grade ? 'Graded' : explicitlyUngraded ? 'Ungraded' : 'Not specified';
   return { company, grade, certificationNumber, status };
 }
@@ -230,7 +230,7 @@ async function listing({ id, market, variation, browseId }) {
     description: item.shortDescription, location: item.itemLocation?.country,
     categoryId: item.leafCategoryIds?.[0], categoryPath: item.categoryPath,
     soldQuantity, vehicleFitment, compatibleVehicles,
-    cardAspects: (item.localizedAspects || []).filter(a => /^(character|card name|set|set name|card number|language|parallel|variety|features|rarity|professional grader|grading company|grade|certification number|certification|serial number)$/i.test(a.name || ''))
+    cardAspects: (item.localizedAspects || []).filter(a => /^(character|card name|set|set name|card number|language|parallel|variety|features|rarity|professional grader|grading company|grader|grade|card grade|professional grade|grading grade|certification number|certification|cert number|cert no|serial number|serial no)$/i.test(a.name || ''))
       .map(a => ({ name: a.name, value: a.value })).filter(a => a.value),
   };
 }
