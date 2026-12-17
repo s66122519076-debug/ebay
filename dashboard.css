@@ -745,3 +745,5 @@ body.feature-mode .feature-search-link:focus-visible{outline-color:#fff!importan
 }
 
 .market-section-heading{flex:1 0 100%;display:block;margin:0 0 3px;color:inherit;font-size:14px;font-weight:800;line-height:1.45}
+
+.discovery-metrics .market-card-median{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:#d5fb18;line-height:1.4}
