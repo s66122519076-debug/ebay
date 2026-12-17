@@ -47,7 +47,7 @@ const costExchangeRateInput = document.querySelector('#cost-exchange-rate');
 const costTotalNative = document.querySelector('#cost-total-native');
 const costTotalThb = document.querySelector('#cost-total-thb');
 const HISTORY_KEY = 'ebay-listing-lookup-history-v1';
-const HISTORY_LIMIT = 8;
+const HISTORY_LIMIT = 50;
 const WATCHLIST_KEY = 'ebay-listing-lookup-watchlist-v1';
 const WATCHLIST_LIMIT = 100;
 const MARKET_OPTIONS = [
@@ -1673,12 +1673,14 @@ function buildCardResearchPanel() {
 // Suggest matching live eBay listing titles, with a local recent-search fallback.
 {
   const key = 'pf-keyword-suggestions-v2';
+  const RECENT_SEARCH_LIMIT = 50;
+  const SUGGESTION_LIMIT = 8;
   const normalize = value => String(value || '').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');
   const valid = value => value.length >= 2 && value.length <= 120 && !/https?:|www\.|ebay\.[a-z]|^\d{9,15}$/i.test(value);
   let recent = [];
   try {
     const stored = JSON.parse(localStorage.getItem(key) || '[]');
-    if (Array.isArray(stored)) recent = stored.filter(v => v && typeof v.value === 'string' && valid(v.value)).slice(0,8);
+    if (Array.isArray(stored)) recent = stored.filter(v => v && typeof v.value === 'string' && valid(v.value)).slice(0,RECENT_SEARCH_LIMIT);
   } catch {}
   const wrap = input.closest('.input-wrap');
   const popup = element('div', '', 'pf-suggest');
@@ -1733,7 +1735,7 @@ function buildCardResearchPanel() {
       const value = normalize(item.value);
       if (!value || seen.has(value)) return false;
       seen.add(value); return true;
-    }).slice(0,8);
+    }).slice(0,SUGGESTION_LIMIT);
     list.replaceChildren(); active = -1; input.removeAttribute('aria-activedescendant');
     options.forEach((item,index) => {
       const row = element('li','','pf-suggest-option');
@@ -1808,7 +1810,7 @@ function buildCardResearchPanel() {
   form.addEventListener('submit',() => {
     const value = input.value.trim();
     if (valid(value)) {
-      recent = [{value,scope:researchMode === 'tcg' ? 'tcg' : ''},...recent.filter(old => normalize(old.value) !== normalize(value))].slice(0,8);
+      recent = [{value,scope:researchMode === 'tcg' ? 'tcg' : ''},...recent.filter(old => normalize(old.value) !== normalize(value))].slice(0,RECENT_SEARCH_LIMIT);
       try { localStorage.setItem(key,JSON.stringify(recent)); } catch {}
     }
     close();
