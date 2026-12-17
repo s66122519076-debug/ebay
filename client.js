@@ -1405,9 +1405,14 @@ function setupResearch() {
     const selected = event.dataTransfer?.files[0];
     if (selected) { event.preventDefault(); selectImage(selected); }
   });
+  function normalizeTcgKeywordQuery(value) {
+    return String(value || '').replace(/^share\\s+(?=pok[eé]mon\\b)/i, '').trim();
+  }
   function snapshot(market, image, query) {
     const params = new URLSearchParams({ market, sort: sortOrder.value, limit: perPage.select.value, cap: maxResults.select.value });
-    if (!image) params.set('q', query);
+    const searchQuery = researchMode === 'tcg' ? normalizeTcgKeywordQuery(query) : query;
+    if (searchQuery !== query) input.value = searchQuery;
+    if (!image) params.set('q', searchQuery);
     if (researchMode === 'tcg') {
       if (!/^\d{1,12}$/.test(category())) throw Error('Enter a valid card category ID.');
       params.set('researchMode', 'tcg');
