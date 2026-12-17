@@ -246,7 +246,7 @@ function decodeXml(value) {
 }
 
 function xmlText(source, name) {
-  const match = source.match(new RegExp(`<(?:[\\w-]+:)?${name}\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w-]+:)?${name}\\s*>`, 'i'));
+  const match = source.match(new RegExp(`<(?:[\\w-]+:)?${name}\b[^>]*>([\s\\S]*?)<\\/(?:[\\w-]+:)?${name}\s*>`, 'i'));
   return match ? decodeXml(match[1].replace(/<[^>]+>/g, '').trim()) : '';
 }
 
@@ -485,7 +485,7 @@ function titleHasExactCardNumber(title, value) {
   const match = String(value || '').trim().match(/^(\d{1,4})(?:\s*\/\s*(\d{1,4}))?$/);
   if (!match) return false;
   if (!match[2]) return titleHasCardNumber(title, match[1]);
-  const pattern = new RegExp('(?:^|\\D)0*' + Number(match[1]) + '\\s*\\/\\s*0*' + Number(match[2]) + '(?:\\D|$)', 'i');
+  const pattern = new RegExp('(?:^|\\D)0*' + Number(match[1]) + '\s*\\/\s*0*' + Number(match[2]) + '(?:\\D|$)', 'i');
   return pattern.test(String(title || ''));
 }
 
@@ -652,7 +652,7 @@ function titleMatchesTcgQuery(title, query) {
   const titleWords = new Set(normalizeWords(title));
   const fractions = [...rawQuery.matchAll(/\b(\d{1,4})\s*\/\s*(\d{1,4})\b/g)];
   for (const match of fractions) {
-    const pattern = new RegExp('(?:^|\\D)0*' + Number(match[1]) + '\\s*\\/\\s*0*' + Number(match[2]) + '(?:\\D|$)', 'i');
+    const pattern = new RegExp('(?:^|\\D)0*' + Number(match[1]) + '\s*\\/\s*0*' + Number(match[2]) + '(?:\\D|$)', 'i');
     if (!pattern.test(String(title || ''))) return false;
   }
   const withoutFractions = rawQuery.replace(/\b\d{1,4}\s*\/\s*\d{1,4}\b/g, ' ');
@@ -1050,7 +1050,7 @@ if (process.argv.includes('--check-token')) {
             // Do not hide a title that exactly matches the user's full query
             // merely because eBay omitted one identity aspect (often Language).
             // These title-only results remain ineligible for market calculations.
-            const requestedGrade = exactQuery.match(/\\b(PSA|BGS|CGC|SGC)\\s*(10|9(?:\\.5)?|8(?:\\.5)?|7(?:\\.5)?|6(?:\\.5)?|5(?:\\.5)?|4(?:\\.5)?|3(?:\\.5)?|2(?:\\.5)?|1(?:\\.5)?)\\b/i);
+            const requestedGrade = exactQuery.match(/\b(PSA|BGS|CGC|SGC)\s*(10|9(?:\.5)?|8(?:\.5)?|7(?:\.5)?|6(?:\.5)?|5(?:\.5)?|4(?:\.5)?|3(?:\.5)?|2(?:\.5)?|1(?:\.5)?)\b/i);
             data.items = candidateItems.filter(item => {
               if (!titleMatchesTcgQuery(item.title, exactQuery)) return false;
               if (requestedGrade) {
