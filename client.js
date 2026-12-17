@@ -702,7 +702,7 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
         const label = comparison.status === 'identity-incomplete' ? 'Card details incomplete' :
           comparison.status === 'excluded' ? 'Bundle excluded' :
           comparison.status === 'unavailable' ? 'Market data unavailable' :
-          'ยังพบรายการตรงกัน ' + activeCount + ' รายการ';
+          activeCount > 0 ? 'พบรายการตรงกัน ' + activeCount + ' รายการ' : 'ไม่พบรายการที่ตรงกัน';
         metrics.append(iconText('info', label, 'market-delta unavailable'));
       }
     } else {
