@@ -1437,6 +1437,7 @@ function setupResearch() {
       let last, failures = 0, marketStats = null, marketMedian = null, medianUnavailableReason = null;
       do {
         const params = new URLSearchParams(state.params);
+        if (state.tcgIdentity) params.set('tcgIdentity', JSON.stringify(state.tcgIdentity));
         params.set('offset', String(cursor));
         params.set('take', String(target - collected.length));
         const response = await fetch('/api/research?' + params, state.image ? {
@@ -1444,7 +1445,12 @@ function setupResearch() {
         } : undefined);
         last = await response.json();
         if (!response.ok) throw Error(apiErrorMessage(last, response));
-        if (last.marketStats?.ready || (!marketStats && last.marketStats)) marketStats = last.marketStats;
+        if (state.params.get('researchMode') === 'tcg' && last.marketStats?.identity) {
+          state.tcgIdentity = last.marketStats.identity;
+          state.params.set('tcgIdentity', JSON.stringify(state.tcgIdentity));
+        }
+        if (last.marketStats?.ready || (!marketStats && last.marketStats) ||
+            (last.marketStats?.identity && !marketStats?.identity)) marketStats = last.marketStats;
         if (!marketMedian && last.marketMedian) marketMedian = last.marketMedian;
         if (!medianUnavailableReason && last.medianUnavailableReason) medianUnavailableReason = last.medianUnavailableReason;
         collected.push(...(last.items || []));
@@ -2089,7 +2095,7 @@ function buildCardResearchPanel() {
       }
     }
     gradeOut.replaceChildren();
-    gradeOut.append(element('p','Exact Match Only · Active Listings are the market reference. A median is displayed only when at least 5 verified listings match the same card identity, grade, language, variant and condition.','cr-warning'));
+    gradeOut.append(element('p','Exact Match Only · Active Listings are the market reference. The median uses every verified listing matching the same card identity, grade, language, variant and condition.','cr-warning'));
     const comparison=element('div','','cr-grade-grid');
     const displayAmount=item=>{
       const value=Number(item?.price?.value),code=item?.price?.currency||'';
@@ -2106,7 +2112,7 @@ function buildCardResearchPanel() {
       const activeMedian=group.active?.median;
       tile.append(element('small',group.label));
       tile.append(element('strong',activeMedian?.value?displayMedian(activeMedian):'No reliable active median'));
-      tile.append(element('span',group.reason||(!group.ready?'Identity incomplete':(activeMedian?.sampleSize||0)+' exact active matches · minimum 5 required')));
+      tile.append(element('span',group.reason||(!group.ready?'Identity incomplete':(activeMedian?.sampleSize||0)+' exact active matches')));
       comparison.append(tile);
     }
     gradeOut.append(comparison);
