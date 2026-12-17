@@ -542,38 +542,35 @@ function render(item) {
   const listingFields = [
     ['Condition', item.condition], ['Seller', item.seller],
     ['Item location', item.location], ['Shipping', money(item.shipping)],
+  ];
+  const metricFields = [
     ['Estimated quantity sold', item.soldQuantity == null ? '' : item.soldQuantity.toLocaleString()],
     ['Seller feedback', item.feedback == null ? '' : item.feedback + '%'],
   ];
   if (isTradingCardListing(item)) {
     if (item.grading?.company || item.grading?.grade) {
       const declaredGrade = [item.grading.company, item.grading.grade].filter(Boolean).join(' ');
-      listingFields.splice(1, 0, ['Seller-declared grade', declaredGrade]);
+      metricFields.push(['Seller-declared grade', declaredGrade]);
     }
     if (item.grading?.certificationNumber) {
-      listingFields.splice(item.grading?.company || item.grading?.grade ? 2 : 1, 0,
-        ['Certification number', item.grading.certificationNumber]);
+      listingFields.push(['Certification number', item.grading.certificationNumber]);
     }
   }
   for (const [label, value] of listingFields) if (value) {
-    const emphasized = label === 'Seller feedback' || label === 'Estimated quantity sold';
-    const term = iconText(detailIcons[label], label, 'detail-term');
-    const data = element('dd', value);
-    if (emphasized) {
-      term.classList.add('detail-highlight');
-      data.classList.add('detail-highlight');
-    }
-    if (label === 'Seller-declared grade') {
-      term.classList.add('detail-grade-highlight');
-      data.classList.add('detail-grade-highlight');
-    }
-    if (label === 'Estimated quantity sold') {
-      term.classList.add('detail-sold');
-      data.classList.add('detail-sold');
-    }
-    fields.append(term, data);
+    fields.append(iconText(detailIcons[label], label, 'detail-term'), element('dd', value));
   }
   details.append(fields);
+
+  const metrics = element('div', '', 'listing-metrics');
+  for (const [label, value] of metricFields) if (value) {
+    const metric = element('div', '', 'listing-metric');
+    if (label === 'Estimated quantity sold') metric.classList.add('listing-metric--sold');
+    if (label === 'Seller feedback') metric.classList.add('listing-metric--feedback');
+    if (label === 'Seller-declared grade') metric.classList.add('listing-metric--grade');
+    metric.append(iconText(detailIcons[label], label, 'listing-metric-label'), element('strong', value));
+    metrics.append(metric);
+  }
+  if (metrics.childElementCount) details.append(metrics);
   appendCompatibleVehicles(details, item.compatibleVehicles);
   if (item.vehicleFitment?.length) {
     const fitment = element('section', '', 'fitment-panel');
