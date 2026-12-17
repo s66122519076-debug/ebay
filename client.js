@@ -1637,6 +1637,10 @@ function buildCardResearchPanel() {
     .card-research summary{cursor:pointer;color:#353831;font-weight:600}
     .card-research a{color:#576a00!important;text-decoration:underline}
     .card-research .cr-warning{border-left:3px solid #9aab3b;padding:8px 12px;background:#f1f2e6;color:#484e32!important;font-size:13px}
+    .card-research .cr-identity-notice{margin:16px 0 0;padding:14px 18px;border:1px solid #e5d297;border-left:5px solid #b88a16;border-radius:6px;background:#fff7df;color:#614600!important;font-size:15px;line-height:1.5}
+    .card-research .cr-identity-notice strong{display:block;font-size:17px;font-weight:700;color:inherit;margin-bottom:3px}
+    .card-research .cr-identity-notice[data-kind="custom"]{border-color:#efb4b4;border-left-color:#dc2626;background:#fdecec;color:#991b1b!important}
+    .card-research .cr-identity-notice[data-kind="review"],.card-research .cr-identity-notice[data-kind="manual"]{border-color:#d9dad5;border-left-color:#87917c;background:#f1f2ed;color:#454b40!important}
     .card-research .cr-confirm:not([hidden]){display:flex;align-items:center;gap:8px;margin:10px 0}
     .card-research .cr-confirm input{width:18px;height:18px;flex:none}
     .card-research .cr-confirm[hidden]{display:none!important}
@@ -1768,18 +1772,22 @@ function buildCardResearchPanel() {
   const cardCategory=select(fields,'Card category',['CCG individual cards','Sports trading card singles','Non-sport trading card singles']);
   const currency=select(fields,'Currency',['USD','THB','GBP','EUR','AUD','CAD']);
   let listingClassification='manual';
-  const identityNotice=element('p','','cr-warning');identityNotice.setAttribute('aria-live','polite');
+  const identityNotice=element('div','','cr-identity-notice');identityNotice.setAttribute('aria-live','polite');
+  identityNotice.tabIndex=-1;
   const confirmLabel=element('label','','cr-confirm');
   const identityConfirmed=element('input');identityConfirmed.type='checkbox';
   confirmLabel.append(identityConfirmed,document.createTextNode(' I verified the card identity and edition against the listing.'));
   editDetails.append(identityNotice,confirmLabel);
   function updateIdentityNotice(){
     const custom=listingClassification==='custom';
-    identityNotice.textContent=custom
-      ? 'Custom or replica wording detected. Authentic-card PSA comparisons are disabled for this listing.'
+    identityNotice.dataset.kind=listingClassification;
+    const heading=custom?'⚠ Custom / Replica detected':listingClassification==='uncertain'?'⚠ Card identity unclear':'Verify card details';
+    const message=custom
+      ? 'This listing may be a custom or replica card. PSA price comparison is disabled for this listing.'
       : listingClassification==='uncertain'
-        ? 'Card type or edition is unclear. Verify the exact card before comparing prices.'
-        : 'Listing information cannot confirm authenticity. Verify the card name, set and number before comparing.';
+        ? 'Verify the exact card and edition before comparing prices.'
+        : 'Listing information cannot confirm authenticity. Check the name, set and number before comparing.';
+    identityNotice.replaceChildren(element('strong',heading),element('span',message));
     confirmLabel.hidden=custom;
   }
   updateIdentityNotice();
@@ -1838,7 +1846,7 @@ function buildCardResearchPanel() {
   const money=n=>n==null?'—':Number(n).toFixed(2)+' '+currency.value;
   const metric=(parent,label,value)=>{const box=element('div','','cr-metric');box.append(element('small',label),element('strong',String(value)));parent.append(box);};
   const marketButton=action(gradeActions,'Search grade prices',async()=>{
-    if(listingClassification==='custom'){identifyStatus.hidden=false;identifyStatus.textContent='Authentic-card PSA comparisons are disabled for custom or replica listings.';return;}
+    if(listingClassification==='custom'){identifyStatus.hidden=true;identityNotice.focus();return;}
     if(!valid()){identifyStatus.hidden=false;identifyStatus.textContent='Enter card name, set and card number first.';name.focus();return;}
     if(listingClassification==='uncertain'&&!identityConfirmed.checked){identifyStatus.hidden=false;identifyStatus.textContent='Verify the card details before searching grade prices.';identityConfirmed.focus();return;}
     identifyStatus.hidden=true;marketButton.disabled=true;gradeOut.replaceChildren(element('p','Searching eBay…'));
