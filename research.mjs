@@ -62,6 +62,7 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
     // strict title verification after the broader candidate search.
     const exactQuery = p.get('researchMode') === 'tcg'
       ? rawQuery.replace(/^share\s+(?=pok[eé]mon\b)/i, '').trim()
+          .replace(/บิกาจู|ปิกาจู|พิคาชู|ปิกาชู/gi, 'Pikachu')
       : rawQuery;
     const query = p.get('researchMode') === 'tcg'
       ? [...new Set(exactQuery.toLowerCase().match(/[a-z0-9]+/g) || [])]
