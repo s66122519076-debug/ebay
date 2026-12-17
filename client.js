@@ -1494,11 +1494,9 @@ function setupResearch() {
       const median = data.marketMedian;
       if (median?.value) {
         summary.append(element('span', 'Market median (Active listings): ' + median.value + ' ' + median.currency, 'market-median'));
-        summary.append(element('span', median.sampleSize + ' priced listings · up to 50 eBay results', 'market-sample'));
+        summary.append(element('span', 'Sample size: ' + median.sampleSize + ' listings', 'market-sample'));
         if (median.min != null && median.max != null)
           summary.append(element('span', 'Range: ' + median.min + '–' + median.max + ' ' + median.currency, 'market-range'));
-        if (median.checkedAt) summary.append(element('span', 'Checked ' + new Date(median.checkedAt).toLocaleString(), 'market-checked'));
-        summary.append(element('span', 'Calculated from active listings matching this keyword and selected filters. Different product variants may be included; this is a search-market reference, not an exact-SKU valuation.', 'note'));
       } else {
         summary.append(element('span', data.medianUnavailableReason ||
           'Market median unavailable: fewer than 5 priced active listings were found.', 'note'));
