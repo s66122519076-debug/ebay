@@ -720,7 +720,9 @@ if (process.argv.includes('--check-token')) {
           } else {
             marketParams.set('rawCondition', identity.cardCondition);
           }
-          const marketStats = await exactCardMarketSearch(marketParams);
+          const marketStats = identity.gradingStatus === 'Not specified'
+            ? { ready: false, missing: ['Grading status'], reason: 'The source listing does not clearly identify whether this card is raw or graded. No market median was calculated.' }
+            : await exactCardMarketSearch(marketParams);
           const comparable = marketStats.active?.items || [];
           const items = [exact, ...comparable].slice(0, 12);
           return json(res, 200, {
