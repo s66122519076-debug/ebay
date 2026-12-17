@@ -58,11 +58,17 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
     const market = p.get('market') || 'EBAY_US';
     if (!marketIds.has(market)) fail('Unsupported marketplace.');
     const rawQuery = (p.get('q') || '').trim();
-    // eBay listing pages can copy the nearby "Share" control together with a title.
-    // Remove that UI label only when it prefixes a Pokémon keyword search.
-    const query = p.get('researchMode') === 'tcg'
+    // Remove a copied eBay "Share" label, but preserve the original query for
+    // strict title verification after the broader candidate search.
+    const exactQuery = p.get('researchMode') === 'tcg'
       ? rawQuery.replace(/^share\s+(?=pok[eé]mon\b)/i, '').trim()
       : rawQuery;
+    const query = p.get('researchMode') === 'tcg'
+      ? [...new Set(exactQuery.toLowerCase().match(/[a-z0-9]+/g) || [])]
+          .filter(word => !new Set(['pokemon','holo','holographic','rare','gem','mt','mint','tcg','trading','card','cards']).has(word) &&
+            !/^(?:19|20)\\d{2}$/.test(word)).join(' ').slice(0, 100) || exactQuery
+      : exactQuery;
+    if (p.get('researchMode') === 'tcg') p.set('tcgExactQuery', exactQuery);
     if (query !== rawQuery) p.set('q', query);
     if (!image && (query.length < 2 || query.length > 120)) fail('Enter a keyword of 2–120 characters.');
     const limit = Number(p.get('limit') || 12);
