@@ -80,6 +80,7 @@ function showSummary(data) {
       summary.append(node('span', soldMedian.sampleSize + ' exact sold matches'));
     } else if (sold?.available) {
       summary.append(node('span', 'Sold median unavailable: ' + (soldMedian?.sampleSize || 0) + ' exact matches; minimum 5 required', 'note'));
+      if (sold.reason) summary.append(node('span', sold.reason, 'note'));
     } else {
       summary.append(node('span', 'Sold data unavailable: ' + (sold?.reason || 'eBay API access required.'), 'note'));
     }
