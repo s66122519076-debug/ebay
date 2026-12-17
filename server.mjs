@@ -477,6 +477,7 @@ async function insightsSalesSearch({ query, market, categoryId, identity, grade,
   const payload = await response.json();
   const rows = payload.itemSales || payload.itemSummaries || payload.items || [];
   const seen = new Set();
+  let excludedWithoutSpecifics = 0;
   const matches = rows.filter(row => {
     const id = String(row.itemId || row.legacyItemId || row.itemWebUrl || '');
     if (!id || seen.has(id)) return false;
@@ -484,7 +485,7 @@ async function insightsSalesSearch({ query, market, categoryId, identity, grade,
     const title = row.title || '';
     if (!title || /\b(?:lot|bundle|collection|assorted|proxy|replica|custom|reprint)\b/i.test(title)) return false;
     const soldAspects = row.localizedAspects || row.itemSpecifics || row.item?.localizedAspects || [];
-    if (!Array.isArray(soldAspects) || !soldAspects.length) return false;
+    if (!Array.isArray(soldAspects) || !soldAspects.length) { excludedWithoutSpecifics++; return false; }
     const normalizedAspects = soldAspects.map(a => ({
       name: a.name || a.attributeName || a.localizedName || '',
       value: a.value ?? a.valueName ?? a.localizedValue ?? '',
@@ -523,7 +524,13 @@ async function insightsSalesSearch({ query, market, categoryId, identity, grade,
       soldAt: row.lastSoldDate || row.itemEndDate || row.soldDate || null,
     };
   });
-  return { available: true, items: matches, total: rows.length };
+  return {
+    available: true, items: matches, total: rows.length,
+    excludedWithoutSpecifics,
+    reason: rows.length && !matches.length && excludedWithoutSpecifics
+      ? 'eBay returned sold listings without structured card specifics. They were excluded because exact identity could not be verified.'
+      : null,
+  };
 }
 
 async function exactCardMarketSearch(params) {
