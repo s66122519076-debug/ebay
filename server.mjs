@@ -426,9 +426,14 @@ function variantFromListingTitle(item, identity) {
 
 function resolveTcgCardNumber(identity, title) {
   const current = String(identity?.number || '').trim().match(/^(\d{1,4})(?:\s*\/\s*(\d{1,4}))?$/);
-  if (!current || current[2]) return identity;
-  const matches = [...String(title || '').matchAll(/\b(\d{1,4})\s*\/\s*(\d{1,4})\b/g)]
-    .filter(match => Number(match[1]) === Number(current[1]));
+  const titleNumbers = [...String(title || '').matchAll(/\b(\d{1,4})\s*\/\s*(\d{1,4})\b/g)];
+  if (!current) {
+    const unique = [...new Set(titleNumbers.map(match => Number(match[1]) + '/' + Number(match[2])))];
+    if (unique.length === 1) identity.number = unique[0];
+    return identity;
+  }
+  if (current[2]) return identity;
+  const matches = titleNumbers.filter(match => Number(match[1]) === Number(current[1]));
   const unique = [...new Set(matches.map(match => Number(match[1]) + '/' + Number(match[2])))];
   if (unique.length === 1) identity.number = unique[0];
   else if (unique.length > 1) identity.number = '';
