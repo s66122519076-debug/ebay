@@ -92,58 +92,56 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
     if (tcg) filters.push('conditionIds:{' + tcg + '}');
     else if (condition) filters.push('conditions:{' + condition + '}');
     if (min || max) filters.push('price:[' + (min || '*') + '..' + (max || '*') + ']');
+    const take = Number(p.get('take') || limit);
+    if (!Number.isInteger(take) || take < 1 || take > limit) fail('Invalid page size.');
     const items = [];
-    let cursor = offset, total = null, more = true, detailFailures = 0;
-    // Subconditions are returned by getItem, not by the search filter.
-    // Scan a bounded number of upstream pages and resume at the next candidate.
-    for (let batch = 0; batch < 1 && more && items.length < limit && cursor < 10000; batch++) {
-      const start = Math.floor(cursor / limit) * limit;
-      const skip = cursor - start;
-      const params = new URLSearchParams({ limit: String(limit), offset: String(start) });
-      if (!image) params.set('q', query);
-      if (category) params.set('category_ids', category);
-      if (!image && sort !== 'BEST_MATCH') params.set('sort', sort);
-      if (filters.length) params.set('filter', filters.join(','));
-      const payload = await browseGet('/buy/browse/v1/item_summary/' + (image ? 'search_by_image' : 'search') + '?' + params, market, image ? { image } : undefined);
-      const candidates = payload.itemSummaries || [];
-      total = Math.min(payload.total ?? start + candidates.length, 10000);
-      const shaped = candidates.map(item => shapeSummary(item, market));
-      if (!checks.length) {
-        items.push(...shaped.slice(skip, Math.min(limit, skip + cap - offset)));
-        cursor = start + skip + items.length;
-        more = cursor < total && cursor < cap;
-        break;
-      }
-      const details = new Array(shaped.length);
-      let next = skip;
-      await Promise.all(Array.from({ length: 4 }, async () => {
-        while (next < shaped.length) {
-          const i = next++, item = shaped[i];
-          try {
-            const id = candidates[i].itemId;
-            if (id) details[i] = await browseGet('/buy/browse/v1/item/' + encodeURIComponent(id), market);
-          } catch (error) {
-            // Never silently treat an API failure as a matching grade.
-            detailFailures++;
-            details[i] = null;
-          }
-        }
-      }));
+    let cursor = offset, total = null, detailFailures = 0, firstDetailError;
+    // Offsets refer to upstream candidates. A bounded scan can return a
+    // continuation even when no candidates matched this batch.
+    const upstreamLimit = checks.length ? 48 : limit;
+    const start = Math.floor(cursor / upstreamLimit) * upstreamLimit;
+    const skip = cursor - start;
+    const params = new URLSearchParams({ limit: String(upstreamLimit), offset: String(start) });
+    if (!image) params.set('q', query);
+    if (category) params.set('category_ids', category);
+    if (!image && sort !== 'BEST_MATCH') params.set('sort', sort);
+    if (filters.length) params.set('filter', filters.join(','));
+    const payload = await browseGet('/buy/browse/v1/item_summary/' + (image ? 'search_by_image' : 'search') + '?' + params, market, image ? { image } : undefined);
+    const candidates = payload.itemSummaries || [];
+    total = Math.min(payload.total ?? start + candidates.length, 10000);
+    const shaped = candidates.map(item => shapeSummary(item, market));
+    if (!checks.length) {
+      items.push(...shaped.slice(skip, Math.min(skip + take, skip + Math.max(0, cap - offset))));
+      cursor = start + skip + items.length;
+    } else {
       cursor = start + skip;
-      for (let i = skip; i < shaped.length && items.length < limit; i++) {
-        cursor = start + i + 1;
-        const detail = details[i];
-        if (!detail) continue;
-        const ds = detail.conditionDescriptors || [];
-        const matches = checks.every(check => ds.some(d => descriptorKind(d.name) === check.kind &&
-          (d.values || []).some(v => canonical(v.content) === canonical(check.name))));
-        if (matches) items.push({ ...shaped[i], conditionDescriptors: ds,
-          soldQuantity: shaped[i].soldQuantity ?? detail.estimatedAvailabilities?.[0]?.estimatedSoldQuantity });
+      // Fetch small groups so a full page stops further detail requests.
+      for (let i = skip; i < candidates.length && items.length < take; i += 6) {
+        const end = Math.min(i + 6, candidates.length);
+        const details = await Promise.all(candidates.slice(i, end).map(async candidate => {
+          try {
+            return candidate.itemId ? await browseGet('/buy/browse/v1/item/' + encodeURIComponent(candidate.itemId), market) : null;
+          } catch (error) {
+            detailFailures++;
+            firstDetailError ||= error;
+            return null;
+          }
+        }));
+        if (details.every(detail => !detail) && firstDetailError) throw firstDetailError;
+        for (let j = i; j < end && items.length < take; j++) {
+          cursor = start + j + 1;
+          const detail = details[j - i];
+          if (!detail) continue;
+          const ds = detail.conditionDescriptors || [];
+          const matches = checks.every(check => ds.some(d => descriptorKind(d.name) === check.kind &&
+            (d.values || []).some(v => canonical(v.content) === canonical(check.name))));
+          if (matches) items.push({ ...shaped[j], conditionDescriptors: ds,
+            soldQuantity: shaped[j].soldQuantity ?? detail.estimatedAvailabilities?.[0]?.estimatedSoldQuantity });
+        }
       }
-      more = cursor < total;
-      if (candidates.length <= skip) { more = false; break; }
     }
-    return { items, total: checks.length ? null : total, nextOffset: more && cursor < 10000 && (!checks.length || cursor < 10000) ? cursor : null,
+    const more = candidates.length > skip && cursor < total && cursor < 10000 && (checks.length > 0 || cursor < cap);
+    return { items, total: checks.length ? null : total, nextOffset: more ? cursor : null,
       marketMedian: marketMedian(items), scanned: checks.length ? cursor - offset : undefined, detailFailures };
   }
   return { policy, readImage, search };
