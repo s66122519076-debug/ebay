@@ -29,7 +29,6 @@ const dashboardStyles = await readFile(new URL('./dashboard.css', import.meta.ur
 const heroCar = Buffer.from((await readFile(new URL('./hero-car.webp.base64', import.meta.url), 'utf8')).trim(), 'base64');
 let cached;
 let pending;
-let marketplaceInsightsDisabledReason = null;
 
 function consumeEbayRequest() {
   const today = new Date().toISOString().slice(0, 10);
@@ -524,98 +523,6 @@ function medianSummary(items, currency, minimum = 5) {
   };
 }
 
-async function insightsSalesSearch({ query, market, categoryId, identity, grade, grader, rawCondition, currency }) {
-  if (marketplaceInsightsDisabledReason) {
-    return { available: false, reason: marketplaceInsightsDisabledReason, items: [] };
-  }
-  const now = new Date();
-  const from = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
-  const url = new URL(base + '/buy/marketplace_insights/v1_beta/item_sales/search');
-  url.searchParams.set('q', query);
-  url.searchParams.set('filter', 'lastSoldDate:[' + from.toISOString() + '..' + now.toISOString() + ']');
-  url.searchParams.set('category_ids', categoryId);
-  url.searchParams.set('limit', '100');
-  let response;
-  try {
-    consumeEbayRequest();
-    response = await fetch(url, {
-      headers: { Authorization: 'Bearer ' + await token(), 'X-EBAY-C-MARKETPLACE-ID': market },
-      signal: AbortSignal.timeout(12000),
-    });
-  } catch (error) {
-    return { available: false, reason: error.message || 'Sold search unavailable', items: [] };
-  }
-  if (!response.ok) {
-    const status = response.status;
-    await response.body?.cancel();
-    const reason = status === 403
-      ? 'eBay Marketplace Insights API access is not enabled for this developer account.'
-      : status === 404
-        ? 'eBay Marketplace Insights endpoint is unavailable for this account.'
-        : 'eBay Sold Listings request failed (HTTP ' + status + ').';
-    if (status === 403) marketplaceInsightsDisabledReason = reason;
-    return { available: false, reason, items: [] };
-  }
-  const payload = await response.json();
-  const rows = payload.itemSales || payload.itemSummaries || payload.items || [];
-  const seen = new Set();
-  let excludedWithoutSpecifics = 0;
-  const matches = rows.filter(row => {
-    const id = String(row.itemId || row.legacyItemId || row.itemWebUrl || '');
-    if (!id || seen.has(id)) return false;
-    seen.add(id);
-    const title = row.title || '';
-    if (!title || /\b(?:lot|bundle|collection|assorted|proxy|replica|custom|reprint)\b/i.test(title)) return false;
-    const soldAspects = row.localizedAspects || row.itemSpecifics || row.item?.localizedAspects || [];
-    if (!Array.isArray(soldAspects) || !soldAspects.length) { excludedWithoutSpecifics++; return false; }
-    const normalizedAspects = soldAspects.map(a => ({
-      name: a.name || a.attributeName || a.localizedName || '',
-      value: a.value ?? a.valueName ?? a.localizedValue ?? '',
-    }));
-    const soldIdentity = strictCardIdentity({
-      title,
-      cardAspects: normalizedAspects,
-      categoryId: String(row.categoryId || row.category?.categoryId || categoryId),
-      grading: extractSellerDeclaredGrading(title, normalizedAspects, row.condition),
-      condition: row.condition || '',
-      conditionDescriptors: row.conditionDescriptors || [],
-    });
-    if (!strictIdentityMatches(identity, soldIdentity)) return false;
-    if (grade) {
-      if (soldIdentity.gradingStatus !== 'Graded' || soldIdentity.grader.toUpperCase() !== grader ||
-          exactNormalize(soldIdentity.grade) !== exactNormalize(grade)) return false;
-    } else {
-      if (soldIdentity.gradingStatus !== 'Ungraded' ||
-          !rawCondition || exactNormalize(soldIdentity.cardCondition) !== exactNormalize(rawCondition)) return false;
-    }
-    const price = row.price || row.salePrice || row.lastSoldPrice;
-    const value = typeof price === 'object' ? price.value : price;
-    const code = typeof price === 'object' ? price.currency : row.currency;
-    const soldAt = row.lastSoldDate || row.itemEndDate || row.soldDate || '';
-    if (soldAt && new Date(soldAt).getTime() < from.getTime()) return false;
-    if (!value || !Number.isFinite(Number(value)) || code !== currency) return false;
-    return true;
-  }).map(row => {
-    const rawPrice = row.price || row.salePrice || row.lastSoldPrice;
-    const value = typeof rawPrice === 'object' ? rawPrice.value : rawPrice;
-    const code = typeof rawPrice === 'object' ? rawPrice.currency : row.currency;
-    return {
-      id: String(row.itemId || row.legacyItemId || ''),
-      title: row.title,
-      link: row.itemWebUrl || row.itemWebUrlForBuyItNow,
-      price: { value: Number(value), currency: code },
-      soldAt: row.lastSoldDate || row.itemEndDate || row.soldDate || null,
-    };
-  });
-  return {
-    available: true, items: matches, total: rows.length,
-    excludedWithoutSpecifics,
-    reason: rows.length && !matches.length && excludedWithoutSpecifics
-      ? 'eBay returned sold listings without structured card specifics. They were excluded because exact identity could not be verified.'
-      : null,
-  };
-}
-
 async function exactCardMarketSearch(params, options = {}) {
   const market = params.get('market') || 'EBAY_US';
   if (!marketIds.has(market)) throw new ApiError(400, 'Unsupported marketplace.');
@@ -663,12 +570,12 @@ async function exactCardMarketSearch(params, options = {}) {
   let structuredMatches = 0, titleMatches = 0;
   for (const searchQuery of queryVariants) {
     const normalizedQuery = searchQuery.toLowerCase().replace(/\s+/g, ' ').trim();
-    if (!normalizedQuery || seenQueries.has(normalizedQuery) || activeMatches.length >= 5) continue;
+    if (!normalizedQuery || seenQueries.has(normalizedQuery) || activeMatches.length >= 50) continue;
     seenQueries.add(normalizedQuery);
     const candidates = await searchItems({ query: searchQuery, market, categoryId, limit: candidateLimit });
     let next = 0;
     const workers = Array.from({ length: Math.min(4, candidates.items.length) }, async () => {
-      while (next < candidates.items.length && activeMatches.length < 5) {
+      while (next < candidates.items.length && activeMatches.length < 50) {
         const index = next++;
         const candidate = candidates.items[index];
         if (!candidate.id || excludedIds.has(String(candidate.id)) || seen.has(candidate.id)) continue;
@@ -692,6 +599,7 @@ async function exactCardMarketSearch(params, options = {}) {
             matchType = 'structured';
           }
           if (detail.price?.currency !== currency || !Number.isFinite(Number(detail.price?.value))) continue;
+          if (activeMatches.length >= 50) continue;
           if (matchType === 'structured') structuredMatches++;
           else if (matchType === 'title') titleMatches++;
           activeMatches.push(detail);
@@ -703,28 +611,12 @@ async function exactCardMarketSearch(params, options = {}) {
     await Promise.all(workers);
   }
   const active = medianSummary(activeMatches, currency, 5);
-  const soldQuery = [
-    identity.cardName, identity.set, identity.number, identity.language, identity.variant,
-    group === 'graded' ? grader + ' ' + grade : rawCondition,
-  ].join(' ').slice(0, 120);
-  const soldSearch = await insightsSalesSearch({
-    query: soldQuery, market, categoryId, identity, grade, grader, rawCondition, currency,
-  });
-  const sold = {
-    available: soldSearch.available,
-    items: soldSearch.items || [],
-    median: soldSearch.available ? medianSummary(soldSearch.items, currency, 5) : null,
-    sampleSize: (soldSearch.items || []).length,
-    minimumSampleSize: 5,
-    reason: soldSearch.reason || null,
-  };
   return {
     ready: true,
     matchingMethod: titleMatches ? 'structured-and-title-verified' : 'structured-exact-match',
-    marketSource: 'sold-median-primary-active-median-secondary',
+    marketSource: 'active-listings',
     minimumSampleSize: 5,
     identity, gradeGroup: group, grader, grade, rawCondition,
-    sold,
     active: { available: true, items: activeMatches, median: active,
       structuredMatches, titleMatches },
   };
@@ -883,11 +775,9 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
         group.activeMedian = fallbackMedian;
         group.stats = { active: { structuredMatches: 0, titleMatches: 0 } };
         const fallbackComparison = {
-          status: fallbackMedian.value ? 'active-fallback' : 'insufficient-sample',
+          status: fallbackMedian.value ? 'ready' : 'insufficient-sample',
           primarySource: fallbackMedian.value ? 'active' : 'none',
           median: fallbackMedian.value ? fallbackMedian : null,
-          sold: { available: false, median: null, sampleSize: 0, minimumSampleSize: 5,
-            reason: 'Sold market data could not be retrieved for this card.' },
           active: { available: true, median: fallbackMedian.value ? fallbackMedian : null,
             sampleSize: fallbackMedian.sampleSize, minimumSampleSize: 5,
             min: fallbackMedian.min, max: fallbackMedian.max, currency },
@@ -901,7 +791,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
             gradeGroup === 'graded' ? grader + ' ' + grade : rawCondition,
           ].filter(Boolean).join(' · '),
           reason: fallbackMedian.value ? null
-            : 'Only ' + fallbackMedian.sampleSize + ' matching active listings; 5 are required',
+            : 'Only ' + fallbackMedian.sampleSize + ' exact active listings; 5 are required',
         };
         group.records.forEach(record => {
           byItem[String(record.detail.id || record.candidate.id)] = fallbackComparison;
@@ -921,49 +811,32 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
         identity.cardName, identity.set, '#' + identity.number, identity.language, identity.variant,
         gradeGroup === 'graded' ? grader + ' ' + grade : rawCondition,
       ].filter(Boolean).join(' · ');
-      const sold = stats.sold || {
-        available: false, items: [], median: null, sampleSize: 0, minimumSampleSize: 5,
-        reason: 'Sold market data is unavailable.',
-      };
-      const soldMedian = sold.median?.value ? sold.median : null;
-      const activeMedianReady = activeMedian.value ? activeMedian : null;
-      const primaryMedian = soldMedian || activeMedianReady;
-      const primarySource = soldMedian ? 'sold' : activeMedianReady ? 'active' : 'none';
+      const primaryMedian = activeMedian.value ? activeMedian : null;
       const comparison = {
-        status: soldMedian ? 'ready' : activeMedianReady ? 'active-fallback' : 'insufficient-sample',
-        primarySource,
+        status: primaryMedian ? 'ready' : 'insufficient-sample',
+        primarySource: primaryMedian ? 'active' : 'none',
         median: primaryMedian,
-        sold: {
-          available: Boolean(sold.available),
-          median: soldMedian,
-          sampleSize: Number(sold.sampleSize || 0),
-          minimumSampleSize: 5,
-          reason: sold.reason || (sold.available && !soldMedian
-            ? 'Only ' + (sold.sampleSize || 0) + ' exact sold matches; 5 are required.'
-            : null),
-        },
         active: {
           available: true,
-          median: activeMedianReady,
+          median: primaryMedian,
           sampleSize: activeMedian.sampleSize,
           minimumSampleSize: 5,
           min: activeMedian.min,
           max: activeMedian.max,
           currency,
         },
-        sampleSize: primaryMedian?.sampleSize || activeMedian.sampleSize,
+        sampleSize: activeMedian.sampleSize,
         minimumSampleSize: 5,
-        min: primaryMedian?.min || activeMedian.min,
-        max: primaryMedian?.max || activeMedian.max,
+        min: activeMedian.min,
+        max: activeMedian.max,
         currency,
         identityLabel,
-        reason: primaryMedian ? null : (sold.reason ||
-          'Only ' + activeMedian.sampleSize + ' matching active listings; 5 are required'),
+        reason: primaryMedian ? null :
+          'Only ' + activeMedian.sampleSize + ' exact active listings; 5 are required',
       };
 
       group.activeItems = activeItems;
       group.activeMedian = activeMedian;
-      group.soldMedian = soldMedian;
       group.stats = stats;
       group.identityLabel = identityLabel;
       group.records.forEach(record => {
@@ -993,44 +866,37 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
   }
 
   const activeMedian = primaryGroup.activeMedian;
-  const soldMedian = primaryGroup.soldMedian;
-  const primaryMedian = soldMedian || (activeMedian?.value ? activeMedian : null);
-  const primarySource = soldMedian ? 'sold' : primaryMedian ? 'active' : 'none';
+  const primaryMedian = activeMedian?.value ? activeMedian : null;
   const comparisonItemIds = primaryGroup.activeItems.map(item => String(item.id)).filter(Boolean);
   return {
     ready: true,
     matchingMethod: primaryGroup.stats?.active?.titleMatches
       ? 'structured-and-title-verified' : 'structured-exact-match',
-    marketSource: 'sold-median-primary-active-median-secondary',
+    marketSource: 'active-listings',
     minimumSampleSize: 5,
     identity: primaryGroup.identity,
     gradeGroup: primaryGroup.gradeGroup,
     grader: primaryGroup.grader,
     grade: primaryGroup.grade,
     rawCondition: primaryGroup.rawCondition,
-    sold: primaryGroup.stats?.sold || {
-      available: false, items: [], median: null, sampleSize: 0,
-      minimumSampleSize: 5, reason: 'Sold market data is unavailable.',
-    },
     active: {
       available: true,
       items: primaryGroup.activeItems,
-      median: activeMedian?.value ? activeMedian : null,
+      median: primaryMedian,
       sampleSize: activeMedian?.sampleSize || 0,
       minimumSampleSize: 5,
       structuredMatches: primaryGroup.stats?.active?.structuredMatches || 0,
       titleMatches: primaryGroup.stats?.active?.titleMatches || 0,
     },
     comparisonMedian: primaryMedian,
-    comparisonSource: primarySource,
+    comparisonSource: primaryMedian ? 'active' : 'none',
     comparisonItemIds,
     identityLabel: primaryGroup.identityLabel,
     anchorItemId: primaryId,
     anchorTitle: candidates[0]?.title || '',
     byItem,
     reason: primaryMedian ? null
-      : (primaryGroup.stats?.sold?.reason ||
-        'Only ' + (activeMedian?.sampleSize || 0) + ' matching active listings were verified. At least 5 are required for a market median.'),
+      : 'Only ' + (activeMedian?.sampleSize || 0) + ' exact active listings; at least 5 are required for a market median.',
   };
 }
 async function enrichListingMetrics(items, market, concurrency = 4) {
