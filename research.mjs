@@ -61,7 +61,7 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
     // eBay listing pages can copy the nearby "Share" control together with a title.
     // Remove that UI label only when it prefixes a Pokémon keyword search.
     const query = p.get('researchMode') === 'tcg'
-      ? rawQuery.replace(/^share\\s+(?=pok[eé]mon\\b)/i, '').trim()
+      ? rawQuery.replace(/^share\s+(?=pok[eé]mon\b)/i, '').trim()
       : rawQuery;
     if (query !== rawQuery) p.set('q', query);
     if (!image && (query.length < 2 || query.length > 120)) fail('Enter a keyword of 2–120 characters.');
