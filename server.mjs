@@ -610,7 +610,7 @@ async function exactCardMarketSearch(params, options = {}) {
 // the anchor, then calculate an Active-only median from listings that match
 // every structured card identity and condition field.
 async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
-  const candidates = (items || []).slice(0, 8);
+  const candidates = (items || []).slice(0, 12);
   const bundlePattern = /\b(?:lot|bundle|collection|assorted|various|booster|sealed|pack|box|tin|bulk|you pick|choose your card|master set|complete set|set of|multiple cards)\b/i;
   let lastMissing = [];
   for (const candidate of candidates) {
@@ -668,6 +668,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
     ].filter(Boolean).join(' · ');
     return {
       ...stats,
+      selectedCategoryId,
       identityLabel,
       anchorTitle: detail.title,
       reason: median?.value ? null
