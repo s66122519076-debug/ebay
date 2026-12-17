@@ -610,7 +610,7 @@ async function exactCardMarketSearch(params, options = {}) {
     });
     await Promise.all(workers);
   }
-  const active = medianSummary(activeMatches, currency, 5);
+  const active = medianSummary(activeMatches, currency, 1);
   return {
     ready: true,
     matchingMethod: titleMatches ? 'structured-and-title-verified' : 'structured-exact-match',
@@ -643,7 +643,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
 
       if (bundlePattern.test(candidate.title || '')) {
         byItem[itemId] = {
-          status: 'excluded', sampleSize: 0, minimumSampleSize: 5,
+          status: 'excluded', sampleSize: 0, minimumSampleSize: 1,
           reason: 'Bundle or multi-card listing excluded',
         };
         continue;
@@ -656,7 +656,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
         });
       } catch {
         byItem[itemId] = {
-          status: 'unavailable', sampleSize: 0, minimumSampleSize: 5,
+          status: 'unavailable', sampleSize: 0, minimumSampleSize: 1,
           reason: 'Could not verify this listing on eBay',
         };
         continue;
@@ -666,14 +666,14 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
       const missing = strictIdentityMissing(identity);
       if (missing.length) {
         byItem[itemId] = {
-          status: 'identity-incomplete', sampleSize: 0, minimumSampleSize: 5,
+          status: 'identity-incomplete', sampleSize: 0, minimumSampleSize: 1,
           reason: 'Card details are incomplete',
         };
         continue;
       }
       if (!/^\d{1,12}$/.test(identity.categoryId)) {
         byItem[itemId] = {
-          status: 'identity-incomplete', sampleSize: 0, minimumSampleSize: 5,
+          status: 'identity-incomplete', sampleSize: 0, minimumSampleSize: 1,
           reason: 'Card category could not be verified',
         };
         continue;
@@ -683,7 +683,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
         : identity.gradingStatus === 'Ungraded' ? 'raw' : '';
       if (!gradeGroup) {
         byItem[itemId] = {
-          status: 'identity-incomplete', sampleSize: 0, minimumSampleSize: 5,
+          status: 'identity-incomplete', sampleSize: 0, minimumSampleSize: 1,
           reason: 'Grading status could not be verified',
         };
         continue;
@@ -696,14 +696,14 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
           (!['PSA','BGS','CGC','SGC'].includes(grader) ||
            !/^(?:10|9|8|7|6|5|4|3|2|1)(?:\.5)?$/.test(grade))) {
         byItem[itemId] = {
-          status: 'identity-incomplete', sampleSize: 0, minimumSampleSize: 5,
+          status: 'identity-incomplete', sampleSize: 0, minimumSampleSize: 1,
           reason: 'Grading company or grade could not be verified',
         };
         continue;
       }
       if (gradeGroup === 'raw' && !rawCondition) {
         byItem[itemId] = {
-          status: 'identity-incomplete', sampleSize: 0, minimumSampleSize: 5,
+          status: 'identity-incomplete', sampleSize: 0, minimumSampleSize: 1,
           reason: 'Raw card condition could not be verified',
         };
         continue;
@@ -712,7 +712,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
       const currency = String(detail.price?.currency || '').toUpperCase();
       if (!currency || !Number.isFinite(Number(detail.price?.value))) {
         byItem[itemId] = {
-          status: 'unavailable', sampleSize: 0, minimumSampleSize: 5,
+          status: 'unavailable', sampleSize: 0, minimumSampleSize: 1,
           reason: 'Listing price is unavailable',
         };
         continue;
@@ -732,7 +732,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
       }
       entry.records.push({ candidate, detail });
       groupByItemId.set(itemId, groupKey);
-      byItem[itemId] = { status: 'pending', sampleSize: 0, minimumSampleSize: 5 };
+      byItem[itemId] = { status: 'pending', sampleSize: 0, minimumSampleSize: 1 };
     }
   });
   await Promise.all(detailWorkers);
@@ -770,7 +770,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
         // The visible, identity-verified listings remain a valid sample. Use
         // them if they meet the minimum; never mix in unverified listings.
         const fallbackItems = group.records.map(record => record.detail);
-        const fallbackMedian = medianSummary(fallbackItems, currency, 5);
+        const fallbackMedian = medianSummary(fallbackItems, currency, 1);
         group.activeItems = fallbackItems;
         group.activeMedian = fallbackMedian;
         group.stats = { active: { structuredMatches: 0, titleMatches: 0 } };
@@ -779,10 +779,10 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
           primarySource: fallbackMedian.value ? 'active' : 'none',
           median: fallbackMedian.value ? fallbackMedian : null,
           active: { available: true, median: fallbackMedian.value ? fallbackMedian : null,
-            sampleSize: fallbackMedian.sampleSize, minimumSampleSize: 5,
+            sampleSize: fallbackMedian.sampleSize, minimumSampleSize: 1,
             min: fallbackMedian.min, max: fallbackMedian.max, currency },
           sampleSize: fallbackMedian.sampleSize,
-          minimumSampleSize: 5,
+          minimumSampleSize: 1,
           min: fallbackMedian.min,
           max: fallbackMedian.max,
           currency,
@@ -806,7 +806,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
             Number.isFinite(Number(row.price.value))) uniqueItems.set(id, row);
       }
       const activeItems = [...uniqueItems.values()];
-      const activeMedian = medianSummary(activeItems, currency, 5);
+      const activeMedian = medianSummary(activeItems, currency, 1);
       const identityLabel = [
         identity.cardName, identity.set, '#' + identity.number, identity.language, identity.variant,
         gradeGroup === 'graded' ? grader + ' ' + grade : rawCondition,
@@ -820,13 +820,13 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
           available: true,
           median: primaryMedian,
           sampleSize: activeMedian.sampleSize,
-          minimumSampleSize: 5,
+          minimumSampleSize: 1,
           min: activeMedian.min,
           max: activeMedian.max,
           currency,
         },
         sampleSize: activeMedian.sampleSize,
-        minimumSampleSize: 5,
+        minimumSampleSize: 1,
         min: activeMedian.min,
         max: activeMedian.max,
         currency,
@@ -873,7 +873,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
     matchingMethod: primaryGroup.stats?.active?.titleMatches
       ? 'structured-and-title-verified' : 'structured-exact-match',
     marketSource: 'active-listings',
-    minimumSampleSize: 5,
+    minimumSampleSize: 1,
     identity: primaryGroup.identity,
     gradeGroup: primaryGroup.gradeGroup,
     grader: primaryGroup.grader,
@@ -884,7 +884,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
       items: primaryGroup.activeItems,
       median: primaryMedian,
       sampleSize: activeMedian?.sampleSize || 0,
-      minimumSampleSize: 5,
+      minimumSampleSize: 1,
       structuredMatches: primaryGroup.stats?.active?.structuredMatches || 0,
       titleMatches: primaryGroup.stats?.active?.titleMatches || 0,
     },
