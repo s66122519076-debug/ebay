@@ -1573,6 +1573,16 @@ function setupResearch() {
   return { clearImage, navigationFilters, restoreNavigationFilters, restorePage, runKeyword: (query, market) => start(market, '', query) };
 }
 
+// Listing wording can flag custom cards, but cannot authenticate a physical card.
+function classifyCardListing(title, aspects = []) {
+  const text = [title, ...aspects.filter(a => /^(parallel|variety|features|card type)$/i.test(a.name || '')).map(a => a.value)].join(' ');
+  if (/\b(custom(?:\s+made|\s+art|\s+card)?|proxy|replica|reproduction|unofficial|fake|counterfeit|fan[ -]?made)\b/i.test(text)) {
+    return 'custom';
+  }
+  if (/\b(reprint|metal|lot|bundle|mystery|assorted|choose your|pick your|digital|proxy)\b/i.test(text)) return 'uncertain';
+  return 'review';
+}
+
 // Card research uses active Browse listings and explicitly labelled user-recorded sales.
 function buildCardResearchPanel() {
   const panel = element('section', '', 'card-research');
@@ -1627,6 +1637,9 @@ function buildCardResearchPanel() {
     .card-research summary{cursor:pointer;color:#353831;font-weight:600}
     .card-research a{color:#576a00!important;text-decoration:underline}
     .card-research .cr-warning{border-left:3px solid #9aab3b;padding:8px 12px;background:#f1f2e6;color:#484e32!important;font-size:13px}
+    .card-research .cr-confirm:not([hidden]){display:flex;align-items:center;gap:8px;margin:10px 0}
+    .card-research .cr-confirm input{width:18px;height:18px;flex:none}
+    .card-research .cr-confirm[hidden]{display:none!important}
     @media(max-width:850px){.card-research .cr-fields,.card-research .cr-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.card-research .cr-metric:nth-child(2){border-right:0}}
     @media(max-width:700px){.feature-tabs:has([data-feature-page="cards"]){grid-template-columns:repeat(2,minmax(0,1fr))}.card-research .cr-grade-grid{grid-template-columns:1fr}.card-research .cr-grade-tile{border-right:0;border-bottom:1px solid #d9dad5}.card-research .cr-grade-tile:last-child{border-bottom:0}.card-research .cr-section{padding:15px}}
     @media(max-width:420px){.card-research .cr-fields{grid-template-columns:1fr}}
@@ -1673,6 +1686,9 @@ function buildCardResearchPanel() {
       if(data.price)overviewText.append(element('span',data.price.value+' '+data.price.currency,'cr-listed-price'));
       overview.append(overviewText);overview.hidden=false;
       const aspects=data.cardAspects||[];
+      listingClassification=classifyCardListing(data.title||'',aspects);
+      identityConfirmed.checked=false;
+      updateIdentityNotice();
       const find=pattern=>aspects.find(a=>pattern.test(a.name))?.value||'';
       let cardName=find(/^(character|card name)$/i),cardSet=find(/^(set|set name)$/i),cardNumber=find(/^card number$/i);
       // Some listings omit item specifics. Infer only from a recognizable set and number.
@@ -1685,10 +1701,15 @@ function buildCardResearchPanel() {
         if(!cardSet)cardSet=knownSet[0];
         if(!cardNumber)cardNumber=numbered[1];
       }
+      if(listingClassification==='review'&&(!cardName||!cardSet||!cardNumber||/[,;|]/.test(cardName))){
+        listingClassification='uncertain';
+      }
+      if(listingClassification==='custom'){cardName='';cardSet='';cardNumber='';}
+      updateIdentityNotice();
       name.value=cardName;set.value=cardSet;number.value=cardNumber;
       const lang=find(/^language$/i);
       language.value=lang?([...language.options].find(o=>o.value.toLowerCase()===lang.toLowerCase())?.value||'Other'):'Other';
-      variant.value=find(/^(parallel|variety|features)$/i);
+      variant.value=listingClassification==='custom'?'':find(/^(parallel|variety|features)$/i);
       const categoryText=String(data.categoryPath||'');
       if(/non.sport/i.test(categoryText)||String(data.categoryId)==='183050')cardCategory.value='Non-sport trading card singles';
       else if(/sports? trading card/i.test(categoryText)||String(data.categoryId)==='261328')cardCategory.value='Sports trading card singles';
@@ -1709,14 +1730,18 @@ function buildCardResearchPanel() {
       }
       lookupStatus.textContent=detected?'Detected grade: '+detected[1].toUpperCase()+' '+detected[2]:'';
       refresh();
-      if(valid()&&!marketButton.disabled)marketButton.click();
-      else if(!valid()){lookupStatus.textContent+=' Complete the missing card name, set or number to search grades.';}
+      if(valid()&&listingClassification==='review'&&!marketButton.disabled)marketButton.click();
+      else if(!valid()&&listingClassification!=='custom'){lookupStatus.textContent+=' Complete the missing card name, set or number to search grades.';}
     }catch(error){if(version===lookupVersion)lookupStatus.textContent=error.message;}
     finally{if(version===lookupVersion)lookupButton.disabled=false;}
   }
   listingInput.addEventListener('input',()=>{
     selectedBrowseId='';
     overview.hidden=true;
+    listingClassification='manual';identityConfirmed.checked=false;updateIdentityNotice();
+    name.value='';set.value='';number.value='';variant.value='';
+    gradeOut.replaceChildren();
+    lookupStatus.textContent='';
     ++lookupVersion;clearTimeout(lookupTimer);lookupButton.disabled=false;
     const value=listingInput.value.trim();
     if(/^\d{9,15}$/.test(value)||/^https?:\/\/(?:[a-z0-9-]+\.)?ebay\.[a-z.]+\/itm\//i.test(value)){
@@ -1742,6 +1767,22 @@ function buildCardResearchPanel() {
   const variant=field(fields,'Variant / print','text','Holo, 1st edition, etc.');
   const cardCategory=select(fields,'Card category',['CCG individual cards','Sports trading card singles','Non-sport trading card singles']);
   const currency=select(fields,'Currency',['USD','THB','GBP','EUR','AUD','CAD']);
+  let listingClassification='manual';
+  const identityNotice=element('p','','cr-warning');identityNotice.setAttribute('aria-live','polite');
+  const confirmLabel=element('label','','cr-confirm');
+  const identityConfirmed=element('input');identityConfirmed.type='checkbox';
+  confirmLabel.append(identityConfirmed,document.createTextNode(' I verified the card identity and edition against the listing.'));
+  editDetails.append(identityNotice,confirmLabel);
+  function updateIdentityNotice(){
+    const custom=listingClassification==='custom';
+    identityNotice.textContent=custom
+      ? 'Custom or replica wording detected. Authentic-card PSA comparisons are disabled for this listing.'
+      : listingClassification==='uncertain'
+        ? 'Card type or edition is unclear. Verify the exact card before comparing prices.'
+        : 'Listing information cannot confirm authenticity. Verify the card name, set and number before comparing.';
+    confirmLabel.hidden=custom;
+  }
+  updateIdentityNotice();
   let activeCurrency=currency.value, pendingCurrency='';
   const exchangeRates=new Map();
   function exchangeRate(from,to,seen=new Set()){
@@ -1787,7 +1828,7 @@ function buildCardResearchPanel() {
     rateInput.setCustomValidity('');rateLabel.hidden=false;rateApply.hidden=false;rateCancel.hidden=false;ratePanel.hidden=false;rateInput.focus();
   });
   const identifyStatus=element('p','','cr-warning'); identifyStatus.hidden=true; identity.append(identifyStatus);
-  const key=()=>JSON.stringify([name.value,set.value,number.value,language.value,variant.value,cardCategory.value,currency.value].map(v=>v.trim().toLowerCase()));
+  const key=()=>JSON.stringify([name.value,set.value,number.value,language.value,variant.value,cardCategory.value,currency.value,listingClassification,String(identityConfirmed.checked)].map(v=>v.trim().toLowerCase()));
   const valid=()=>[name,set,number].every(x=>x.value.trim());
   const grade=makeSection('2 · Grade comparison');
   const gradeActions=element('div','','cr-actions');grade.append(gradeActions);
@@ -1797,7 +1838,9 @@ function buildCardResearchPanel() {
   const money=n=>n==null?'—':Number(n).toFixed(2)+' '+currency.value;
   const metric=(parent,label,value)=>{const box=element('div','','cr-metric');box.append(element('small',label),element('strong',String(value)));parent.append(box);};
   const marketButton=action(gradeActions,'Search grade prices',async()=>{
+    if(listingClassification==='custom'){identifyStatus.hidden=false;identifyStatus.textContent='Authentic-card PSA comparisons are disabled for custom or replica listings.';return;}
     if(!valid()){identifyStatus.hidden=false;identifyStatus.textContent='Enter card name, set and card number first.';name.focus();return;}
+    if(listingClassification==='uncertain'&&!identityConfirmed.checked){identifyStatus.hidden=false;identifyStatus.textContent='Verify the card details before searching grade prices.';identityConfirmed.focus();return;}
     identifyStatus.hidden=true;marketButton.disabled=true;gradeOut.replaceChildren(element('p','Searching eBay…'));
     const requestKey=key(), selectedCurrency=activeCurrency;
     const market=marketplace.value, query=[name.value,set.value,number.value,language.value,variant.value].filter(Boolean).join(' ').slice(0,120);
@@ -1814,7 +1857,7 @@ function buildCardResearchPanel() {
           const identityMatch=title.includes(name.value.trim().toLowerCase())&&title.includes(numberToken);
           const detected=title.match(/\b(psa|bgs|cgc|sgc)\s*([0-9]+(?:\.[0-9]+)?)\b/i);
           const gradeMatch=g?detected?.[1].toLowerCase()==='psa'&&detected?.[2]===g:!detected;
-          return identityMatch&&gradeMatch&&exchangeRate(item.price?.currency,selectedCurrency)!=null&&Number.isFinite(Number(item.price?.value));
+          return classifyCardListing(item.title||'')==='review'&&identityMatch&&gradeMatch&&exchangeRate(item.price?.currency,selectedCurrency)!=null&&Number.isFinite(Number(item.price?.value));
         });
         results.push({label,items:matches,total:data.total});
       }catch(error){results.push({label,error:error.message,items:[]});}
@@ -1871,7 +1914,10 @@ function buildCardResearchPanel() {
   }
   pf.addEventListener('input',calculate);
   const refresh=()=>{identifyStatus.hidden=true;gradeOut.replaceChildren();calculate();};
-  identity.addEventListener('input',refresh);identity.addEventListener('change',refresh);
+  identity.addEventListener('input',event=>{
+    if(fields.contains(event.target)&&event.target!==currency)identityConfirmed.checked=false;
+    refresh();
+  });identity.addEventListener('change',refresh);
   calculate();
   return panel;
 }
