@@ -778,10 +778,12 @@ async function loadSimilar(item) {
     const data = await fetchKeywordResults(params, '/api/similar');
     const items = data.items || [];
     similarItems = items;
-    similarMedian = data.marketMedian;
+    similarMedian = null;
     renderSortedSimilar();
-    renderMarketSummary(data.marketMedian, item.price);
-    similarStatus.textContent = items.length ? 'The median is based on current asking prices from ' + (data.marketMedian?.sampleSize || 0) + ' similar listings, not completed sales.' : 'No similar listings were found in this marketplace.';
+    renderMarketSummary(null, item.price);
+    similarStatus.textContent = items.length
+      ? 'Related listings are shown for discovery only. They are not included in the exact-match market median.'
+      : 'No related listings were found in this marketplace.';
   } catch (error) {
     similarStatus.dataset.error = '';
     similarStatus.textContent = error.message || 'Could not load similar listings.';
@@ -791,17 +793,7 @@ async function loadSimilar(item) {
 function renderMarketSummary(median, itemPrice) {
   const target = document.querySelector('#similar-market-summary');
   target.replaceChildren();
-  if (!median?.value) return;
-  const price = Number(itemPrice?.value), mid = Number(median.value);
-  target.append(iconText('chart', 'Active listing median: ' + median.value + ' ' + median.currency, 'market-median'));
-  target.append(iconText('layers', 'Sample: ' + median.sampleSize + ' similar listings', 'market-sample'));
-  appendMarketFacts(target, median);
-  if (Number.isFinite(price) && itemPrice.currency === median.currency && mid > 0) {
-    const delta = price - mid;
-    const pct = delta / mid * 100;
-    const label = delta === 0 ? 'This item is at the median' : Math.abs(delta).toFixed(2) + ' ' + median.currency + ' (' + Math.abs(pct).toFixed(1) + '%) ' + (delta < 0 ? 'below' : 'above') + ' median';
-    target.append(iconText(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', label, 'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
-  }
+  target.append(element('span', 'Related listings are for discovery only and are excluded from exact-match market calculations.', 'note'));
 }
 
 function appendMarketFacts(target, median) {
@@ -1988,6 +1980,7 @@ function buildCardResearchPanel() {
     const controller=new AbortController();gradeController=controller;
     identifyStatus.hidden=true;marketButton.disabled=true;gradeOut.replaceChildren(element('p','Searching exact card matches in the last 90 days…'));
     const requestKey=key(),selectedCurrency=activeCurrency,market=marketplace.value;
+    const marketCurrency=({EBAY_US:'USD',EBAY_GB:'GBP',EBAY_DE:'EUR',EBAY_AU:'AUD',EBAY_CA:'CAD',EBAY_FR:'EUR',EBAY_IT:'EUR',EBAY_ES:'EUR'})[market]||selectedCurrency;
     const categoryId=({'CCG individual cards':'183454','Sports trading card singles':'261328','Non-sport trading card singles':'183050'})[cardCategory.value];
     const identity={cardName:name.value.trim(),set:set.value.trim(),number:number.value.trim(),language:language.value.trim(),variant:variant.value.trim()};
     const groups=[{label:'Raw',group:'raw',rawCondition:rawCondition.value.trim()},{label:'PSA 9',group:'graded',grader:'PSA',grade:'9'},{label:'PSA 10',group:'graded',grader:'PSA',grade:'10'}];
@@ -2000,7 +1993,7 @@ function buildCardResearchPanel() {
         }
         const q=new URLSearchParams({
           market,categoryId,cardName:identity.cardName,set:identity.set,number:identity.number,
-          language:identity.language,variant:identity.variant,gradeGroup:group.group,currency:selectedCurrency
+          language:identity.language,variant:identity.variant,gradeGroup:group.group,currency:marketCurrency
         });
         if(group.group==='raw')q.set('rawCondition',group.rawCondition);
         else{q.set('grader',group.grader);q.set('grade',group.grade);}
@@ -2022,16 +2015,22 @@ function buildCardResearchPanel() {
     gradeOut.append(element('p','Exact Match Only · Sold Listings (90 days) are the primary market reference. Active Listings are shown separately. A median is displayed only when at least 5 verified matches are available.','cr-warning'));
     const comparison=element('div','','cr-grade-grid');
     const displayAmount=item=>{
-      const value=Number(item?.price?.value),rate=exchangeRate(item?.price?.currency,selectedCurrency);
-      return Number.isFinite(value)&&rate!=null?money(value*rate):item?.price?.value+' '+(item?.price?.currency||'');
+      const value=Number(item?.price?.value),code=item?.price?.currency||'';
+      const rate=exchangeRate(code,selectedCurrency);
+      return Number.isFinite(value)&&rate!=null?money(value*rate):item?.price?.value+' '+code;
+    };
+    const displayMedian=median=>{
+      if(!median?.value)return 'No reliable median';
+      const rate=exchangeRate(median.currency,selectedCurrency);
+      return rate!=null?money(Number(median.value)*rate):median.value+' '+median.currency;
     };
     for(const group of results){
       const tile=element('article','','cr-grade-tile');
       const soldMedian=group.sold?.median,activeMedian=group.active?.median;
       tile.append(element('small',group.label));
-      tile.append(element('strong',soldMedian?.value?money(Number(soldMedian.value)* (exchangeRate(soldMedian.currency,selectedCurrency)??1)):'No reliable sold median'));
+      tile.append(element('strong',soldMedian?.value?displayMedian(soldMedian):'No reliable sold median'));
       tile.append(element('span',group.reason||(!group.ready?'Identity incomplete':group.sold?.available?(soldMedian?.sampleSize||0)+' exact sold matches':'Sold data unavailable: '+(group.sold?.reason||'API access required'))));
-      tile.append(element('span',activeMedian?.value?'Active median: '+money(Number(activeMedian.value)*(exchangeRate(activeMedian.currency,selectedCurrency)??1)):'Active median unavailable · '+(activeMedian?.sampleSize||0)+' exact matches'));
+      tile.append(element('span',activeMedian?.value?'Active median: '+displayMedian(activeMedian):'Active median unavailable · '+(activeMedian?.sampleSize||0)+' exact matches'));
       comparison.append(tile);
     }
     gradeOut.append(comparison);
