@@ -394,9 +394,38 @@ function cardConditionExact(descriptors) {
   return unique.length === 1 ? unique[0] : '';
 }
 
+function escapeTitlePhrase(value) {
+  return String(value || '').replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
+}
+
+function variantFromListingTitle(item, identity) {
+  let title = String(item?.title || '');
+  if (!title) return '';
+  const phrases = [
+    identity.cardName, identity.set, identity.number, identity.language,
+    identity.grader && identity.grade ? identity.grader + ' ' + identity.grade : '',
+    identity.grader && identity.grade ? identity.grader + identity.grade : '',
+    identity.condition, identity.cardCondition,
+  ].filter(Boolean).sort((a, b) => b.length - a.length);
+  for (const phrase of phrases) {
+    const escaped = escapeTitlePhrase(phrase.trim());
+    if (!escaped) continue;
+    title = title.replace(new RegExp('(^|[^a-z0-9])' + escaped + '(?=$|[^a-z0-9])', 'ig'), ' ');
+  }
+  title = title
+    .replace(/\b(?:psa|bgs|cgc|sgc)\s*\d{1,2}(?:\.5)?\b/gi, ' ')
+    .replace(/\b(?:pokemon|pok[eé]mon|tcg|trading|card|cards|graded|grading|gem|mint|near|nm|upc|slab|certified|authentic|excellent|good|poor|lightly|played|moderately|heavily|damaged)\b/gi, ' ')
+    .replace(/\b(?:ex|gx|vmax|vstar|v)\b/gi, ' ')
+    .replace(/[^a-z0-9]+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!/\b(?:promo|black star|gold star|holo|holographic|reverse|full art|alt art|illustration rare|special illustration|secret rare|ultra rare|shiny|radiant|stamped|first edition|1st edition|shadowless|delta species|shining|prerelease|pre release)\b/i.test(title)) return '';
+  return title;
+}
+
 function strictCardIdentity(item, fallbackCategoryId = '') {
   const aspects = item?.cardAspects || [];
-  return {
+  const identity = {
     cardName: aspectExact(aspects, [/^card name$/i, /^character$/i]),
     set: aspectExact(aspects, [/^set$/i, /^set name$/i, /^expansion$/i]),
     number: aspectExact(aspects, [/^card number$/i]),
@@ -409,6 +438,8 @@ function strictCardIdentity(item, fallbackCategoryId = '') {
     condition: item?.condition || '',
     cardCondition: cardConditionExact(item?.conditionDescriptors),
   };
+  if (!identity.variant) identity.variant = variantFromListingTitle(item, identity);
+  return identity;
 }
 
 function strictIdentityMissing(identity) {
@@ -496,6 +527,7 @@ async function insightsSalesSearch({ query, market, categoryId, identity, grade,
       value: a.value ?? a.valueName ?? a.localizedValue ?? '',
     }));
     const soldIdentity = strictCardIdentity({
+      title,
       cardAspects: normalizedAspects,
       categoryId: String(row.categoryId || row.category?.categoryId || categoryId),
       grading: extractSellerDeclaredGrading(title, normalizedAspects, row.condition),
