@@ -124,7 +124,7 @@ function renderCards(items, median) {
     if (Number.isFinite(amount) && Number.isFinite(mid) && item.price.currency === median.currency && mid > 0) {
       const delta = amount - mid;
       const percent = Math.abs(delta / mid * 100);
-      const text = delta === 0 ? 'At market median' : `${delta < 0 ? '−' : '+'}${Math.abs(delta).toFixed(2)} (${percent.toFixed(1)}%) vs median`;
+      const text = delta === 0 ? 'At market median' : `${delta < 0 ? '−' : '+'}${Math.abs(delta).toFixed(2)} (${percent.toFixed(1)}%) vs sold median`;
       line.append(iconLabel(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', text, `delta ${delta < 0 ? 'below' : delta > 0 ? 'above' : 'at'}`));
     }
     copy.append(line);
