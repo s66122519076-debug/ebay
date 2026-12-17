@@ -656,7 +656,7 @@ async function exactCardMarketSearch(params, options = {}) {
   const activeMatches = [];
   let structuredMatches = 0, titleMatches = 0;
   for (const searchQuery of queryVariants) {
-    const normalizedQuery = searchQuery.toLowerCase().replace(/\\s+/g, ' ').trim();
+    const normalizedQuery = searchQuery.toLowerCase().replace(/\s+/g, ' ').trim();
     if (!normalizedQuery || seenQueries.has(normalizedQuery) || activeMatches.length >= 5) continue;
     seenQueries.add(normalizedQuery);
     const candidates = await searchItems({ query: searchQuery, market, categoryId, limit: candidateLimit });
