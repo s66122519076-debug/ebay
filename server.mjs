@@ -424,6 +424,17 @@ function variantFromListingTitle(item, identity) {
   return title;
 }
 
+function resolveTcgCardNumber(identity, title) {
+  const current = String(identity?.number || '').trim().match(/^(\d{1,4})(?:\s*\/\s*(\d{1,4}))?$/);
+  if (!current || current[2]) return identity;
+  const matches = [...String(title || '').matchAll(/\b(\d{1,4})\s*\/\s*(\d{1,4})\b/g)]
+    .filter(match => Number(match[1]) === Number(current[1]));
+  const unique = [...new Set(matches.map(match => Number(match[1]) + '/' + Number(match[2])))];
+  if (unique.length === 1) identity.number = unique[0];
+  else if (unique.length > 1) identity.number = '';
+  return identity;
+}
+
 function strictCardIdentity(item, fallbackCategoryId = '') {
   const aspects = item?.cardAspects || [];
   const identity = {
@@ -440,7 +451,7 @@ function strictCardIdentity(item, fallbackCategoryId = '') {
     cardCondition: cardConditionExact(item?.conditionDescriptors),
   };
   if (!identity.variant) identity.variant = variantFromListingTitle(item, identity);
-  return identity;
+  return resolveTcgCardNumber(identity, item?.title);
 }
 
 function strictIdentityMissing(identity) {
