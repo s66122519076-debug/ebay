@@ -631,14 +631,10 @@ async function exactCardMarketSearch(params, options = {}) {
   });
   await Promise.all(workers);
   const active = medianSummary(activeMatches, currency, 5);
-  const sold = options.includeSold === false
-    ? { available: false, reason: 'Sold median is calculated separately in Card Analysis.', items: [] }
-    : await insightsSalesSearch({ query, market, categoryId, identity, grade, grader, rawCondition, currency });
-  const soldMedian = sold.available ? medianSummary(sold.items, currency, 5) : null;
   return {
-    ready: true, matchingMethod: 'exact-match-only', periodDays: 90, minimumSampleSize: 5,
+    ready: true, matchingMethod: 'exact-match-only', marketSource: 'active-listings',
+    minimumSampleSize: 5,
     identity, gradeGroup: group, grader, grade, rawCondition,
-    sold: { ...sold, median: soldMedian },
     active: { available: true, items: activeMatches, median: active },
   };
 }
@@ -697,16 +693,14 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
     } else {
       marketParams.set('rawCondition', identity.cardCondition);
     }
-    // Sold Listings are the primary market reference (last 90 days).
-    // Active Listings remain a separate asking-price reference.
+    // Active Listings are the selected market reference. Sold data is not requested.
     const stats = await exactCardMarketSearch(marketParams, { candidateLimit: 24 });
-    const soldMedian = stats.sold?.median;
     const activeMedian = stats.active?.median;
     const identityLabel = [
       identity.cardName, identity.set, '#' + identity.number, identity.language, identity.variant,
       group === 'graded' ? identity.grader.toUpperCase() + ' ' + identity.grade : identity.cardCondition,
     ].filter(Boolean).join(' · ');
-    const comparisonMedian = soldMedian?.value ? soldMedian : activeMedian?.value ? activeMedian : null;
+    const comparisonMedian = activeMedian?.value ? activeMedian : null;
     const comparisonItemIds = [
       String(detail.id),
       ...(stats.active?.items || []).map(item => String(item.id || '')).filter(Boolean),
@@ -717,12 +711,11 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
       anchorItemId: String(detail.id),
       comparisonItemIds,
       comparisonMedian,
-      comparisonSource: soldMedian?.value ? 'sold' : activeMedian?.value ? 'active-fallback' : null,
+      comparisonSource: activeMedian?.value ? 'active' : null,
       identityLabel,
       anchorTitle: detail.title,
       reason: comparisonMedian?.value ? null
-        : (stats.sold?.reason || 'Only ' + (soldMedian?.sampleSize || 0) + ' exact sold matches and ' +
-          (activeMedian?.sampleSize || 0) + ' exact active matches were verified. At least 5 records are required for a median.'),
+        : 'Only ' + (activeMedian?.sampleSize || 0) + ' exact active listings were verified. At least 5 are required for a market median.',
     };
   }
   return {
@@ -916,7 +909,7 @@ if (process.argv.includes('--check-token')) {
           const items = [exact, ...comparable].slice(0, 12);
           return json(res, 200, {
             items, total: comparable.length + 1,
-            marketMedian: marketStats.sold?.median || null,
+            marketMedian: marketStats.active?.median || null,
             marketStats, matchingMethod: 'exact-match-only',
             matchedInput: 'listing', listingTitle: exact.title,
           }, url.pathname + url.search, 300_000);
