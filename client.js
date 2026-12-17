@@ -679,7 +679,7 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
     if (item.price) copy.append(element('p', money(item.price), 'discovery-price'));
     const metrics = element('div', '', 'discovery-metrics');
     if (item.soldQuantity != null) metrics.append(iconText('package', 'Est. sold ' + Number(item.soldQuantity).toLocaleString(), 'sales-badge'));
-    else metrics.append(iconText('info', 'Sales data unavailable', 'sales-badge unavailable'));
+    else if (researchMode !== 'tcg') metrics.append(iconText('info', 'Sales data unavailable', 'sales-badge unavailable'));
     const itemPrice = Number(item.price?.value), medianPrice = Number(marketMedian?.value);
     const isComparable = !comparableIds || comparableIds.has(String(item.id));
     if (isComparable && Number.isFinite(itemPrice) && Number.isFinite(medianPrice) &&
@@ -1463,15 +1463,18 @@ function setupResearch() {
       if (marketStats?.ready) {
         if (active?.value) {
           summary.append(element('span', 'Market median (Active listings): ' + active.value + ' ' + active.currency, 'market-median'));
-          summary.append(element('span', active.sampleSize + ' exact matching active listings', 'market-sample'));
+          summary.append(element('span', active.sampleSize + ' matching active listings', 'market-sample'));
+          if ((active.structuredMatches || 0) + (active.titleMatches || 0) > 0)
+            summary.append(element('span', 'Additional matches: ' + (active.structuredMatches || 0) +
+              ' by item specifics · ' + (active.titleMatches || 0) + ' by title and grade', 'market-sample'));
           if (active.min != null && active.max != null)
             summary.append(element('span', 'Price range: ' + active.min + '–' + active.max + ' ' + active.currency, 'market-range'));
         } else {
           summary.append(element('span', 'Active market median unavailable: only ' +
             (active?.sampleSize || 0) + ' exact matching listings were verified; at least 5 are required.', 'note'));
         }
-        summary.append(element('span', 'Exact card: ' + (marketStats.identityLabel || marketStats.anchorTitle || 'Verified card') +
-          '. The median uses only active listings verified as this same card, with matching identity and condition.', 'note'));
+        summary.append(element('span', 'Card reference: ' + (marketStats.identityLabel || marketStats.anchorTitle || 'Verified card') +
+          '. Listings are matched by card name, set, number, variant and grading company/grade. eBay item specifics are preferred; title matching is used only when those specifics are missing.', 'note'));
       } else {
         summary.append(element('span', marketStats?.reason || data.medianUnavailableReason ||
           'Exact-card active market median is unavailable because the card identity could not be verified.', 'note'));
