@@ -1062,7 +1062,8 @@ if (process.argv.includes('--check-token')) {
             },
           }));
           if (firstPage) {
-            data.marketStats = cardMarkets;
+            const { byItem, ...primaryMarketStats } = cardMarkets;
+            data.marketStats = primaryMarketStats;
             data.marketMedian = null;
             data.matchedInput = 'tcg-keyword';
             data.medianUnavailableReason = cardMarkets.reason ||
