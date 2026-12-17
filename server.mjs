@@ -688,10 +688,12 @@ function titleCardNumberConsistent(title, number) {
 function listingMatchesTcgQuery(candidate, identity, query) {
   if (!titleCardNumberConsistent(candidate?.title, identity?.number)) return false;
   const cardName = String(identity?.cardName || '').trim();
-  // If the search explicitly names the card, require that name in the listing title too.
-  // Structured item specifics alone must not make a different card title pass.
-  if (cardName && titleHasWords(query, cardName) &&
-      !titleHasWords(candidate?.title, cardName)) return false;
+  // For every card-name word explicitly present in the query, require the same
+  // word in the title. Metadata alone must not make a different title pass.
+  const requestedNameWords = (cardName.toLowerCase().match(/[a-z0-9]+/g) || [])
+    .filter(word => titleHasWords(query, word));
+  if (requestedNameWords.length &&
+      !requestedNameWords.every(word => titleHasWords(candidate?.title, word))) return false;
   const searchable = [
     candidate?.title, identity?.cardName, identity?.set, identity?.number,
     identity?.language, identity?.variant, identity?.grader, identity?.grade,
