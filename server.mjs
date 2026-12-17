@@ -394,7 +394,7 @@ function cardConditionExact(descriptors) {
   return unique.length === 1 ? unique[0] : '';
 }
 
-function strictCardIdentity(item) {
+function strictCardIdentity(item, fallbackCategoryId = '') {
   const aspects = item?.cardAspects || [];
   return {
     cardName: aspectExact(aspects, [/^card name$/i, /^character$/i]),
@@ -402,7 +402,7 @@ function strictCardIdentity(item) {
     number: aspectExact(aspects, [/^card number$/i]),
     language: aspectExact(aspects, [/^language$/i]),
     variant: aspectExact(aspects, [/^variant$/i, /^parallel$/i, /^variety$/i, /^features$/i, /^print$/i]),
-    categoryId: String(item?.categoryId || ''),
+    categoryId: String(item?.categoryId || fallbackCategoryId || ''),
     gradingStatus: item?.grading?.status || 'Not specified',
     grader: item?.grading?.company || '',
     grade: item?.grading?.grade || '',
@@ -581,7 +581,7 @@ async function exactCardMarketSearch(params, options = {}) {
       seen.add(candidate.id);
       try {
         const detail = await listing({ id: candidate.id, market, browseId: candidate.browseId, includeVehicles: false });
-        const candidateIdentity = strictCardIdentity(detail);
+        const candidateIdentity = strictCardIdentity(detail, categoryId);
         if (!strictIdentityMatches(identity, candidateIdentity)) continue;
         if (group === 'graded') {
           if (candidateIdentity.gradingStatus !== 'Graded' || candidateIdentity.grader.toUpperCase() !== grader ||
@@ -626,7 +626,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
     } catch {
       continue;
     }
-    const identity = strictCardIdentity(detail);
+    const identity = strictCardIdentity(detail, selectedCategoryId);
     const missing = strictIdentityMissing(identity);
     if (missing.length) { lastMissing = missing; continue; }
     if (!/^\d{1,12}$/.test(identity.categoryId)) continue;
@@ -665,19 +665,32 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
     } else {
       marketParams.set('rawCondition', identity.cardCondition);
     }
-    const stats = await exactCardMarketSearch(marketParams, { includeSold: false, candidateLimit: 24 });
-    const median = stats.active?.median;
+    // Sold Listings are the primary market reference (last 90 days).
+    // Active Listings remain a separate asking-price reference.
+    const stats = await exactCardMarketSearch(marketParams, { candidateLimit: 24 });
+    const soldMedian = stats.sold?.median;
+    const activeMedian = stats.active?.median;
     const identityLabel = [
       identity.cardName, identity.set, '#' + identity.number, identity.language, identity.variant,
       group === 'graded' ? identity.grader.toUpperCase() + ' ' + identity.grade : identity.cardCondition,
     ].filter(Boolean).join(' · ');
+    const comparisonMedian = soldMedian?.value ? soldMedian : activeMedian?.value ? activeMedian : null;
+    const comparisonItemIds = [
+      String(detail.id),
+      ...(stats.active?.items || []).map(item => String(item.id || '')).filter(Boolean),
+    ];
     return {
       ...stats,
       selectedCategoryId,
+      anchorItemId: String(detail.id),
+      comparisonItemIds,
+      comparisonMedian,
+      comparisonSource: soldMedian?.value ? 'sold' : activeMedian?.value ? 'active-fallback' : null,
       identityLabel,
       anchorTitle: detail.title,
-      reason: median?.value ? null
-        : 'Only ' + (median?.sampleSize || 0) + ' exact active matches were verified. At least 5 are required to show a median.',
+      reason: comparisonMedian?.value ? null
+        : (stats.sold?.reason || 'Only ' + (soldMedian?.sampleSize || 0) + ' exact sold matches and ' +
+          (activeMedian?.sampleSize || 0) + ' exact active matches were verified. At least 5 records are required for a median.'),
     };
   }
   return {
@@ -845,7 +858,7 @@ if (process.argv.includes('--check-token')) {
           const exact = await listing(target);
           if (!exact.title) throw new ApiError(404, 'ไม่พบชื่อสินค้าจากลิงก์นี้ ลองตรวจลิงก์หรือหมายเลขสินค้า');
           if (exact.title.length > 120) throw new ApiError(400, 'ชื่อสินค้ายาวเกินไปสำหรับใช้ค้นหารายการใกล้เคียง');
-          const identity = strictCardIdentity(exact);
+          const identity = strictCardIdentity(exact, url.searchParams.get('categoryId') || '');
           const marketParams = new URLSearchParams({
             market: target.market,
             categoryId: String(exact.categoryId || ''),
