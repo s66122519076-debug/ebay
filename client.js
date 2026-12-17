@@ -1413,17 +1413,9 @@ function setupResearch() {
         cursor = next != null && next > cursor ? next : null;
       } while (collected.length < target && cursor != null);
       const result = { ...last, items: collected, nextOffset: cursor, detailFailures: failures };
-      if (filtered || collected.length !== (last.items || []).length) {
-        const first = collected.find(i => i.price?.currency && i.price?.value != null);
-        const prices = first ? collected.filter(i => i.price?.currency === first.price.currency)
-          .map(i => Number(i.price.value)).filter(Number.isFinite).sort((a,b) => a-b) : [];
-        const mid = Math.floor(prices.length / 2);
-        result.marketMedian = prices.length ? {
-          value: (prices.length % 2 ? prices[mid] : (prices[mid-1]+prices[mid])/2).toFixed(2),
-          min: prices[0].toFixed(2), max: prices[prices.length-1].toFixed(2),
-          currency: first.price.currency, sampleSize: prices.length, checkedAt: new Date().toISOString()
-        } : null;
-      }
+      // Broad search results are discovery candidates, not a verified single-card market sample.
+      result.marketMedian = null;
+      result.medianUnavailableReason = 'Market median is calculated only from verified exact-card matches in Card Analysis.';
       state.pages.set(pageIndex, result);
       if (cursor != null && collected.length && (pageIndex+1)*state.limit < state.cap)
         state.offsets[pageIndex+1] = cursor;
@@ -1442,8 +1434,7 @@ function setupResearch() {
     const median = state.median;
     result.replaceChildren(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
     const summary = element('div', '', 'market-summary');
-    if (median?.value) summary.append(iconText('chart', 'Active listing median: ' + median.value + ' ' + median.currency, 'market-median'), iconText('layers', 'First-page sample: ' + median.sampleSize + ' listings', 'market-sample'));
-    appendMarketFacts(summary, median);
+    summary.append(element('span', 'Market median is not calculated from broad keyword results. Use Card Analysis to calculate an exact-match sold median.', 'note'));
     if (summary.childElementCount) result.append(summary);
     if (items.length) {
       const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details', median); result.append(grid);
