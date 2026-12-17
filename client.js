@@ -1376,6 +1376,7 @@ function setupResearch() {
     if (!image) params.set('q', query);
     if (researchMode === 'tcg') {
       if (!/^\d{1,12}$/.test(category())) throw Error('Enter a valid card category ID.');
+      params.set('researchMode', 'tcg');
       params.set('categoryId', category());
       if (cardType.select.value) params.set('tcg', cardType.select.value);
       for (const [kind, select] of Object.entries(descriptorSelects)) if (select.value && cardType.select.value) params.set(kind, select.value);
@@ -1399,7 +1400,7 @@ function setupResearch() {
       let cursor = state.offsets[pageIndex];
       if (cursor == null || target <= 0) return { items: [], nextOffset: null };
       const collected = [];
-      let last, failures = 0;
+      let last, failures = 0, marketStats = null, medianUnavailableReason = null;
       do {
         const params = new URLSearchParams(state.params);
         params.set('offset', String(cursor));
@@ -1409,15 +1410,21 @@ function setupResearch() {
         } : undefined);
         last = await response.json();
         if (!response.ok) throw Error(apiErrorMessage(last, response));
+        if (last.marketStats?.ready || (!marketStats && last.marketStats)) marketStats = last.marketStats;
+        if (!medianUnavailableReason && last.medianUnavailableReason) medianUnavailableReason = last.medianUnavailableReason;
         collected.push(...(last.items || []));
         failures += last.detailFailures || 0;
         const next = last.nextOffset;
         cursor = next != null && next > cursor ? next : null;
       } while (collected.length < target && cursor != null);
-      const result = { ...last, items: collected, nextOffset: cursor, detailFailures: failures };
-      // Broad search results are discovery candidates, not a verified single-card market sample.
+      const result = {
+        ...last, items: collected, nextOffset: cursor, detailFailures: failures,
+        marketStats: marketStats || last.marketStats || null,
+        medianUnavailableReason: marketStats?.reason || medianUnavailableReason || last.medianUnavailableReason,
+      };
+      // A keyword search may contain different cards. Never compare every card
+      // against the anchor card's median; the median is shown only in the summary bar.
       result.marketMedian = null;
-      result.medianUnavailableReason = 'Market median is calculated only from verified exact-card matches in Card Analysis.';
       state.pages.set(pageIndex, result);
       if (cursor != null && collected.length && (pageIndex+1)*state.limit < state.cap)
         state.offsets[pageIndex+1] = cursor;
@@ -1431,15 +1438,29 @@ function setupResearch() {
     if (version !== requestVersion) return;
     state.page = pageIndex;
     const items = data.items || [];
-    // Freeze the first page's sample for the lifetime of this search.
-    if (!state.median && pageIndex === 0) state.median = data.marketMedian;
-    const median = state.median;
+    if (pageIndex === 0) state.marketStats = data.marketStats || null;
+    const marketStats = state.marketStats || data.marketStats || null;
     result.replaceChildren(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
     const summary = element('div', '', 'market-summary');
-    summary.append(element('span', 'Market median is not calculated from broad keyword results. Use Card Analysis to calculate an exact-match sold median.', 'note'));
+    if (state.params.get('researchMode') === 'tcg') {
+      const active = marketStats?.active?.median;
+      if (marketStats?.ready && active?.value) {
+        summary.append(element('span', 'Active listing median: ' + active.value + ' ' + active.currency, 'market-median'));
+        summary.append(element('span', active.sampleSize + ' exact active matches', 'market-sample'));
+        summary.append(element('span', 'Exact card: ' + (marketStats.identityLabel || marketStats.anchorTitle || 'Verified card') + '. Active asking prices only; Sold median is calculated separately in Card Analysis.', 'note'));
+        if (active.min != null && active.max != null) summary.append(element('span', 'Range: ' + active.min + '–' + active.max + ' ' + active.currency, 'market-range'));
+      } else {
+        summary.append(element('span', marketStats?.reason || data.medianUnavailableReason ||
+          'Active median is unavailable because an exact card identity could not be verified.', 'note'));
+        if (Array.isArray(marketStats?.missing) && marketStats.missing.length)
+          summary.append(element('span', 'Missing identity: ' + marketStats.missing.join(', '), 'note'));
+      }
+    } else {
+      summary.append(element('span', 'Market median is not calculated from broad keyword results. Use Card Analysis to calculate an exact-match sold median.', 'note'));
+    }
     if (summary.childElementCount) result.append(summary);
     if (items.length) {
-      const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details', median); result.append(grid);
+      const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details', null); result.append(grid);
     } else result.append(element('div', data.nextOffset != null ? 'No matching subconditions in this batch. Continue to the next page.' : 'No matching listings found.', 'empty-result'));
     if (data.detailFailures) result.append(element('p', 'Some listing details could not be checked. Results may be incomplete.', 'research-note'));
     result.append(makePagination(state, pageIndex, data, items));
