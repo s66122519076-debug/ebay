@@ -436,7 +436,7 @@ function resolveTcgCardNumber(identity, title) {
 }
 
 function strictCardIdentity(item, fallbackCategoryId = '') {
-  const aspects = item?.cardAspects || [];
+  const aspects = item?.cardAspects || item?.localizedAspects || [];
   const identity = {
     cardName: aspectExact(aspects, [/^card name$/i, /^character$/i]),
     set: aspectExact(aspects, [/^set$/i, /^set name$/i, /^expansion$/i]),
@@ -444,9 +444,9 @@ function strictCardIdentity(item, fallbackCategoryId = '') {
     language: aspectExact(aspects, [/^language$/i]),
     variant: aspectExact(aspects, [/^variant$/i, /^parallel$/i, /^variety$/i, /^features$/i, /^print$/i]),
     categoryId: String(item?.categoryId || fallbackCategoryId || ''),
-    gradingStatus: item?.grading?.status || 'Not specified',
-    grader: item?.grading?.company || '',
-    grade: item?.grading?.grade || '',
+    gradingStatus: (item?.grading || extractSellerDeclaredGrading(item?.title, aspects, item?.condition)).status || 'Not specified',
+    grader: (item?.grading || extractSellerDeclaredGrading(item?.title, aspects, item?.condition)).company || '',
+    grade: (item?.grading || extractSellerDeclaredGrading(item?.title, aspects, item?.condition)).grade || '',
     condition: item?.condition || '',
     cardCondition: cardConditionExact(item?.conditionDescriptors),
   };
@@ -774,9 +774,11 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       const itemId = String(candidate.id || '');
       let detail;
       try {
-        detail = await listing({
-          id: itemId, market, browseId: candidate.browseId, includeVehicles: false,
-        });
+        detail = candidate.detailVerified
+          ? candidate
+          : await listing({
+              id: itemId, market, browseId: candidate.browseId, includeVehicles: false,
+            });
       } catch {
         continue;
       }
