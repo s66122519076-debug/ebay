@@ -470,21 +470,26 @@ function titleHasCardNumber(title, value) {
   return new RegExp('(?:^|\\D)0*' + number + '(?:\\D|$)', 'i').test(String(title || ''));
 }
 
+function titleHasExactCardNumber(title, value) {
+  const match = String(value || '').trim().match(/^(\d{1,4})(?:\s*\/\s*(\d{1,4}))?$/);
+  if (!match) return false;
+  if (!match[2]) return titleHasCardNumber(title, match[1]);
+  const pattern = new RegExp('(?:^|\\D)0*' + Number(match[1]) + '\\s*\\/\\s*0*' + Number(match[2]) + '(?:\\D|$)', 'i');
+  return pattern.test(String(title || ''));
+}
+
 function titleSupportsGradedCard(identity, candidateIdentity, title, grader, grade) {
   const text = String(title || '');
   if (!titleHasWords(text, identity.cardName)) return false;
   const setWords = String(identity.set || '').toLowerCase()
     .replace(/\bswsh\b|\bsword\b|\bshield\b|\bpokemon\b|\btcg\b/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ').trim();
-  if (!titleHasWords(text, setWords) || !titleHasCardNumber(text, identity.number)) return false;
+  if (!titleHasWords(text, setWords) || !titleHasExactCardNumber(text, identity.number)) return false;
   if (!titleHasWords(text, identity.variant)) return false;
   if (candidateIdentity?.categoryId &&
       exactNormalize(candidateIdentity.categoryId) !== exactNormalize(identity.categoryId)) return false;
-  if (candidateIdentity?.number) {
-    const candidateNumber = String(candidateIdentity.number).match(/\d{1,4}/)?.[0];
-    const targetNumber = String(identity.number).match(/\d{1,4}/)?.[0];
-    if (candidateNumber && targetNumber && Number(candidateNumber) !== Number(targetNumber)) return false;
-  }
+  if (candidateIdentity?.number &&
+      exactNormalize(candidateIdentity.number) !== exactNormalize(identity.number)) return false;
   const language = exactNormalize(identity.language);
   const titleWords = new Set(text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(/\s+/).filter(Boolean));
   const foreignLanguages = ['japanese','korean','chinese','german','french','spanish','italian','portuguese','thai','dutch','russian'];
@@ -861,6 +866,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
     marketSource: 'active-listings',
     minimumSampleSize: 1,
     identity,
+    identityLabel,
     gradeGroup,
     grader,
     grade,
