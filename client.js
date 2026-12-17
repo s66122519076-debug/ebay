@@ -1972,8 +1972,6 @@ function buildCardResearchPanel() {
   const identifyStatus=element('p','','cr-warning'); identifyStatus.hidden=true; identity.append(identifyStatus);
   const key=()=>JSON.stringify([name.value,set.value,number.value,language.value,variant.value,rawCondition.value,cardCategory.value,currency.value,listingClassification].map(v=>v.trim().toLowerCase()));
   const valid=()=>[name,set,number,language,variant,cardCategory].every(x=>String(x.value||'').trim());
-  const gradeActions=element('div','','cr-actions');grade.append(gradeActions);
-  const gradeOut=element('div','','cr-output');gradeOut.setAttribute('aria-live','polite');grade.append(gradeOut);
   const money=n=>n==null?'—':Number(n).toFixed(2)+' '+currency.value;
   const grade=makeSection('2 · Grade comparison');
   const gradeActions=element('div','','cr-actions');grade.append(gradeActions);
