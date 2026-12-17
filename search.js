@@ -70,13 +70,33 @@ function appendCompatibleVehicles(parent, vehicles) {
 
 function showSummary(data) {
   summary.replaceChildren();
-  const median = data.marketMedian;
-  summary.append(node('strong', `${data.total ?? data.items.length} matching listings`));
-  if (median?.value) {
-    summary.append(node('span', `Median active listing: ${median.value} ${median.currency}`, 'median'));
-    summary.append(node('span', `Calculated from ${median.sampleSize} returned listings`));
+  summary.append(node('strong', String(data.total ?? data.items.length) + ' listings'));
+  const stats = data.marketStats;
+  if (data.matchedInput === 'listing' && stats?.ready) {
+    const sold = stats.sold;
+    const soldMedian = sold?.median;
+    if (sold?.available && soldMedian?.value) {
+      summary.append(node('span', 'Sold market median (90 days): ' + soldMedian.value + ' ' + soldMedian.currency, 'median'));
+      summary.append(node('span', soldMedian.sampleSize + ' exact sold matches'));
+    } else if (sold?.available) {
+      summary.append(node('span', 'Sold median unavailable: ' + (soldMedian?.sampleSize || 0) + ' exact matches; minimum 5 required', 'note'));
+    } else {
+      summary.append(node('span', 'Sold data unavailable: ' + (sold?.reason || 'eBay API access required.'), 'note'));
+    }
+    const active = stats.active?.median;
+    if (active?.value) {
+      summary.append(node('span', 'Active listing median: ' + active.value + ' ' + active.currency, 'active-median'));
+      summary.append(node('span', active.sampleSize + ' exact active matches'));
+    } else {
+      summary.append(node('span', 'Active median unavailable: ' + (active?.sampleSize || 0) + ' exact matches; minimum 5 required', 'note'));
+    }
+    summary.append(node('span', 'Exact Match Only · sold and active samples are calculated separately.', 'note'));
+    if (soldMedian) appendMarketFacts(summary, soldMedian);
+  } else {
+    const reason = stats?.reason || data.medianUnavailableReason || 'Market median is not calculated because the card identity could not be verified.';
+    summary.append(node('span', reason, 'note'));
+    if (Array.isArray(stats?.missing) && stats.missing.length) summary.append(node('span', 'Missing identity: ' + stats.missing.join(', '), 'note'));
   }
-  summary.append(node('span', 'eBay prices are current asking prices; this is not a sold-price average.', 'note'));
   summary.hidden = false;
 }
 
@@ -139,8 +159,8 @@ async function search(value = query.value.trim()) {
     if (!response.ok) throw new Error(data.error || 'Search failed. Please try again.');
     showSummary(data); renderCards(data.items || [], data.marketMedian);
     const source = data.matchedInput === 'listing'
-      ? `Exact listing and similar results for “${data.listingTitle}”`
-      : `Showing ${(data.items || []).length} listings for “${value}”`;
+      ? 'Exact listing and verified exact-match comparables for “' + data.listingTitle + '”'
+      : 'Showing ' + (data.items || []).length + ' listings for “' + value + '”';
     const selectedMarket = data.matchedInput === 'listing'
       ? (data.items?.[0]?.market || market.value)
       : market.value;
