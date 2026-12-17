@@ -653,6 +653,10 @@ async function exactCardMarketSearch(params, options = {}) {
   ] : [query];
   const seenQueries = new Set();
   const seen = new Set();
+  const excludedIds = new Set([
+    params.get('excludeId'),
+    ...(params.get('excludeIds') || '').split(','),
+  ].filter(Boolean).map(String));
   const activeMatches = [];
   let structuredMatches = 0, titleMatches = 0;
   for (const searchQuery of queryVariants) {
@@ -665,7 +669,7 @@ async function exactCardMarketSearch(params, options = {}) {
       while (next < candidates.items.length && activeMatches.length < 5) {
         const index = next++;
         const candidate = candidates.items[index];
-        if (!candidate.id || candidate.id === params.get('excludeId') || seen.has(candidate.id)) continue;
+        if (!candidate.id || excludedIds.has(String(candidate.id)) || seen.has(candidate.id)) continue;
         seen.add(candidate.id);
         if (group === 'graded' &&
             !titleSupportsGradedCard(identity, null, candidate.title, grader, grade)) continue;
@@ -714,99 +718,239 @@ async function exactCardMarketSearch(params, options = {}) {
 async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
   const candidates = (items || []).slice(0, 12);
   const bundlePattern = /\b(?:lot|bundle|collection|assorted|various|booster|sealed|pack|box|tin|bulk|you pick|choose your card|master set|complete set|set of|multiple cards)\b/i;
-  let lastMissing = [];
-  for (const candidate of candidates) {
-    if (!candidate?.id || bundlePattern.test(candidate.title || '')) continue;
-    let detail;
-    try {
-      detail = await listing({ id: candidate.id, market, browseId: candidate.browseId, includeVehicles: false });
-    } catch {
-      continue;
+  const byItem = Object.create(null);
+  const groups = new Map();
+  const groupByItemId = new Map();
+  const seenIds = new Set();
+  let detailNext = 0;
+
+  const detailWorkers = Array.from({ length: Math.min(3, candidates.length) }, async () => {
+    while (detailNext < candidates.length) {
+      const candidate = candidates[detailNext++];
+      const itemId = String(candidate?.id || '');
+      if (!itemId || seenIds.has(itemId)) continue;
+      seenIds.add(itemId);
+
+      if (bundlePattern.test(candidate.title || '')) {
+        byItem[itemId] = {
+          status: 'excluded', sampleSize: 0, minimumSampleSize: 5,
+          reason: 'Bundle or multi-card listing excluded',
+        };
+        continue;
+      }
+
+      let detail;
+      try {
+        detail = await listing({
+          id: itemId, market, browseId: candidate.browseId, includeVehicles: false,
+        });
+      } catch {
+        byItem[itemId] = {
+          status: 'unavailable', sampleSize: 0, minimumSampleSize: 5,
+          reason: 'Could not verify this listing on eBay',
+        };
+        continue;
+      }
+
+      const identity = strictCardIdentity(detail, selectedCategoryId);
+      const missing = strictIdentityMissing(identity);
+      if (missing.length) {
+        byItem[itemId] = {
+          status: 'identity-incomplete', sampleSize: 0, minimumSampleSize: 5,
+          reason: 'Card details are incomplete',
+        };
+        continue;
+      }
+      if (!/^\d{1,12}$/.test(identity.categoryId)) {
+        byItem[itemId] = {
+          status: 'identity-incomplete', sampleSize: 0, minimumSampleSize: 5,
+          reason: 'Card category could not be verified',
+        };
+        continue;
+      }
+
+      const gradeGroup = identity.gradingStatus === 'Graded' ? 'graded'
+        : identity.gradingStatus === 'Ungraded' ? 'raw' : '';
+      if (!gradeGroup) {
+        byItem[itemId] = {
+          status: 'identity-incomplete', sampleSize: 0, minimumSampleSize: 5,
+          reason: 'Grading status could not be verified',
+        };
+        continue;
+      }
+
+      const grader = gradeGroup === 'graded' ? identity.grader.toUpperCase() : '';
+      const grade = gradeGroup === 'graded' ? String(identity.grade || '') : '';
+      const rawCondition = gradeGroup === 'raw' ? String(identity.cardCondition || '') : '';
+      if (gradeGroup === 'graded' &&
+          (!['PSA','BGS','CGC','SGC'].includes(grader) ||
+           !/^(?:10|9|8|7|6|5|4|3|2|1)(?:\.5)?$/.test(grade))) {
+        byItem[itemId] = {
+          status: 'identity-incomplete', sampleSize: 0, minimumSampleSize: 5,
+          reason: 'Grading company or grade could not be verified',
+        };
+        continue;
+      }
+      if (gradeGroup === 'raw' && !rawCondition) {
+        byItem[itemId] = {
+          status: 'identity-incomplete', sampleSize: 0, minimumSampleSize: 5,
+          reason: 'Raw card condition could not be verified',
+        };
+        continue;
+      }
+
+      const currency = String(detail.price?.currency || '').toUpperCase();
+      if (!currency || !Number.isFinite(Number(detail.price?.value))) {
+        byItem[itemId] = {
+          status: 'unavailable', sampleSize: 0, minimumSampleSize: 5,
+          reason: 'Listing price is unavailable',
+        };
+        continue;
+      }
+
+      const groupKey = JSON.stringify([
+        identity.categoryId, exactNormalize(identity.cardName), exactNormalize(identity.set),
+        exactNormalize(identity.number), exactNormalize(identity.language), exactNormalize(identity.variant),
+        gradeGroup, grader, exactNormalize(grade), exactNormalize(rawCondition), currency,
+      ]);
+      let entry = groups.get(groupKey);
+      if (!entry) {
+        entry = {
+          key: groupKey, identity, gradeGroup, grader, grade, rawCondition, currency, records: [],
+        };
+        groups.set(groupKey, entry);
+      }
+      entry.records.push({ candidate, detail });
+      groupByItemId.set(itemId, groupKey);
+      byItem[itemId] = { status: 'pending', sampleSize: 0, minimumSampleSize: 5 };
     }
-    const identity = strictCardIdentity(detail, selectedCategoryId);
-    const missing = strictIdentityMissing(identity);
-    if (missing.length) { lastMissing = missing; continue; }
-    if (!/^\d{1,12}$/.test(identity.categoryId)) continue;
-    if (identity.gradingStatus === 'Not specified') {
-      lastMissing = ['Grading status'];
-      continue;
+  });
+  await Promise.all(detailWorkers);
+
+  const marketGroups = [...groups.values()];
+  let marketNext = 0;
+  const marketWorkers = Array.from({ length: Math.min(2, marketGroups.length) }, async () => {
+    while (marketNext < marketGroups.length) {
+      const group = marketGroups[marketNext++];
+      const { identity, gradeGroup, grader, grade, rawCondition, currency } = group;
+      const excludedIds = group.records.map(record => String(record.detail.id || record.candidate.id)).join(',');
+      const marketParams = new URLSearchParams({
+        market,
+        categoryId: identity.categoryId,
+        cardName: identity.cardName,
+        set: identity.set,
+        number: identity.number,
+        language: identity.language,
+        variant: identity.variant,
+        gradeGroup,
+        currency,
+        excludeIds: excludedIds,
+      });
+      if (gradeGroup === 'graded') {
+        marketParams.set('grader', grader);
+        marketParams.set('grade', grade);
+      } else {
+        marketParams.set('rawCondition', rawCondition);
+      }
+
+      let stats;
+      try {
+        stats = await exactCardMarketSearch(marketParams, { candidateLimit: 50 });
+      } catch {
+        for (const record of group.records) {
+          byItem[String(record.detail.id || record.candidate.id)] = {
+            status: 'unavailable', sampleSize: group.records.length,
+            minimumSampleSize: 5, reason: 'Could not retrieve matching active listings',
+          };
+        }
+        continue;
+      }
+
+      const uniqueItems = new Map();
+      for (const row of [...group.records.map(record => record.detail), ...(stats.active?.items || [])]) {
+        const id = String(row?.id || '');
+        if (id && row?.price?.currency === currency &&
+            Number.isFinite(Number(row.price.value))) uniqueItems.set(id, row);
+      }
+      const activeItems = [...uniqueItems.values()];
+      const activeMedian = medianSummary(activeItems, currency, 5);
+      const identityLabel = [
+        identity.cardName, identity.set, '#' + identity.number, identity.language, identity.variant,
+        gradeGroup === 'graded' ? grader + ' ' + grade : rawCondition,
+      ].filter(Boolean).join(' · ');
+      const comparison = {
+        status: activeMedian.value ? 'ready' : 'insufficient-sample',
+        median: activeMedian.value ? activeMedian : null,
+        sampleSize: activeMedian.sampleSize,
+        minimumSampleSize: 5,
+        min: activeMedian.min,
+        max: activeMedian.max,
+        currency,
+        identityLabel,
+        reason: activeMedian.value ? null
+          : 'Only ' + activeMedian.sampleSize + ' matching active listings; 5 are required',
+      };
+
+      group.activeItems = activeItems;
+      group.activeMedian = activeMedian;
+      group.stats = stats;
+      group.identityLabel = identityLabel;
+      group.records.forEach(record => {
+        const id = String(record.detail.id || record.candidate.id);
+        byItem[id] = comparison;
+      });
     }
-    const group = identity.gradingStatus === 'Graded' ? 'graded' : 'raw';
-    if (group === 'graded' &&
-        (!['PSA','BGS','CGC','SGC'].includes(identity.grader.toUpperCase()) ||
-         !/^(?:10|9|8|7|6|5|4|3|2|1)(?:\.5)?$/.test(identity.grade))) {
-      lastMissing = ['Grading company and grade'];
-      continue;
-    }
-    if (group === 'raw' && !identity.cardCondition) {
-      lastMissing = ['Raw card condition'];
-      continue;
-    }
-    const currency = String(detail.price?.currency || '').toUpperCase();
-    if (!currency || !Number.isFinite(Number(detail.price?.value))) continue;
-    const marketParams = new URLSearchParams({
-      market,
-      categoryId: identity.categoryId,
-      cardName: identity.cardName,
-      set: identity.set,
-      number: identity.number,
-      language: identity.language,
-      variant: identity.variant,
-      gradeGroup: group,
-      currency,
-      excludeId: String(detail.id),
-    });
-    if (group === 'graded') {
-      marketParams.set('grader', identity.grader.toUpperCase());
-      marketParams.set('grade', identity.grade);
-    } else {
-      marketParams.set('rawCondition', identity.cardCondition);
-    }
-    // Active Listings are the selected market reference. Sold data is not requested.
-    const stats = await exactCardMarketSearch(marketParams, { candidateLimit: 50 });
-    const activeItems = [detail, ...(stats.active?.items || [])];
-    const activeMedian = medianSummary(activeItems, currency, 5);
-    stats.active = {
-      ...(stats.active || {}),
-      available: true,
-      items: activeItems,
-      median: activeMedian,
-      structuredMatches: stats.active?.structuredMatches || 0,
-      titleMatches: stats.active?.titleMatches || 0,
-    };
-    const identityLabel = [
-      identity.cardName, identity.set, '#' + identity.number, identity.language, identity.variant,
-      group === 'graded' ? identity.grader.toUpperCase() + ' ' + identity.grade : identity.cardCondition,
-    ].filter(Boolean).join(' · ');
-    const comparisonMedian = activeMedian?.value ? activeMedian : null;
-    const comparisonItemIds = [
-      String(detail.id),
-      ...(stats.active?.items || []).map(item => String(item.id || '')).filter(Boolean),
-    ];
+  });
+  await Promise.all(marketWorkers);
+
+  const primaryId = String(candidates[0]?.id || '');
+  const primaryKey = groupByItemId.get(primaryId);
+  const primaryGroup = primaryKey ? groups.get(primaryKey) : null;
+  const primaryComparison = byItem[primaryId];
+
+  if (!primaryGroup) {
     return {
-      ...stats,
-      matchingMethod: stats.active.titleMatches ? 'structured-and-title-verified' : stats.matchingMethod,
-      selectedCategoryId,
-      anchorItemId: String(detail.id),
-      comparisonItemIds,
-      comparisonMedian,
-      comparisonSource: activeMedian?.value ? 'active' : null,
-      identityLabel,
-      anchorTitle: detail.title,
-      reason: comparisonMedian?.value ? null
-        : 'Only ' + (activeMedian?.sampleSize || 0) + ' matching active listings were verified. At least 5 are required for a market median.',
+      ready: false,
+      matchingMethod: 'exact-match-only',
+      byItem,
+      reason: primaryComparison?.reason ||
+        (candidates.length
+          ? 'The first listing does not contain enough verified card details for an exact-card median.'
+          : 'No card listings were returned for this search.'),
+      missing: [],
     };
   }
+
+  const activeMedian = primaryGroup.activeMedian;
+  const comparisonItemIds = primaryGroup.activeItems.map(item => String(item.id)).filter(Boolean);
   return {
-    ready: false,
-    matchingMethod: 'exact-match-only',
-    reason: candidates.length
-      ? 'No single card in the first search results had enough verified identity details to calculate an exact-match median.'
-      : 'No card listings were returned for this search.',
-    missing: lastMissing,
+    ready: true,
+    matchingMethod: primaryGroup.stats?.active?.titleMatches
+      ? 'structured-and-title-verified' : 'structured-exact-match',
+    marketSource: 'active-listings',
+    minimumSampleSize: 5,
+    identity: primaryGroup.identity,
+    gradeGroup: primaryGroup.gradeGroup,
+    grader: primaryGroup.grader,
+    grade: primaryGroup.grade,
+    rawCondition: primaryGroup.rawCondition,
+    active: {
+      available: true,
+      items: primaryGroup.activeItems,
+      median: activeMedian,
+      structuredMatches: primaryGroup.stats?.active?.structuredMatches || 0,
+      titleMatches: primaryGroup.stats?.active?.titleMatches || 0,
+    },
+    comparisonMedian: activeMedian?.value ? activeMedian : null,
+    comparisonItemIds,
+    identityLabel: primaryGroup.identityLabel,
+    anchorItemId: primaryId,
+    anchorTitle: candidates[0]?.title || '',
+    byItem,
+    reason: activeMedian?.value ? null
+      : 'Only ' + (activeMedian?.sampleSize || 0) + ' matching active listings were verified. At least 5 are required for a market median.',
   };
 }
-
 async function enrichListingMetrics(items, market, concurrency = 4) {
   const enriched = [...items];
   let next = 0;
@@ -905,15 +1049,25 @@ if (process.argv.includes('--check-token')) {
         const params = url.searchParams;
         const firstPage = Number(params.get('offset') || 0) === 0;
         const market = params.get('market') || 'EBAY_US';
-        if (params.get('researchMode') === 'tcg' && firstPage &&
+        if (params.get('researchMode') === 'tcg' &&
             /^\d{1,12}$/.test(params.get('categoryId') || '')) {
-          data.marketStats = await exactActiveMedianForTcg(
+          const cardMarkets = await exactActiveMedianForTcg(
             data.items || [], market, params.get('categoryId')
           );
-          data.marketMedian = null; // Card identity differs across keyword results; show only the anchor-card median in the summary.
-          data.matchedInput = 'tcg-keyword';
-          data.medianUnavailableReason = data.marketStats.reason ||
-            'Active median is calculated only from verified exact-card listings.';
+          data.items = (data.items || []).map(item => ({
+            ...item,
+            marketComparison: cardMarkets.byItem?.[String(item.id)] || {
+              status: 'unavailable', sampleSize: 0, minimumSampleSize: 5,
+              reason: 'Market comparison could not be calculated for this listing',
+            },
+          }));
+          if (firstPage) {
+            data.marketStats = cardMarkets;
+            data.marketMedian = null;
+            data.matchedInput = 'tcg-keyword';
+            data.medianUnavailableReason = cardMarkets.reason ||
+              'Active median is calculated separately for each verified card.';
+          }
         } else if (params.get('researchMode') !== 'tcg' && firstPage &&
                    !req.headers['content-type']?.startsWith('application/json') &&
                    (params.get('q') || '').trim().length >= 2) {
