@@ -639,6 +639,7 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
     if (item.id) {
       const view = element('button', actionLabel, 'pf-view-details'); view.type = 'button';
       view.dataset.openListing = item.id; view.dataset.market = item.market || marketplace.value;
+      if (item.browseId) view.dataset.browseId = item.browseId;
       actions.append(view);
       const save = element('button', '', 'watch-toggle');
       save.classList.add('watch-icon');
@@ -748,7 +749,7 @@ async function fetchListing(inputValue, market, browseId) {
   return data;
 }
 
-async function search(inputValue, requestedMarket = marketplace.value) {
+async function executeSearch(inputValue, requestedMarket = marketplace.value, browseId) {
   if (!inputValue || button.disabled) return;
   researchUI.clearImage();
   input.value = inputValue;
@@ -760,14 +761,31 @@ async function search(inputValue, requestedMarket = marketplace.value) {
     if (searchMode === 'keyword') {
       await researchUI.runKeyword(inputValue, requestedMarket);
     } else {
-      const data = await fetchListing(inputValue, requestedMarket);
+      const data = await fetchListing(inputValue, requestedMarket, browseId);
       render(data); status.textContent = data.resolvedVariation ? 'Showing an available eBay variation. Open on eBay to choose another option.' : '';
       await saveHistory(data, inputValue);
-      loadSimilar(data);
+      await loadSimilar(data);
     }
   } catch (error) {
     status.dataset.error = ''; status.textContent = error.message || 'Could not load listing details. Check the link or item number and try again.';
   } finally { button.disabled = false; searchButtonLabel.textContent = 'Search'; }
+}
+
+// Each search gets its own browser history entry and a shareable URL.
+function search(inputValue, requestedMarket = marketplace.value, browseId = '') {
+  if (!inputValue) return;
+  const url = new URL('/', location.origin);
+  url.searchParams.set('page', 'search');
+  url.searchParams.set('q', inputValue);
+  url.searchParams.set('market', requestedMarket);
+  if (/^v1\|\d{9,15}\|\d{1,20}$/.test(browseId || '')) url.searchParams.set('browseId', browseId);
+  if (detectSearchMode(inputValue) === 'keyword') {
+    const filters = researchUI.navigationFilters();
+    if (filters) url.searchParams.set('filters', filters);
+  }
+  if (url.href === location.href) return executeSearch(inputValue, requestedMarket, browseId);
+  saveNavigationScroll();
+  window.location.assign(url.href);
 }
 
 input.addEventListener('input', () => setSearchMode(detectSearchMode(input.value)));
@@ -855,7 +873,7 @@ result.addEventListener('click', async event => {
   const openListing = event.target.closest('[data-open-listing]');
   if (openListing) {
     setSearchMode('listing');
-    return search(openListing.dataset.openListing, openListing.dataset.market || marketplace.value);
+    return search(openListing.dataset.openListing, openListing.dataset.market || marketplace.value, openListing.dataset.browseId || '');
   }
   const copy = event.target.closest('[data-copy-id]');
   if (!copy || !copy.dataset.copyId) return;
@@ -874,7 +892,7 @@ similarResults.addEventListener('click', event => {
   const openListing = event.target.closest('[data-open-listing]');
   if (!openListing) return;
   setSearchMode('listing');
-  search(openListing.dataset.openListing, openListing.dataset.market || marketplace.value);
+  search(openListing.dataset.openListing, openListing.dataset.market || marketplace.value, openListing.dataset.browseId || '');
 });
 
 renderHistory();
@@ -977,10 +995,17 @@ renderCompareTable = function renderCompareTableWithDifferences(items) {
  const tabs={};const searchSections=[...main.querySelectorAll('#search-panel,.api-panel,#result')];
  items.forEach(x=>{const a=document.createElement('a');a.href='/?page='+x.id;a.className='feature-tab';a.dataset.featurePage=x.id;a.innerHTML='<span>'+x.icon+'</span><strong>'+x.label+'</strong>';nav.append(a);tabs[x.id]=a;x.panel.classList.add('feature-panel');x.panel.hidden=true;content.append(x.panel);});
  shortcuts.replaceWith(nav);
- function activate(id){const x=items.find(i=>i.id===id);if(!x)return;document.body.classList.add('feature-mode');const intro=main.querySelector('.hero-landing');if(intro)intro.hidden=true;workspace.hidden=true;searchSections.forEach(section=>section.hidden=true);page.hidden=false;banner.querySelector('h1').textContent=x.title;items.forEach(i=>{i.panel.hidden=i.id!==id;tabs[i.id].classList.toggle('is-active',i.id===id);if(i.id===id)tabs[i.id].setAttribute('aria-current','page');else tabs[i.id].removeAttribute('aria-current');});page.dataset.active=id;if(new URLSearchParams(location.search).get('page')!==id)window.history.replaceState(null,'','/?page='+id);window.scrollTo({top:0,behavior:'auto'});}
- function home(){document.body.classList.remove('feature-mode');page.hidden=true;workspace.hidden=false;searchSections.forEach(section=>section.hidden=false);const intro=main.querySelector('.hero-landing');if(intro)intro.hidden=false;items.forEach(i=>i.panel.hidden=true);window.history.replaceState(null,'','#lookup-top');}
- function navigateWithLoading(url){let overlay=document.getElementById('pf-page-loading');if(!overlay){overlay=document.createElement('div');overlay.id='pf-page-loading';overlay.className='pf-page-loading';overlay.setAttribute('role','status');overlay.setAttribute('aria-live','polite');overlay.innerHTML='<span class="pf-page-loading__spinner" aria-hidden="true"></span><span>Loading...</span>';document.body.append(overlay);}overlay.hidden=false;window.setTimeout(()=>window.location.assign(url),220);}
-document.addEventListener('click',e=>{const exit=e.target.closest('.feature-close');if(exit){e.preventDefault();navigateWithLoading('/');return;}const searchLink=e.target.closest('.hero-primary');if(searchLink){e.preventDefault();navigateWithLoading('/?page=search');return;}const a=e.target.closest('[data-feature-page]');if(a){e.preventDefault();navigateWithLoading(a.href);return;}const old=e.target.closest('[data-open-watchlist],[data-open-history],[data-open-cost],a[href="#compare-panel"]');if(old){e.preventDefault();e.stopImmediatePropagation();activate(old.hasAttribute('data-open-watchlist')?'saved':old.hasAttribute('data-open-history')?'history':old.hasAttribute('data-open-cost')?'cost':'compare');document.querySelector('.drawer')?.classList.remove('is-open');return;}if(e.target.closest('.brand')&&document.body.classList.contains('feature-mode')){e.preventDefault();home();}},true);
+ function activate(id){const x=items.find(i=>i.id===id);if(!x)return;document.body.classList.add('feature-mode');const intro=main.querySelector('.hero-landing');if(intro)intro.hidden=true;workspace.hidden=true;searchSections.forEach(section=>section.hidden=true);page.hidden=false;banner.querySelector('h1').textContent=x.title;items.forEach(i=>{i.panel.hidden=i.id!==id;tabs[i.id].classList.toggle('is-active',i.id===id);if(i.id===id)tabs[i.id].setAttribute('aria-current','page');else tabs[i.id].removeAttribute('aria-current');});page.dataset.active=id;if(new URLSearchParams(location.search).get('page')!==id)window.history.replaceState(window.history.state,'','/?page='+id);window.scrollTo({top:0,behavior:'auto'});}
+ function home(){document.body.classList.remove('feature-mode');page.hidden=true;workspace.hidden=false;searchSections.forEach(section=>section.hidden=false);const intro=main.querySelector('.hero-landing');if(intro)intro.hidden=false;items.forEach(i=>i.panel.hidden=true);window.history.replaceState(window.history.state,'','#lookup-top');}
+ // Use normal links for navigation so browser Back and Forward retain every page.
+ document.addEventListener('click',e=>{
+   const old=e.target.closest('[data-open-watchlist],[data-open-history],[data-open-cost],a[href="#compare-panel"]');
+   if(!old || e.defaultPrevented || e.button!==0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)return;
+   e.preventDefault();e.stopImmediatePropagation();
+   const id=old.hasAttribute('data-open-watchlist')?'saved':old.hasAttribute('data-open-history')?'history':old.hasAttribute('data-open-cost')?'cost':'compare';
+   saveNavigationScroll();window.location.assign('/?page='+id);
+ },true);
+
  function filterInput(panel,placeholder,id){const actions=panel.querySelector('.history-heading-actions');if(!actions)return null;const input=document.createElement('input');input.type='search';input.className='feature-filter';input.placeholder=placeholder;input.id=id;input.setAttribute('aria-label',placeholder);actions.prepend(input);return input;}
  const saved=document.querySelector('#watchlist-panel'),recent=document.querySelector('#history-panel');
  const sf=filterInput(saved,'Filter saved items','saved-filter'),hf=filterInput(recent,'Filter history','history-filter');
@@ -999,35 +1024,6 @@ document.addEventListener('click',e=>{const exit=e.target.closest('.feature-clos
 
 document.getElementById('pf-feature-style').textContent="\nbody.feature-mode{background:#eef0f2!important;color:#202329!important}\nbody.feature-mode main{width:min(1240px,calc(100% - 48px));padding:26px 0 64px}\n.feature-pages{overflow:hidden;border:1px solid #d8dde2;border-radius:10px;background:#fff;box-shadow:0 12px 34px rgba(24,38,52,.08)}\n.feature-banner{position:relative;min-height:168px;display:flex;align-items:center;overflow:hidden;padding:26px clamp(24px,5vw,58px);background:linear-gradient(110deg,#71869a,#b7c7d1 48%,#718395);color:#fff}\n.feature-banner:before{content:\"\";position:absolute;inset:0;background:linear-gradient(90deg,rgba(24,40,55,.3),transparent 70%),repeating-linear-gradient(0deg,rgba(255,255,255,.07) 0 1px,transparent 1px 4px)}\n.feature-banner>div:first-child{position:relative;z-index:1;max-width:56%}\n.feature-banner>div:first-child>span{font-size:10px;font-weight:700;letter-spacing:.18em;color:#eaff57}\n.feature-banner h1{margin:8px 0 6px;color:#fff;font:500 clamp(28px,4vw,43px)/1.05 \"IBM Plex Sans\",\"IBM Plex Sans Thai\",Arial,sans-serif;letter-spacing:.09em}\n.feature-banner p{margin:0;color:#f4f7fa;font-size:13px}\n.feature-parts{position:absolute;right:4%;top:15px;bottom:15px;width:45%;display:flex;align-items:center;justify-content:center;gap:clamp(8px,2vw,25px);filter:drop-shadow(0 10px 8px rgba(27,38,48,.28))}\n.feature-parts i{display:block;flex:0 0 clamp(42px,6vw,78px);height:clamp(42px,6vw,78px);border:4px solid #dbe4eb;border-radius:50%;background:radial-gradient(circle,#687886 0 23%,#f4f7f8 25% 32%,#7c8c98 34% 47%,#dce5eb 49% 57%,#667581 60% 100%);box-shadow:inset 0 0 12px rgba(13,23,31,.65),0 1px 2px #fff}\n.feature-parts i:nth-child(2),.feature-parts i:nth-child(4){height:clamp(58px,8vw,96px);flex-basis:clamp(30px,4.4vw,58px);border-radius:12px;background:repeating-linear-gradient(90deg,#566672 0 5px,#d9e1e6 6px 9px,#738592 10px 13px)}\n.feature-parts i:nth-child(3){width:clamp(54px,7vw,90px);height:clamp(54px,7vw,90px);flex-basis:clamp(54px,7vw,90px);border-width:8px;background:radial-gradient(circle,#3d4c58 0 22%,#e6edf0 24% 28%,#6f7f8b 30% 48%,#e6edf0 50% 59%,#63737f 61%)}\n.feature-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#fff;border-bottom:1px solid #dfe3e7}\n.feature-tab{position:relative;min-height:88px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border-right:1px solid #e0e3e6;color:#171a1e;text-decoration:none}\n.feature-tab:after{content:\"\";position:absolute;right:0;bottom:0;left:0;height:5px;background:#d7ff00;transform:scaleX(0)}\n.feature-tab.is-active:after{transform:scaleX(1)}\n.feature-tab>span{width:42px;height:42px;display:grid;place-items:center;border:1px solid #e3edaa;border-radius:50%;background:#f5f9d8;color:#191c1d;font-size:25px;line-height:1}\n.feature-tab strong{font-size:14px;font-weight:700}\n.feature-content{padding:26px clamp(18px,4vw,42px) 36px;background:#fff}\n.feature-panel[hidden]{display:none!important}\n.feature-panel{overflow:visible;margin:0;border:0!important;border-radius:0!important;background:#fff!important;box-shadow:none!important;color:#202329!important}\n.feature-panel .history-heading{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:0 0 14px;border-bottom:1px solid #d5d9de;background:#fff}\n.feature-panel .history-heading h2,.feature-panel>h2{color:#171a1e!important;font:700 27px/1.2 \"IBM Plex Sans\",\"IBM Plex Sans Thai\",Arial,sans-serif!important}\n.feature-panel .history-heading p{color:#6d737a!important;font-size:12px}\n.history-heading-actions{display:flex;align-items:center;gap:10px}\n.feature-filter{width:min(360px,36vw);height:40px;border:1px solid #c7cdd3;border-radius:7px;background:#fff;color:#202329;padding:0 14px;font-size:14px}\n.feature-filter::placeholder{color:#717980}\n.feature-panel .text-button{color:#252a2e;font-size:13px;font-weight:700}\n.feature-panel .history-empty{padding:35px 14px;color:#343a40}\n.feature-panel .history-empty strong{color:#22272c;font:700 18px/1.3 \"IBM Plex Sans\",\"IBM Plex Sans Thai\",Arial,sans-serif}\n.feature-panel .history-empty p{max-width:none;color:#70777e;font-size:13px}\n.feature-panel .history-foot{padding:12px 0;border:0;background:#fff;color:#757b82;font-size:11px}\n.watchlist-list{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;padding-top:18px}\n.watchlist-entry{display:flex;flex-direction:column;align-items:stretch;gap:0;overflow:hidden;padding:0;border:1px solid #cbd1d7;border-radius:12px;background:#fff;box-shadow:0 3px 10px rgba(28,42,54,.06)}\n.watchlist-image{width:100%;height:165px;border:0;border-bottom:1px solid #e1e4e7;background:linear-gradient(145deg,#f0f2f4,#dfe3e7)}\n.watchlist-image img{object-fit:contain}\n.watchlist-copy{padding:12px 14px 5px}\n.watchlist-open{color:#171a1e;font-size:16px;line-height:1.35;white-space:normal}\n.watchlist-price{margin:8px 0;color:#15191d;font-size:21px;font-weight:750}\n.watchlist-meta{color:#727980;font-size:11px}\n.watchlist-actions{justify-content:space-between;padding:9px 14px 13px;border-top:1px solid #e1e4e7}\n.watchlist-ebay{border:0;background:#fff;color:#171a1e;font-size:13px;font-weight:700}\n.watchlist-remove{width:32px;height:32px;border:1px solid #c6ccd1;border-radius:50%;background:#fff;color:#191d21;font-size:23px}\n.history-entry{grid-template-columns:72px minmax(0,1fr) 38px;gap:14px;align-items:center;padding:11px 4px;border-color:#d6dade;background:#fff}\n.history-thumb{width:64px;height:54px;display:grid;place-items:center;overflow:hidden;border-radius:6px;background:linear-gradient(145deg,#edf0f3,#d9dfe4);color:#596775;font-size:25px}\n.history-thumb img{width:100%;height:100%;object-fit:contain}\n.history-name{color:#171a1e;font-size:14px;font-weight:700}\n.history-meta{justify-content:flex-start;gap:18px;color:#626970;font-size:11px}\n.history-price{margin-left:auto;color:#171a1e;font-size:17px;font-weight:750}\n.cost-calculator-body{display:grid;grid-template-columns:1fr 1fr;gap:20px;padding-top:20px}\n.cost-fields{display:grid;align-content:start;gap:13px;padding:22px;border:1px solid #d4d9de;border-radius:12px;background:#fff}\n.cost-fields label{display:grid;grid-template-columns:minmax(100px,.45fr) minmax(0,1fr);align-items:center;gap:12px;color:#24292e;font-size:14px;font-weight:700}\n.cost-fields input,.cost-fields select{height:43px;min-width:0;border:1px solid #c7cdd3;border-radius:7px;background:#fff;color:#202329;padding:0 12px;font-size:14px}\n.feature-panel .cost-total{margin:0;padding:22px;border:1px solid #d4d9de;border-radius:12px;background:#f2f5f7;color:#171a1e}\n.feature-panel .cost-total>span{color:#171a1e;font-size:17px;font-weight:700}\n.feature-panel .cost-total>strong{display:block;margin:8px 0;color:#15191d;font-size:32px}\n.feature-panel .cost-total small{color:#626970;font-size:12px}\n.compare-search-panel{padding:0!important}\n.compare-search-panel>.section-kicker{color:#65707a}\n.compare-search-panel h2{color:#171a1e;font:700 27px/1.2 \"IBM Plex Sans\",\"IBM Plex Sans Thai\",Arial,sans-serif}\n.compare-input-row{background:#f7f8f4!important;border-color:#ccd2d7!important}\n.compare-submit{background:#d7ff00!important;border-color:#d7ff00!important;color:#1c2024!important}\n@media(max-width:700px){body.feature-mode main{width:calc(100% - 24px);padding:14px 0 34px}.feature-banner{min-height:132px;padding:20px}.feature-banner>div:first-child{max-width:68%}.feature-banner p{font-size:11px}.feature-parts{right:-8%;width:48%;opacity:.82}.feature-parts i{transform:scale(.78)}.feature-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.feature-tab{min-height:75px}.feature-tab strong{font-size:12px}.feature-content{padding:19px 15px 24px}.history-heading-actions{width:100%;flex-wrap:wrap}.feature-filter{width:min(100%,300px)}.history-entry{grid-template-columns:52px minmax(0,1fr) 30px;gap:9px}.history-thumb{width:48px;height:44px}.cost-calculator-body{grid-template-columns:1fr}.cost-fields{padding:17px}.cost-fields label{grid-template-columns:1fr;gap:5px}}\n";
 
-
-// Show the shared loading indicator while the eBay search request is running.
-document.addEventListener('submit', event => {
-  const form = event.target;
-  if (!(form instanceof HTMLFormElement) || form.getAttribute('role') !== 'search') return;
-  let overlay = document.getElementById('pf-page-loading');
-  if (!overlay) {
-    overlay = document.createElement('div');
-    overlay.id = 'pf-page-loading';
-    overlay.className = 'pf-page-loading';
-    overlay.setAttribute('role', 'status');
-    overlay.setAttribute('aria-live', 'polite');
-    overlay.innerHTML = '<span class="pf-page-loading__spinner" aria-hidden="true"></span><span>Searching eBay...</span>';
-    document.body.append(overlay);
-  } else {
-    overlay.lastElementChild.textContent = 'Searching eBay...';
-  }
-  overlay.hidden = false;
-  const button = form.querySelector('button[type="submit"]');
-  let observer;
-  const hide = () => { overlay.hidden = true; observer?.disconnect(); };
-  if (button) {
-    observer = new MutationObserver(() => { if (!button.disabled) hide(); });
-    observer.observe(button, { attributes: true, attributeFilter: ['disabled'] });
-    setTimeout(() => { if (!button.disabled) hide(); }, 0);
-  } else {
-    setTimeout(hide, 45000);
-  }
-}, true);
 
 // Product research controls. Images stay in memory until explicitly searched.
 const researchUI = setupResearch();
@@ -1403,7 +1399,43 @@ function setupResearch() {
     catch (error) { status.dataset.error = ''; status.textContent = error.message; }
     finally { button.disabled = false; searchButtonLabel.textContent = 'Search'; }
   }, true);
-  return { clearImage, runKeyword: (query, market) => start(market, '', query) };
+  function navigationFilters() {
+    const params = new URLSearchParams();
+    if (researchMode === 'tcg') {
+      params.set('mode', 'tcg'); params.set('category', cardCategory.select.value);
+      if (custom.value) params.set('custom', custom.value);
+      if (cardType.select.value) params.set('type', cardType.select.value);
+      for (const [kind, select] of Object.entries(descriptorSelects)) if (select.value) params.set('d_' + kind, select.value);
+    } else {
+      if (categoryIdInput.value) params.set('categoryId', categoryIdInput.value);
+      if (conditionFilter.value) params.set('condition', conditionFilter.value);
+    }
+    if (sortOrder.value !== 'BEST_MATCH') params.set('sort', sortOrder.value);
+    if (minPriceInput.value) params.set('minPrice', minPriceInput.value);
+    if (maxPriceInput.value) params.set('maxPrice', maxPriceInput.value);
+    params.set('limit', perPage.select.value); params.set('cap', maxResults.select.value);
+    return params.toString();
+  }
+  async function restoreNavigationFilters(value) {
+    if (!value || value.length > 1500) return;
+    const params = new URLSearchParams(value);
+    const setSelect = (select, key) => {
+      const v = params.get(key);
+      if (v != null && [...select.options].some(option => option.value === v)) select.value = v;
+    };
+    setSelect(sortOrder, 'sort'); setSelect(perPage.select, 'limit'); setSelect(maxResults.select, 'cap');
+    minPriceInput.value = params.get('minPrice') || ''; maxPriceInput.value = params.get('maxPrice') || '';
+    if (params.get('mode') === 'tcg') {
+      setSelect(cardCategory.select, 'category'); custom.value = params.get('custom') || '';
+      setSelect(cardType.select, 'type'); switchMode('tcg');
+      await loadPolicy();
+      for (const [kind, select] of Object.entries(descriptorSelects)) setSelect(select, 'd_' + kind);
+      explainCondition();
+    } else {
+      setSelect(conditionFilter, 'condition'); categoryIdInput.value = params.get('categoryId') || '';
+    }
+  }
+  return { clearImage, navigationFilters, restoreNavigationFilters, runKeyword: (query, market) => start(market, '', query) };
 }
 
 // Card research uses active Browse listings and explicitly labelled user-recorded sales.
@@ -1682,7 +1714,7 @@ function buildCardResearchPanel() {
   } else if (page.get('page') === 'cost' && page.get('fromListing') === '1') {
     const item = readToolSession(COST_TRANSFER_KEY, null);
     if (item?.price) fillCostFromListing(item);
-    window.history.replaceState(null, '', '/?page=cost');
+    window.history.replaceState(window.history.state, '', '/?page=cost');
   } else if (compareSelection.length) updateCompareTray();
 }
 
@@ -1853,3 +1885,49 @@ function buildCardResearchPanel() {
   `;
   document.head.append(style);
 }
+
+// Preserve scroll per browser entry, including pages restored from the back/forward cache.
+const navigationKey = 'pf-navigation-entry';
+const navigationScrollKey = 'pf-navigation-scroll:';
+let navigationEntry = window.history.state?.[navigationKey];
+if (!navigationEntry) {
+  navigationEntry = globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random();
+  window.history.replaceState({ ...window.history.state, [navigationKey]: navigationEntry }, '', location.href);
+}
+if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+function saveNavigationScroll() {
+  try { sessionStorage.setItem(navigationScrollKey + navigationEntry, JSON.stringify([window.scrollX, window.scrollY])); } catch {}
+}
+function restoreNavigationScroll() {
+  try {
+    const position = JSON.parse(sessionStorage.getItem(navigationScrollKey + navigationEntry) || 'null');
+    if (Array.isArray(position)) window.scrollTo({ left: position[0], top: position[1], behavior: 'instant' });
+  } catch {}
+}
+function clearPageLoading() {
+  const overlay = document.getElementById('pf-page-loading');
+  if (overlay) overlay.hidden = true;
+  button.disabled = false;
+  searchButtonLabel.textContent = 'Search';
+}
+window.addEventListener('pagehide', saveNavigationScroll);
+window.addEventListener('pageshow', event => {
+  clearPageLoading();
+  if (event.persisted) requestAnimationFrame(restoreNavigationScroll);
+});
+let scrollFrame = 0;
+window.addEventListener('scroll', () => {
+  if (!scrollFrame) scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; saveNavigationScroll(); });
+}, { passive: true });
+async function restoreSearchEntry() {
+  const params = new URLSearchParams(location.search);
+  const query = params.get('q');
+  if (params.get('page') === 'search' && query) {
+    const market = params.get('market');
+    if ([...marketplace.options].some(option => option.value === market)) marketplace.value = market;
+    await researchUI.restoreNavigationFilters(params.get('filters'));
+    await executeSearch(query, marketplace.value, params.get('browseId') || '');
+  }
+  requestAnimationFrame(restoreNavigationScroll);
+}
+restoreSearchEntry();
