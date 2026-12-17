@@ -1400,7 +1400,7 @@ function setupResearch() {
       let cursor = state.offsets[pageIndex];
       if (cursor == null || target <= 0) return { items: [], nextOffset: null };
       const collected = [];
-      let last, failures = 0, marketStats = null, medianUnavailableReason = null;
+      let last, failures = 0, marketStats = null, marketMedian = null, medianUnavailableReason = null;
       do {
         const params = new URLSearchParams(state.params);
         params.set('offset', String(cursor));
@@ -1411,6 +1411,7 @@ function setupResearch() {
         last = await response.json();
         if (!response.ok) throw Error(apiErrorMessage(last, response));
         if (last.marketStats?.ready || (!marketStats && last.marketStats)) marketStats = last.marketStats;
+        if (!marketMedian && last.marketMedian) marketMedian = last.marketMedian;
         if (!medianUnavailableReason && last.medianUnavailableReason) medianUnavailableReason = last.medianUnavailableReason;
         collected.push(...(last.items || []));
         failures += last.detailFailures || 0;
@@ -1420,11 +1421,10 @@ function setupResearch() {
       const result = {
         ...last, items: collected, nextOffset: cursor, detailFailures: failures,
         marketStats: marketStats || last.marketStats || null,
+        marketMedian: marketMedian || last.marketMedian || null,
         medianUnavailableReason: marketStats?.reason || medianUnavailableReason || last.medianUnavailableReason,
       };
-      // A keyword search may contain different cards. Never compare every card
-      // against the anchor card's median; the median is shown only in the summary bar.
-      result.marketMedian = null;
+      // Never compare unlike products or card variants against one search median.
       state.pages.set(pageIndex, result);
       if (cursor != null && collected.length && (pageIndex+1)*state.limit < state.cap)
         state.offsets[pageIndex+1] = cursor;
@@ -1456,7 +1456,17 @@ function setupResearch() {
           summary.append(element('span', 'Missing identity: ' + marketStats.missing.join(', '), 'note'));
       }
     } else {
-      summary.append(element('span', 'Market median is not calculated from broad keyword results. Use Card Analysis to calculate an exact-match sold median.', 'note'));
+      const median = data.marketMedian;
+      if (median?.value) {
+        summary.append(element('span', 'Market median (Active listings): ' + median.value + ' ' + median.currency, 'market-median'));
+        summary.append(element('span', median.sampleSize + ' priced listings · up to 50 eBay results', 'market-sample'));
+        summary.append(element('span', 'Calculated from active listings matching this keyword and selected filters. Different product variants may be included; this is a search-market reference, not an exact-SKU valuation.', 'note'));
+        if (median.min != null && median.max != null)
+          summary.append(element('span', 'Range: ' + median.min + '–' + median.max + ' ' + median.currency, 'market-range'));
+      } else {
+        summary.append(element('span', data.medianUnavailableReason ||
+          'Market median unavailable: fewer than 5 priced active listings were found.', 'note'));
+      }
     }
     if (summary.childElementCount) result.append(summary);
     if (items.length) {
