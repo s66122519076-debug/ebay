@@ -1460,7 +1460,7 @@ function setupResearch() {
         marketStats?.anchorItemId,
         ...(marketStats?.active?.items || []).map(item => item.id),
       ]).filter(Boolean).map(String));
-      exactOnly = true;
+      exactOnly = Boolean(marketStats?.ready);
       if (marketStats?.ready) {
         if (sold?.value) {
           summary.append(element('span', 'Sold market median · 90 days: ' + sold.value + ' ' + sold.currency, 'market-median'));
