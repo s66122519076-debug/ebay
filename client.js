@@ -536,8 +536,8 @@ function render(item) {
   const fields = element('dl', '', 'listing-details');
   const detailIcons = {
     Condition: 'tag', Seller: 'user', 'Seller feedback': 'star', 'Item location': 'pin',
-    Shipping: 'truck', 'Estimated quantity sold': 'package', 'Grading company': 'info',
-    Grade: 'star', 'Certification number': 'tag', 'Grading status': 'layers'
+    Shipping: 'truck', 'Estimated quantity sold': 'package', 'Seller-declared grade': 'star',
+    'Certification number': 'tag', 'Grading status': 'layers'
   };
   const listingFields = [
     ['Condition', item.condition], ['Seller', item.seller],
