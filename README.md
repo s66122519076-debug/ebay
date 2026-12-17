@@ -4,7 +4,20 @@
 
 หน้า **Search all eBay** ที่ `/search` ค้นหาด้วยคำทั่วไปและเลือก Marketplace, สภาพ, ช่วงราคา และการเรียงลำดับได้ ส่วนช่องค้นหาหลักใช้ดูข้อมูลรายการทีละชิ้น และ **Compare eBay listings** ใช้เปรียบเทียบ 2–3 รายการพร้อมกัน
 
-ผลค้นหาแสดง `estimatedSoldQuantity` จาก eBay เมื่อ API ส่งข้อมูลนี้มา และคำนวณค่ามัธยฐานจากราคาประกาศขายปัจจุบันในตัวอย่างผลลัพธ์ พร้อมระบุส่วนต่างของแต่ละรายการ ค่ามัธยฐานนี้ไม่ใช่ราคาปิดการขาย ข้อมูล fitment ที่ eBay ส่งมาแสดงตามรายการ ส่วนรายชื่อรถที่รองรับแบบเต็มจะแสดงในแถบ `Compatible vehicles (N)` เมื่อตั้งค่า User Access Token และรายการมี compatibility list ที่เรียกดูได้
+ผลค้นหาทั่วไปแสดงรายการเพื่อการสำรวจเท่านั้น และไม่คำนวณราคากลางจากตัวอย่างที่อาจมีสินค้าคล้ายกันปะปน การวิเคราะห์ราคากลางการ์ดทำใน Card Analysis ด้วย Exact Match Only ส่วนข้อมูล fitment ที่ eBay ส่งมาแสดงตามรายการ และรายชื่อรถที่รองรับแบบเต็มจะแสดงในแถบ `Compatible vehicles (N)` เมื่อตั้งค่า User Access Token และรายการมี compatibility list ที่เรียกดูได้
+
+## Market Median Logic
+
+Product Finder uses **Exact Match Only** for card-market calculations:
+
+- Card name, set/expansion, card number, language, variant/print, and eBay card category must match exactly.
+- Graded cards must also match grading company and grade. Raw cards must be ungraded and match the same card-condition descriptor.
+- Sold Listings from the last 90 days are the primary market reference, using eBay Marketplace Insights API when the developer account has access.
+- Active Listings are calculated separately from eBay Browse results and are never mixed with Sold Listings.
+- A median is shown only when at least 5 verified records are available. If identity fields or structured sale details are missing, or the sample is smaller, the app reports insufficient data instead of using similar cards.
+- Broad keyword results and related/discovery listings are never used to calculate a card market median.
+
+**API access note:** eBay Marketplace Insights is a separately permissioned API. If the account receives HTTP 403 or the endpoint is unavailable, Sold median is reported as unavailable. The app does not substitute Active asking prices and label them as Sold prices.
 
 ## เริ่มใช้งานในเครื่อง
 
