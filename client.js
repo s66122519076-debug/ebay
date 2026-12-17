@@ -1474,7 +1474,7 @@ function setupResearch() {
       };
       // Never compare unlike products or card variants against one search median.
       state.pages.set(pageIndex, result);
-      if (cursor != null && collected.length && (pageIndex+1)*state.limit < state.cap)
+      if (cursor != null && (pageIndex+1)*state.limit < state.cap)
         state.offsets[pageIndex+1] = cursor;
       return result;
     })();
