@@ -835,10 +835,14 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
     }
 
     let stats = null;
-    try {
-      stats = await exactCardMarketSearch(marketParams, { candidateLimit: 8 });
-    } catch {
-      // Keep only verified same-card listings already found on this search page.
+    // The first page has already been checked in detail. Reuse those exact
+    // matches immediately; only make a second Browse search if none matched.
+    if (!matchingRecords.length) {
+      try {
+        stats = await exactCardMarketSearch(marketParams, { candidateLimit: 8 });
+      } catch {
+        // Keep the search responsive and retain only verified first-page matches.
+      }
     }
     const uniqueItems = new Map();
     for (const record of matchingRecords) {
