@@ -382,8 +382,8 @@ function aspectExact(aspects, names) {
 }
 
 function cardConditionExact(descriptors) {
-  const values = (descriptors || []).filter(d => /card\s*condition/i.test(String(d?.name || '')))
-    .flatMap(d => (d.values || []).map(v => String(v?.content ?? v?.name ?? '').trim()))
+  const values = (descriptors || []).filter(d => /card\s*condition/i.test(String(d?.name || d?.conditionDescriptorName || '')))
+    .flatMap(d => (d.values || d?.conditionDescriptorValues || []).map(v => String(v?.content ?? v?.name ?? v?.conditionDescriptorValueName ?? '').trim()))
     .filter(Boolean);
   const unique = [...new Set(values)];
   return unique.length === 1 ? unique[0] : '';
@@ -498,13 +498,18 @@ async function insightsSalesSearch({ query, market, categoryId, identity, grade,
     if (soldAt && new Date(soldAt).getTime() < from.getTime()) return false;
     if (!value || !Number.isFinite(Number(value)) || code !== currency) return false;
     return true;
-  }).map(row => ({
-    id: String(row.itemId || row.legacyItemId || ''),
-    title: row.title,
-    link: row.itemWebUrl || row.itemWebUrlForBuyItNow,
-    price: row.price || row.salePrice || row.lastSoldPrice,
-    soldAt: row.lastSoldDate || row.itemEndDate || row.soldDate || null,
-  }));
+  }).map(row => {
+    const rawPrice = row.price || row.salePrice || row.lastSoldPrice;
+    const value = typeof rawPrice === 'object' ? rawPrice.value : rawPrice;
+    const code = typeof rawPrice === 'object' ? rawPrice.currency : row.currency;
+    return {
+      id: String(row.itemId || row.legacyItemId || ''),
+      title: row.title,
+      link: row.itemWebUrl || row.itemWebUrlForBuyItNow,
+      price: { value: Number(value), currency: code },
+      soldAt: row.lastSoldDate || row.itemEndDate || row.soldDate || null,
+    };
+  });
   return { available: true, items: matches, total: rows.length };
 }
 
