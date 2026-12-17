@@ -1986,6 +1986,8 @@ function buildCardResearchPanel() {
           market,categoryId,cardName:identity.cardName,set:identity.set,number:identity.number,
           language:identity.language,variant:identity.variant,gradeGroup:group.group,currency:marketCurrency
         });
+        const sourceId=listingInput.value.match(/(?:^|\/itm\/)(\d{9,15})/i)?.[1]||(/^(\d{9,15})$/.test(listingInput.value.trim())?listingInput.value.trim():'');
+        if(sourceId)q.set('excludeId',sourceId);
         if(group.group==='raw')q.set('rawCondition',group.rawCondition);
         else{q.set('grader',group.grader);q.set('grade',group.grade);}
         const response=await fetch('/api/card-market?'+q,{signal:controller.signal});
