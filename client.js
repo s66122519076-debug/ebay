@@ -1805,6 +1805,7 @@ function buildCardResearchPanel() {
       listingClassification=multiCardListing?'uncertain':classifyCardListing(title,aspects);
       const explicitCardName=explicitCardNames.length===1?explicitCardNames[0]:'';
       let cardName=explicitCardName||(characterNames.length===1?characterNames[0]:'');
+      if(multiCardListing&&!explicitCardName)cardName='';
       if(characterNames.length>1&&!explicitCardName)cardName='';
       let cardSet=findSingle(/^(set|set name)$/i),cardNumber=findSingle(/^card number$/i);
       // A number attached to a bundle may describe only one component, not the whole lot.
@@ -1823,7 +1824,7 @@ function buildCardResearchPanel() {
       if(listingClassification==='review'&&(!cardName||!cardSet||!cardNumber||/[,;|]/.test(cardName))){
         listingClassification='uncertain';
       }
-      const cardChoices=explicitCardNames.length>1?explicitCardNames:characterNames;
+      const cardChoices=explicitCardNames.length>1?explicitCardNames:(!explicitCardName?characterNames:[]);
       lotCardSelect.replaceChildren();
       const chooseOption=element('option','Choose a card from this listing');chooseOption.value='';lotCardSelect.append(chooseOption);
       for(const choice of [...new Set(cardChoices)]){const option=element('option',choice);option.value=choice;lotCardSelect.append(option);}
@@ -1890,9 +1891,9 @@ function buildCardResearchPanel() {
   const editDetails=element('div','','cr-edit-details');identity.append(editDetails);
   editDetails.append(element('strong','Card details'));
   const fields=element('div','','cr-fields');editDetails.append(fields);
-  const name=field(fields,'Card name','text','Charizard');
-  const set=field(fields,'Set / expansion','text','Base Set');
-  const number=field(fields,'Card number','text','4/102');
+  const name=field(fields,'Card name','text','Enter exact card name');
+  const set=field(fields,'Set / expansion','text','e.g. Base Set');
+  const number=field(fields,'Card number','text','e.g. 4/102');
   const language=select(fields,'Language',['','English','Japanese','Thai','Other']);
   const variant=field(fields,'Variant / print','text','Holo, 1st edition, etc.');
   const cardCategory=select(fields,'Card category',['CCG individual cards','Sports trading card singles','Non-sport trading card singles','']);
