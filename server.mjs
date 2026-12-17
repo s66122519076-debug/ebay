@@ -1034,14 +1034,34 @@ if (process.argv.includes('--check-token')) {
         if (params.get('researchMode') === 'tcg' &&
             /^\d{1,12}$/.test(params.get('categoryId') || '')) {
           const suppliedIdentity = params.get('tcgIdentity') || '';
+          const exactQuery = params.get('tcgExactQuery') || params.get('q') || '';
+          const candidateItems = data.items || [];
           const cardMarkets = await exactActiveMedianForTcg(
-            data.items || [], market, params.get('categoryId'), params.get('q') || '', suppliedIdentity
+            candidateItems, market, params.get('categoryId'), exactQuery, suppliedIdentity
           );
           const matchingIds = new Set((cardMarkets.matchingItemIds || []).map(String));
-          data.items = (data.items || []).filter(item => matchingIds.has(String(item.id))).map(item => ({
-            ...item,
-            marketComparison: cardMarkets.byItem?.[String(item.id)] || null,
-          }));
+          if (cardMarkets.identity) {
+            // When identity is verified, show only exact structured card matches.
+            data.items = candidateItems.filter(item => matchingIds.has(String(item.id))).map(item => ({
+              ...item,
+              marketComparison: cardMarkets.byItem?.[String(item.id)] || null,
+            }));
+          } else {
+            // Do not hide a title that exactly matches the user's full query
+            // merely because eBay omitted one identity aspect (often Language).
+            // These title-only results remain ineligible for market calculations.
+            const requestedGrade = exactQuery.match(/\\b(PSA|BGS|CGC|SGC)\\s*(10|9(?:\\.5)?|8(?:\\.5)?|7(?:\\.5)?|6(?:\\.5)?|5(?:\\.5)?|4(?:\\.5)?|3(?:\\.5)?|2(?:\\.5)?|1(?:\\.5)?)\\b/i);
+            data.items = candidateItems.filter(item => {
+              if (!titleMatchesTcgQuery(item.title, exactQuery)) return false;
+              if (requestedGrade) {
+                const declared = extractSellerDeclaredGrading(item.title, [], item.condition || '');
+                return declared.status === 'Graded' &&
+                  declared.company.toUpperCase() === requestedGrade[1].toUpperCase() &&
+                  exactNormalize(declared.grade) === exactNormalize(requestedGrade[2]);
+              }
+              return true;
+            });
+          }
           // eBay's broad keyword total is not the exact-card result count.
           data.total = null;
           {
