@@ -1305,7 +1305,9 @@ function setupResearch() {
   }
   allMode.addEventListener('click', () => switchMode('all'));
   cardMode.addEventListener('click', () => switchMode('tcg'));
-  switchMode('all', false);
+  let savedResearchMode = 'all';
+  try { savedResearchMode = sessionStorage.getItem('pf-research-context') === 'tcg' ? 'tcg' : 'all'; } catch {}
+  switchMode(savedResearchMode, false);
   cardCategory.select.addEventListener('change', loadPolicy);
   cardType.select.addEventListener('change', loadPolicy);
   custom.addEventListener('change', loadPolicy);
