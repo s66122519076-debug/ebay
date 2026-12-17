@@ -29,6 +29,7 @@ const dashboardStyles = await readFile(new URL('./dashboard.css', import.meta.ur
 const heroCar = Buffer.from((await readFile(new URL('./hero-car.webp.base64', import.meta.url), 'utf8')).trim(), 'base64');
 let cached;
 let pending;
+let marketplaceInsightsDisabledReason = null;
 
 function consumeEbayRequest() {
   const today = new Date().toISOString().slice(0, 10);
@@ -524,6 +525,9 @@ function medianSummary(items, currency, minimum = 5) {
 }
 
 async function insightsSalesSearch({ query, market, categoryId, identity, grade, grader, rawCondition, currency }) {
+  if (marketplaceInsightsDisabledReason) {
+    return { available: false, reason: marketplaceInsightsDisabledReason, items: [] };
+  }
   const now = new Date();
   const from = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
   const url = new URL(base + '/buy/marketplace_insights/v1_beta/item_sales/search');
@@ -544,15 +548,13 @@ async function insightsSalesSearch({ query, market, categoryId, identity, grade,
   if (!response.ok) {
     const status = response.status;
     await response.body?.cancel();
-    return {
-      available: false,
-      reason: status === 403
-        ? 'eBay Marketplace Insights API access is not enabled for this developer account.'
-        : status === 404
-          ? 'eBay Marketplace Insights endpoint is unavailable for this account.'
-          : 'eBay Sold Listings request failed (HTTP ' + status + ').',
-      items: [],
-    };
+    const reason = status === 403
+      ? 'eBay Marketplace Insights API access is not enabled for this developer account.'
+      : status === 404
+        ? 'eBay Marketplace Insights endpoint is unavailable for this account.'
+        : 'eBay Sold Listings request failed (HTTP ' + status + ').';
+    if (status === 403) marketplaceInsightsDisabledReason = reason;
+    return { available: false, reason, items: [] };
   }
   const payload = await response.json();
   const rows = payload.itemSales || payload.itemSummaries || payload.items || [];
@@ -701,12 +703,28 @@ async function exactCardMarketSearch(params, options = {}) {
     await Promise.all(workers);
   }
   const active = medianSummary(activeMatches, currency, 5);
+  const soldQuery = [
+    identity.cardName, identity.set, identity.number, identity.language, identity.variant,
+    group === 'graded' ? grader + ' ' + grade : rawCondition,
+  ].join(' ').slice(0, 120);
+  const soldSearch = await insightsSalesSearch({
+    query: soldQuery, market, categoryId, identity, grade, grader, rawCondition, currency,
+  });
+  const sold = {
+    available: soldSearch.available,
+    items: soldSearch.items || [],
+    median: soldSearch.available ? medianSummary(soldSearch.items, currency, 5) : null,
+    sampleSize: (soldSearch.items || []).length,
+    minimumSampleSize: 5,
+    reason: soldSearch.reason || null,
+  };
   return {
     ready: true,
     matchingMethod: titleMatches ? 'structured-and-title-verified' : 'structured-exact-match',
-    marketSource: 'active-listings',
+    marketSource: 'sold-median-primary-active-median-secondary',
     minimumSampleSize: 5,
     identity, gradeGroup: group, grader, grade, rawCondition,
+    sold,
     active: { available: true, items: activeMatches, median: active,
       structuredMatches, titleMatches },
   };
@@ -865,8 +883,14 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
         group.activeMedian = fallbackMedian;
         group.stats = { active: { structuredMatches: 0, titleMatches: 0 } };
         const fallbackComparison = {
-          status: fallbackMedian.value ? 'ready' : 'insufficient-sample',
+          status: fallbackMedian.value ? 'active-fallback' : 'insufficient-sample',
+          primarySource: fallbackMedian.value ? 'active' : 'none',
           median: fallbackMedian.value ? fallbackMedian : null,
+          sold: { available: false, median: null, sampleSize: 0, minimumSampleSize: 5,
+            reason: 'Sold market data could not be retrieved for this card.' },
+          active: { available: true, median: fallbackMedian.value ? fallbackMedian : null,
+            sampleSize: fallbackMedian.sampleSize, minimumSampleSize: 5,
+            min: fallbackMedian.min, max: fallbackMedian.max, currency },
           sampleSize: fallbackMedian.sampleSize,
           minimumSampleSize: 5,
           min: fallbackMedian.min,
@@ -897,21 +921,49 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
         identity.cardName, identity.set, '#' + identity.number, identity.language, identity.variant,
         gradeGroup === 'graded' ? grader + ' ' + grade : rawCondition,
       ].filter(Boolean).join(' · ');
+      const sold = stats.sold || {
+        available: false, items: [], median: null, sampleSize: 0, minimumSampleSize: 5,
+        reason: 'Sold market data is unavailable.',
+      };
+      const soldMedian = sold.median?.value ? sold.median : null;
+      const activeMedianReady = activeMedian.value ? activeMedian : null;
+      const primaryMedian = soldMedian || activeMedianReady;
+      const primarySource = soldMedian ? 'sold' : activeMedianReady ? 'active' : 'none';
       const comparison = {
-        status: activeMedian.value ? 'ready' : 'insufficient-sample',
-        median: activeMedian.value ? activeMedian : null,
-        sampleSize: activeMedian.sampleSize,
+        status: soldMedian ? 'ready' : activeMedianReady ? 'active-fallback' : 'insufficient-sample',
+        primarySource,
+        median: primaryMedian,
+        sold: {
+          available: Boolean(sold.available),
+          median: soldMedian,
+          sampleSize: Number(sold.sampleSize || 0),
+          minimumSampleSize: 5,
+          reason: sold.reason || (sold.available && !soldMedian
+            ? 'Only ' + (sold.sampleSize || 0) + ' exact sold matches; 5 are required.'
+            : null),
+        },
+        active: {
+          available: true,
+          median: activeMedianReady,
+          sampleSize: activeMedian.sampleSize,
+          minimumSampleSize: 5,
+          min: activeMedian.min,
+          max: activeMedian.max,
+          currency,
+        },
+        sampleSize: primaryMedian?.sampleSize || activeMedian.sampleSize,
         minimumSampleSize: 5,
-        min: activeMedian.min,
-        max: activeMedian.max,
+        min: primaryMedian?.min || activeMedian.min,
+        max: primaryMedian?.max || activeMedian.max,
         currency,
         identityLabel,
-        reason: activeMedian.value ? null
-          : 'Only ' + activeMedian.sampleSize + ' matching active listings; 5 are required',
+        reason: primaryMedian ? null : (sold.reason ||
+          'Only ' + activeMedian.sampleSize + ' matching active listings; 5 are required'),
       };
 
       group.activeItems = activeItems;
       group.activeMedian = activeMedian;
+      group.soldMedian = soldMedian;
       group.stats = stats;
       group.identityLabel = identityLabel;
       group.records.forEach(record => {
@@ -941,33 +993,44 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
   }
 
   const activeMedian = primaryGroup.activeMedian;
+  const soldMedian = primaryGroup.soldMedian;
+  const primaryMedian = soldMedian || (activeMedian?.value ? activeMedian : null);
+  const primarySource = soldMedian ? 'sold' : primaryMedian ? 'active' : 'none';
   const comparisonItemIds = primaryGroup.activeItems.map(item => String(item.id)).filter(Boolean);
   return {
     ready: true,
     matchingMethod: primaryGroup.stats?.active?.titleMatches
       ? 'structured-and-title-verified' : 'structured-exact-match',
-    marketSource: 'active-listings',
+    marketSource: 'sold-median-primary-active-median-secondary',
     minimumSampleSize: 5,
     identity: primaryGroup.identity,
     gradeGroup: primaryGroup.gradeGroup,
     grader: primaryGroup.grader,
     grade: primaryGroup.grade,
     rawCondition: primaryGroup.rawCondition,
+    sold: primaryGroup.stats?.sold || {
+      available: false, items: [], median: null, sampleSize: 0,
+      minimumSampleSize: 5, reason: 'Sold market data is unavailable.',
+    },
     active: {
       available: true,
       items: primaryGroup.activeItems,
-      median: activeMedian,
+      median: activeMedian?.value ? activeMedian : null,
+      sampleSize: activeMedian?.sampleSize || 0,
+      minimumSampleSize: 5,
       structuredMatches: primaryGroup.stats?.active?.structuredMatches || 0,
       titleMatches: primaryGroup.stats?.active?.titleMatches || 0,
     },
-    comparisonMedian: activeMedian?.value ? activeMedian : null,
+    comparisonMedian: primaryMedian,
+    comparisonSource: primarySource,
     comparisonItemIds,
     identityLabel: primaryGroup.identityLabel,
     anchorItemId: primaryId,
     anchorTitle: candidates[0]?.title || '',
     byItem,
-    reason: activeMedian?.value ? null
-      : 'Only ' + (activeMedian?.sampleSize || 0) + ' matching active listings were verified. At least 5 are required for a market median.',
+    reason: primaryMedian ? null
+      : (primaryGroup.stats?.sold?.reason ||
+        'Only ' + (activeMedian?.sampleSize || 0) + ' matching active listings were verified. At least 5 are required for a market median.'),
   };
 }
 async function enrichListingMetrics(items, market, concurrency = 4) {
