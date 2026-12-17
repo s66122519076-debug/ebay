@@ -711,8 +711,14 @@ function titleCardNumberConsistent(title, number) {
 function listingMatchesTcgQuery(candidate, identity, query) {
   if (!titleCardNumberConsistent(candidate?.title, identity?.number)) return false;
   const cardName = String(identity?.cardName || '').trim();
-  const requestedNameWords = (cardName.toLowerCase().match(/[a-z0-9]+/g) || [])
-    .filter(word => titleHasWords(query, word));
+  const cardNameWords = cardName.toLowerCase().match(/[a-z0-9]+/g) || [];
+  const cardModifiers = new Set(['ex', 'gx', 'v', 'vmax', 'vstar', 'tag', 'team', 'union']);
+  const identityNameWords = cardNameWords.filter(word => !cardModifiers.has(word));
+  const queryWords = new Set(String(query || '').toLowerCase().match(/[a-z0-9]+/g) || []);
+  // Reject multi-character listings when the structured card name contains
+  // another character that the user did not request.
+  if (identityNameWords.some(word => !queryWords.has(word))) return false;
+  const requestedNameWords = identityNameWords.filter(word => queryWords.has(word));
   if (requestedNameWords.length &&
       !requestedNameWords.every(word => titleHasWords(candidate?.title, word))) return false;
   const searchable = [
