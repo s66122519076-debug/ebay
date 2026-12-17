@@ -533,7 +533,7 @@ async function insightsSalesSearch({ query, market, categoryId, identity, grade,
   };
 }
 
-async function exactCardMarketSearch(params) {
+async function exactCardMarketSearch(params, options = {}) {
   const market = params.get('market') || 'EBAY_US';
   if (!marketIds.has(market)) throw new ApiError(400, 'Unsupported marketplace.');
   const categoryId = params.get('categoryId') || '';
@@ -562,7 +562,9 @@ async function exactCardMarketSearch(params) {
   const currency = (params.get('currency') || 'USD').toUpperCase();
   const query = [identity.cardName, identity.set, identity.number, identity.language, identity.variant,
     group === 'graded' ? grader + ' ' + grade : rawCondition].join(' ').slice(0, 120);
-  const candidates = await searchItems({ query, market, categoryId, limit: 50 });
+  const candidateLimit = Number(options.candidateLimit || 50);
+  if (!Number.isInteger(candidateLimit) || candidateLimit < 5 || candidateLimit > 50) throw new ApiError(400, 'Invalid exact-match candidate limit.');
+  const candidates = await searchItems({ query, market, categoryId, limit: candidateLimit });
   const seen = new Set();
   const activeMatches = [];
   let next = 0;
@@ -592,15 +594,93 @@ async function exactCardMarketSearch(params) {
   });
   await Promise.all(workers);
   const active = medianSummary(activeMatches, currency, 5);
-  const sold = await insightsSalesSearch({
-    query, market, categoryId, identity, grade, grader, rawCondition, currency,
-  });
+  const sold = options.includeSold === false
+    ? { available: false, reason: 'Sold median is calculated separately in Card Analysis.', items: [] }
+    : await insightsSalesSearch({ query, market, categoryId, identity, grade, grader, rawCondition, currency });
   const soldMedian = sold.available ? medianSummary(sold.items, currency, 5) : null;
   return {
     ready: true, matchingMethod: 'exact-match-only', periodDays: 90, minimumSampleSize: 5,
     identity, gradeGroup: group, grader, grade, rawCondition,
     sold: { ...sold, median: soldMedian },
     active: { available: true, items: activeMatches, median: active },
+  };
+}
+
+// For a TCG keyword search, choose the first verifiable single-card result as
+// the anchor, then calculate an Active-only median from listings that match
+// every structured card identity and condition field.
+async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
+  const candidates = (items || []).slice(0, 8);
+  const bundlePattern = /\b(?:lot|bundle|collection|assorted|various|booster|sealed|pack|box|tin|bulk|you pick|choose your card|master set|complete set|set of|multiple cards)\b/i;
+  let lastMissing = [];
+  for (const candidate of candidates) {
+    if (!candidate?.id || bundlePattern.test(candidate.title || '')) continue;
+    let detail;
+    try {
+      detail = await listing({ id: candidate.id, market, browseId: candidate.browseId, includeVehicles: false });
+    } catch {
+      continue;
+    }
+    const identity = strictCardIdentity(detail);
+    const missing = strictIdentityMissing(identity);
+    if (missing.length) { lastMissing = missing; continue; }
+    if (!/^\d{1,12}$/.test(identity.categoryId)) continue;
+    if (identity.gradingStatus === 'Not specified') {
+      lastMissing = ['Grading status'];
+      continue;
+    }
+    const group = identity.gradingStatus === 'Graded' ? 'graded' : 'raw';
+    if (group === 'graded' &&
+        (!['PSA','BGS','CGC','SGC'].includes(identity.grader.toUpperCase()) ||
+         !/^(?:10|9|8|7|6|5|4|3|2|1)(?:\.5)?$/.test(identity.grade))) {
+      lastMissing = ['Grading company and grade'];
+      continue;
+    }
+    if (group === 'raw' && !identity.cardCondition) {
+      lastMissing = ['Raw card condition'];
+      continue;
+    }
+    const currency = String(detail.price?.currency || '').toUpperCase();
+    if (!currency || !Number.isFinite(Number(detail.price?.value))) continue;
+    const marketParams = new URLSearchParams({
+      market,
+      categoryId: identity.categoryId,
+      cardName: identity.cardName,
+      set: identity.set,
+      number: identity.number,
+      language: identity.language,
+      variant: identity.variant,
+      gradeGroup: group,
+      currency,
+      excludeId: String(detail.id),
+    });
+    if (group === 'graded') {
+      marketParams.set('grader', identity.grader.toUpperCase());
+      marketParams.set('grade', identity.grade);
+    } else {
+      marketParams.set('rawCondition', identity.cardCondition);
+    }
+    const stats = await exactCardMarketSearch(marketParams, { includeSold: false, candidateLimit: 24 });
+    const median = stats.active?.median;
+    const identityLabel = [
+      identity.cardName, identity.set, '#' + identity.number, identity.language, identity.variant,
+      group === 'graded' ? identity.grader.toUpperCase() + ' ' + identity.grade : identity.cardCondition,
+    ].filter(Boolean).join(' · ');
+    return {
+      ...stats,
+      identityLabel,
+      anchorTitle: detail.title,
+      reason: median?.value ? null
+        : 'Only ' + (median?.sampleSize || 0) + ' exact active matches were verified. At least 5 are required to show a median.',
+    };
+  }
+  return {
+    ready: false,
+    matchingMethod: 'exact-match-only',
+    reason: candidates.length
+      ? 'No single card in the first search results had enough verified identity details to calculate an exact-match median.'
+      : 'No card listings were returned for this search.',
+    missing: lastMissing,
   };
 }
 
@@ -698,7 +778,20 @@ if (process.argv.includes('--check-token')) {
         return json(res, 200, await exactCardMarketSearch(url.searchParams), url.pathname + url.search, 60000);
       }
       if (url.pathname === '/api/research') {
-        return json(res, 200, await research.search(url), url.pathname + url.search, 60000);
+        const data = await research.search(url);
+        const params = url.searchParams;
+        const isFirstTcgKeywordPage = params.get('researchMode') === 'tcg' &&
+          Number(params.get('offset') || 0) === 0 && /^\d{1,12}$/.test(params.get('categoryId') || '');
+        if (isFirstTcgKeywordPage) {
+          data.marketStats = await exactActiveMedianForTcg(
+            data.items || [], params.get('market') || 'EBAY_US', params.get('categoryId')
+          );
+          data.marketMedian = null; // Do not compare unrelated cards against one anchor card's median.
+          data.matchedInput = 'tcg-keyword';
+          data.medianUnavailableReason = data.marketStats.reason ||
+            'Active median is calculated only from verified exact-card listings.';
+        }
+        return json(res, 200, data, url.pathname + url.search, 60000);
       }
       if (url.pathname === '/api/search') {
         const query = url.searchParams.get('q')?.trim() ?? '';
