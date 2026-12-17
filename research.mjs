@@ -111,7 +111,7 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
     let cursor = offset, total = null, detailFailures = 0, firstDetailError;
     // Offsets refer to upstream candidates. A bounded scan can return a
     // continuation even when no candidates matched this batch.
-    const upstreamLimit = checks.length ? 24 : limit;
+    const upstreamLimit = checks.length ? 16 : limit;
     const start = Math.floor(cursor / upstreamLimit) * upstreamLimit;
     const skip = cursor - start;
     const params = new URLSearchParams({ limit: String(upstreamLimit), offset: String(start) });
