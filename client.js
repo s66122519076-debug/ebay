@@ -1515,7 +1515,7 @@ function setupResearch() {
         }
         if (groups.length > 1) {
           summary.append(element('span',
-            'คำนวณแยกแต่ละชุดและหมายเลขการ์ด ไม่รวมราคาคนละรุ่นเข้าด้วยกัน',
+            'คำนวณแยกตามชุด เลขการ์ด ภาษา ลายพิมพ์ และเกรด ไม่รวมราคาคนละรุ่นเข้าด้วยกัน',
             'market-sample'));
         }
         if (groups.length > 8) {
