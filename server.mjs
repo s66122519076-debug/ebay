@@ -512,7 +512,7 @@ async function exactCardMarketSearch(params) {
   const market = params.get('market') || 'EBAY_US';
   if (!marketIds.has(market)) throw new ApiError(400, 'Unsupported marketplace.');
   const categoryId = params.get('categoryId') || '';
-  if (!/^\d{1,12}$/.test(categoryId)) throw new ApiError(400, 'Choose a valid card category.');
+  if (!/^\d{1,12}$/.test(categoryId)) return { ready: false, missing: ['Card category'], reason: 'The source listing does not provide a verified card category.' };
   const identity = {
     cardName: (params.get('cardName') || '').trim(),
     set: (params.get('set') || '').trim(),
@@ -529,7 +529,7 @@ async function exactCardMarketSearch(params) {
   const grade = group === 'graded' ? (params.get('grade') || '').trim() : '';
   const rawCondition = group === 'raw' ? (params.get('rawCondition') || '').trim() : '';
   if (group === 'graded' && (!['PSA','BGS','CGC','SGC'].includes(grader) || !/^(?:10|9|8|7|6|5|4|3|2|1)(?:\.5)?$/.test(grade))) {
-    throw new ApiError(400, 'Choose a supported grading company and grade.');
+    return { ready: false, missing: ['Grading company and grade'], reason: 'The source listing does not provide a verified grading company and grade.' };
   }
   if (group === 'raw' && !rawCondition) {
     return { ready: false, missing: ['Raw card condition'], reason: 'Choose the exact raw-card condition before calculating its market median.' };
@@ -696,14 +696,42 @@ if (process.argv.includes('--check-token')) {
           const exact = await listing(target);
           if (!exact.title) throw new ApiError(404, 'ไม่พบชื่อสินค้าจากลิงก์นี้ ลองตรวจลิงก์หรือหมายเลขสินค้า');
           if (exact.title.length > 120) throw new ApiError(400, 'ชื่อสินค้ายาวเกินไปสำหรับใช้ค้นหารายการใกล้เคียง');
-          const similar = await searchItems({ query: exact.title, market: target.market, categoryId, condition, minPrice, maxPrice, sort });
-          const comparable = similar.items.filter(item => item.id !== exact.id);
+          const identity = strictCardIdentity(exact);
+          const marketParams = new URLSearchParams({
+            market: target.market,
+            categoryId: String(exact.categoryId || ''),
+            cardName: identity.cardName,
+            set: identity.set,
+            number: identity.number,
+            language: identity.language,
+            variant: identity.variant,
+            gradeGroup: identity.gradingStatus === 'Graded' ? 'graded' : 'raw',
+            currency: exact.price?.currency || 'USD',
+            excludeId: exact.id,
+          });
+          if (identity.gradingStatus === 'Graded') {
+            marketParams.set('grader', identity.grader);
+            marketParams.set('grade', identity.grade);
+          } else {
+            marketParams.set('rawCondition', identity.cardCondition);
+          }
+          const marketStats = await exactCardMarketSearch(marketParams);
+          const comparable = marketStats.active?.items || [];
           const items = [exact, ...comparable].slice(0, 12);
-          return json(res, 200, { items, total: similar.total, marketMedian: marketMedian(items), matchedInput: 'listing', listingTitle: exact.title }, url.pathname + url.search, 300_000);
+          return json(res, 200, {
+            items, total: comparable.length + 1,
+            marketMedian: marketStats.sold?.median || null,
+            marketStats, matchingMethod: 'exact-match-only',
+            matchedInput: 'listing', listingTitle: exact.title,
+          }, url.pathname + url.search, 300_000);
         }
         if (query.length > 120) throw new ApiError(400, 'คำค้นต้องไม่เกิน 120 ตัวอักษร');
         const result = await searchItems({ query, market, categoryId, condition, minPrice, maxPrice, sort });
-        return json(res, 200, { ...result, marketMedian: marketMedian(result.items), matchedInput: 'keywords' }, url.pathname + url.search, 60_000);
+        return json(res, 200, {
+          ...result, marketMedian: null, marketStats: null,
+          medianUnavailableReason: 'Broad keyword results are not a verified single-card identity. Search by an exact eBay Item ID to calculate a market median.',
+          matchedInput: 'keywords',
+        }, url.pathname + url.search, 60_000);
       }
       if (url.pathname === '/api/similar') {
         const query = url.searchParams.get('q')?.trim() ?? '';
@@ -715,7 +743,7 @@ if (process.argv.includes('--check-token')) {
         if (categoryId && !/^\d{1,12}$/.test(categoryId)) throw new ApiError(400, 'Category ID ต้องเป็นตัวเลข');
         const result = await searchItems({ query, market, categoryId, limit: 8 });
         const items = result.items.filter(item => item.id !== excludeId).slice(0, 6);
-        return json(res, 200, { items, marketMedian: marketMedian(items) }, url.pathname + url.search, 60_000);
+        return json(res, 200, { items, marketMedian: null, medianUnavailableReason: 'Related listings are for discovery only and are not used in exact-match market calculations.' }, url.pathname + url.search, 60_000);
       }
       if (url.pathname !== '/api/listing') return json(res, 404, { error: 'ไม่พบหน้านี้' });
       const input = url.searchParams.get('input')?.trim() ?? '';
