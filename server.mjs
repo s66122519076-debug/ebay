@@ -778,7 +778,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
       identityLabel,
       anchorTitle: detail.title,
       reason: comparisonMedian?.value ? null
-        : 'Only ' + (activeMedian?.sampleSize || 0) + ' exact active listings were verified. At least 5 are required for a market median.',
+        : 'Only ' + (activeMedian?.sampleSize || 0) + ' matching active listings were verified. At least 5 are required for a market median.',
     };
   }
   return {
