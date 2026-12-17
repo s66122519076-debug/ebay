@@ -790,7 +790,9 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       // Incomplete identity may still be displayed when its title matches,
       // but it must never enter a market-price sample.
       displayItemIds.add(itemId);
-      if (strictIdentityMissing(identity).length) continue;
+      const missingCoreIdentity = strictIdentityMissing(identity)
+        .filter(field => !['Language', 'Variant / print'].includes(field));
+      if (missingCoreIdentity.length) continue;
       if (identity.gradingStatus === 'Graded') {
         if (!['PSA', 'BGS', 'CGC', 'SGC'].includes(String(identity.grader || '').toUpperCase()) ||
             !/^(?:10|9|8|7|6|5|4|3|2|1)(?:\.5)?$/.test(String(identity.grade || ''))) continue;
@@ -818,8 +820,8 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
     const identity = record.identity;
     const key = JSON.stringify([
       exactNormalize(identity.cardName), exactNormalize(identity.set),
-      exactNormalize(identity.number), exactNormalize(identity.language),
-      exactNormalize(identity.variant), exactNormalize(identity.categoryId),
+      exactNormalize(identity.number), exactNormalize(identity.language || 'Unspecified'),
+      exactNormalize(identity.variant || 'Unspecified'), exactNormalize(identity.categoryId),
       exactNormalize(identity.gradingStatus), exactNormalize(identity.grader),
       exactNormalize(identity.grade), exactNormalize(identity.cardCondition),
       record.currency,
@@ -854,7 +856,8 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       : String(identity.cardCondition || 'Ungraded');
     const identityLabel = [
       identity.cardName, identity.set, '#' + identity.number,
-      identity.language, identity.variant, gradeLabel,
+      identity.language || 'Language unspecified',
+      identity.variant || 'Variant unspecified', gradeLabel,
     ].filter(Boolean).join(' · ');
     const comparison = {
       status: 'ready', primarySource: 'active', median,
