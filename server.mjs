@@ -456,6 +456,50 @@ function strictIdentityMatches(target, candidate) {
   return true;
 }
 
+function titleHasWords(title, value) {
+  const source = ' ' + String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  const words = String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  return words.length > 0 && words.every(word => source.includes(' ' + word + ' '));
+}
+
+function titleHasCardNumber(title, value) {
+  const raw = String(value || '').match(/\d{1,4}/)?.[0];
+  if (!raw) return false;
+  const number = String(Number(raw));
+  return new RegExp('(?:^|\\D)0*' + number + '(?:\\D|$)', 'i').test(String(title || ''));
+}
+
+function titleSupportsGradedCard(identity, candidateIdentity, title, grader, grade) {
+  const text = String(title || '');
+  if (!titleHasWords(text, identity.cardName)) return false;
+  const setWords = String(identity.set || '').toLowerCase()
+    .replace(/\bswsh\b|\bsword\b|\bshield\b|\bpokemon\b|\btcg\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!titleHasWords(text, setWords) || !titleHasCardNumber(text, identity.number)) return false;
+  if (!titleHasWords(text, identity.variant)) return false;
+  if (candidateIdentity?.categoryId &&
+      exactNormalize(candidateIdentity.categoryId) !== exactNormalize(identity.categoryId)) return false;
+  if (candidateIdentity?.number) {
+    const candidateNumber = String(candidateIdentity.number).match(/\d{1,4}/)?.[0];
+    const targetNumber = String(identity.number).match(/\d{1,4}/)?.[0];
+    if (candidateNumber && targetNumber && Number(candidateNumber) !== Number(targetNumber)) return false;
+  }
+  const language = exactNormalize(identity.language);
+  const titleWords = new Set(text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(/\s+/).filter(Boolean));
+  const foreignLanguages = ['japanese','korean','chinese','german','french','spanish','italian','portuguese','thai','dutch','russian'];
+  if (language === 'english') {
+    if (foreignLanguages.some(word => titleWords.has(word))) return false;
+  } else if (!titleWords.has(String(identity.language || '').toLowerCase())) {
+    return false;
+  }
+  if (candidateIdentity?.language &&
+      exactNormalize(candidateIdentity.language) !== language) return false;
+  const declared = extractSellerDeclaredGrading(text, [], candidateIdentity?.condition || '');
+  return declared.status === 'Graded' &&
+    declared.company.toUpperCase() === grader.toUpperCase() &&
+    exactNormalize(declared.grade) === exactNormalize(grade);
+}
+
 function exactPhraseInTitle(title, value) {
   const source = String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const phrase = String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -604,23 +648,29 @@ async function exactCardMarketSearch(params, options = {}) {
   const candidates = await searchItems({ query, market, categoryId, limit: candidateLimit });
   const seen = new Set();
   const activeMatches = [];
-  let next = 0;
+  let structuredMatches = 0, titleMatches = 0, next = 0;
   const workers = Array.from({ length: Math.min(4, candidates.items.length) }, async () => {
     while (next < candidates.items.length) {
       const index = next++;
       const candidate = candidates.items[index];
       if (!candidate.id || candidate.id === params.get('excludeId') || seen.has(candidate.id)) continue;
       seen.add(candidate.id);
+      if (group === 'graded' &&
+          !titleSupportsGradedCard(identity, null, candidate.title, grader, grade)) continue;
       try {
         const detail = await listing({ id: candidate.id, market, browseId: candidate.browseId, includeVehicles: false });
         const candidateIdentity = strictCardIdentity(detail, categoryId);
-        if (!strictIdentityMatches(identity, candidateIdentity)) continue;
         if (group === 'graded') {
           if (candidateIdentity.gradingStatus !== 'Graded' || candidateIdentity.grader.toUpperCase() !== grader ||
               exactNormalize(candidateIdentity.grade) !== exactNormalize(grade)) continue;
+          if (strictIdentityMatches(identity, candidateIdentity)) structuredMatches++;
+          else if (titleSupportsGradedCard(identity, candidateIdentity, detail.title, grader, grade)) titleMatches++;
+          else continue;
         } else {
-          if (candidateIdentity.gradingStatus !== 'Ungraded' ||
+          if (!strictIdentityMatches(identity, candidateIdentity) ||
+              candidateIdentity.gradingStatus !== 'Ungraded' ||
               exactNormalize(candidateIdentity.cardCondition) !== exactNormalize(rawCondition)) continue;
+          structuredMatches++;
         }
         if (detail.price?.currency !== currency || !Number.isFinite(Number(detail.price?.value))) continue;
         activeMatches.push(detail);
@@ -632,10 +682,13 @@ async function exactCardMarketSearch(params, options = {}) {
   await Promise.all(workers);
   const active = medianSummary(activeMatches, currency, 5);
   return {
-    ready: true, matchingMethod: 'exact-match-only', marketSource: 'active-listings',
+    ready: true,
+    matchingMethod: titleMatches ? 'structured-and-title-verified' : 'structured-exact-match',
+    marketSource: 'active-listings',
     minimumSampleSize: 5,
     identity, gradeGroup: group, grader, grade, rawCondition,
-    active: { available: true, items: activeMatches, median: active },
+    active: { available: true, items: activeMatches, median: active,
+      structuredMatches, titleMatches },
   };
 }
 
@@ -694,8 +747,17 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
       marketParams.set('rawCondition', identity.cardCondition);
     }
     // Active Listings are the selected market reference. Sold data is not requested.
-    const stats = await exactCardMarketSearch(marketParams, { candidateLimit: 24 });
-    const activeMedian = stats.active?.median;
+    const stats = await exactCardMarketSearch(marketParams, { candidateLimit: 50 });
+    const activeItems = [detail, ...(stats.active?.items || [])];
+    const activeMedian = medianSummary(activeItems, currency, 5);
+    stats.active = {
+      ...(stats.active || {}),
+      available: true,
+      items: activeItems,
+      median: activeMedian,
+      structuredMatches: stats.active?.structuredMatches || 0,
+      titleMatches: stats.active?.titleMatches || 0,
+    };
     const identityLabel = [
       identity.cardName, identity.set, '#' + identity.number, identity.language, identity.variant,
       group === 'graded' ? identity.grader.toUpperCase() + ' ' + identity.grade : identity.cardCondition,
@@ -707,6 +769,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId) {
     ];
     return {
       ...stats,
+      matchingMethod: stats.active.titleMatches ? 'structured-and-title-verified' : stats.matchingMethod,
       selectedCategoryId,
       anchorItemId: String(detail.id),
       comparisonItemIds,
