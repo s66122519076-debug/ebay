@@ -555,7 +555,7 @@ async function exactCardMarketSearch(params) {
   const currency = (params.get('currency') || 'USD').toUpperCase();
   const query = [identity.cardName, identity.set, identity.number, identity.language, identity.variant,
     group === 'graded' ? grader + ' ' + grade : rawCondition].join(' ').slice(0, 120);
-  const candidates = await searchItems({ query, market, categoryId, limit: 24 });
+  const candidates = await searchItems({ query, market, categoryId, limit: 50 });
   const seen = new Set();
   const activeMatches = [];
   let next = 0;
