@@ -1846,7 +1846,7 @@ function buildCardResearchPanel() {
       refresh();
       if(valid()&&listingClassification==='review'&&!multiCardListing&&!marketButton.disabled)marketButton.click();
       else if(multiCardListing)gradeOut.replaceChildren(element('p','This listing contains multiple cards. Choose one card and complete its exact card name, set/expansion, and card number. Grade comparison will run automatically when all three are available.','cr-warning'));
-      else if(listingClassification!=='custom')gradeOut.replaceChildren(element('p','Grade prices need a card name, set and number. Add the missing details to search.'));
+      else if(listingClassification!=='custom')gradeOut.replaceChildren(element('p','Exact-match comparison requires Card name, Set / expansion, Card number, Language, Variant / print and Card category. Complete any missing fields before searching.'));
     }catch(error){if(version===lookupVersion)lookupStatus.textContent=error.message;}
     finally{if(version===lookupVersion)lookupButton.disabled=false;}
   }
