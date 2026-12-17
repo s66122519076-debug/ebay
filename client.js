@@ -537,7 +537,7 @@ function render(item) {
   const detailIcons = {
     Condition: 'tag', Seller: 'user', 'Seller feedback': 'star', 'Item location': 'pin',
     Shipping: 'truck', 'Estimated quantity sold': 'package', 'Seller-declared grade': 'star',
-    'Certification number': 'tag', 'Grading status': 'layers'
+    'Certification number': 'tag'
   };
   const listingFields = [
     ['Condition', item.condition], ['Seller', item.seller],
@@ -548,13 +548,11 @@ function render(item) {
   if (isTradingCardListing(item)) {
     if (item.grading?.company || item.grading?.grade) {
       const declaredGrade = [item.grading.company, item.grading.grade].filter(Boolean).join(' ');
-      listingFields.push(['Seller-declared grade', declaredGrade]);
+      listingFields.splice(1, 0, ['Seller-declared grade', declaredGrade]);
     }
     if (item.grading?.certificationNumber) {
-      listingFields.push(['Certification number', item.grading.certificationNumber]);
-    }
-    if (item.grading?.status && item.grading.status !== 'Not specified') {
-      listingFields.push(['Grading status', item.grading.status]);
+      listingFields.splice(item.grading?.company || item.grading?.grade ? 2 : 1, 0,
+        ['Certification number', item.grading.certificationNumber]);
     }
   }
   for (const [label, value] of listingFields) if (value) {
@@ -564,6 +562,10 @@ function render(item) {
     if (emphasized) {
       term.classList.add('detail-highlight');
       data.classList.add('detail-highlight');
+    }
+    if (label === 'Seller-declared grade') {
+      term.classList.add('detail-grade-highlight');
+      data.classList.add('detail-grade-highlight');
     }
     if (label === 'Estimated quantity sold') {
       term.classList.add('detail-sold');
