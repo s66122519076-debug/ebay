@@ -111,7 +111,7 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
     let cursor = offset, total = null, detailFailures = 0, firstDetailError;
     // Offsets refer to upstream candidates. A bounded scan can return a
     // continuation even when no candidates matched this batch.
-    const upstreamLimit = checks.length ? 48 : limit;
+    const upstreamLimit = checks.length ? 24 : limit;
     const start = Math.floor(cursor / upstreamLimit) * upstreamLimit;
     const skip = cursor - start;
     const params = new URLSearchParams({ limit: String(upstreamLimit), offset: String(start) });
@@ -129,8 +129,8 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
     } else {
       cursor = start + skip;
       // Fetch small groups so a full page stops further detail requests.
-      for (let i = skip; i < candidates.length && items.length < take; i += 6) {
-        const end = Math.min(i + 6, candidates.length);
+      for (let i = skip; i < candidates.length && items.length < take; i += 8) {
+        const end = Math.min(i + 8, candidates.length);
         const details = await Promise.all(candidates.slice(i, end).map(async candidate => {
           try {
             return candidate.itemId ? await browseGet('/buy/browse/v1/item/' + encodeURIComponent(candidate.itemId), market) : null;
@@ -148,8 +148,13 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
           const ds = detail.conditionDescriptors || [];
           const matches = checks.every(check => ds.some(d => descriptorKind(d.name) === check.kind &&
             (d.values || []).some(v => canonical(v.content) === canonical(check.name))));
-          if (matches) items.push({ ...shaped[j], conditionDescriptors: ds,
-            soldQuantity: shaped[j].soldQuantity ?? detail.estimatedAvailabilities?.[0]?.estimatedSoldQuantity });
+          if (matches) items.push({
+            ...shaped[j],
+            conditionDescriptors: ds,
+            localizedAspects: detail.localizedAspects || [],
+            detailVerified: true,
+            soldQuantity: shaped[j].soldQuantity ?? detail.estimatedAvailabilities?.[0]?.estimatedSoldQuantity,
+          });
         }
       }
     }
