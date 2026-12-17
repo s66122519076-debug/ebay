@@ -755,7 +755,7 @@ async function executeSearch(inputValue, requestedMarket = marketplace.value, br
   input.value = inputValue;
   setSearchMode(detectSearchMode(inputValue));
   button.disabled = true; searchButtonLabel.textContent = 'Searching…';
-  result.replaceChildren(); similarSection.hidden = true; delete status.dataset.error;
+  result.hidden = false; result.replaceChildren(); similarSection.hidden = true; delete status.dataset.error;
   status.textContent = searchMode === 'keyword' ? 'Searching eBay…' : 'Loading eBay listing details…';
   try {
     if (searchMode === 'keyword') {
@@ -788,7 +788,18 @@ function search(inputValue, requestedMarket = marketplace.value, browseId = '') 
   window.location.assign(url.href);
 }
 
-input.addEventListener('input', () => setSearchMode(detectSearchMode(input.value)));
+let previousResultVisibility = null;
+input.addEventListener('input', () => {
+  setSearchMode(detectSearchMode(input.value));
+  const submitted = new URLSearchParams(location.search).get('q') || '';
+  if (input.value.trim() !== submitted) {
+    if (previousResultVisibility === null) previousResultVisibility = [result.hidden, similarSection.hidden];
+    result.hidden = true; similarSection.hidden = true;
+  } else if (previousResultVisibility !== null) {
+    [result.hidden, similarSection.hidden] = previousResultVisibility;
+    previousResultVisibility = null;
+  }
+});
 form.addEventListener('submit', event => { event.preventDefault(); search(input.value.trim(), marketplace.value); });
 
 compareAddButton.addEventListener('click', () => {
@@ -1394,7 +1405,7 @@ function setupResearch() {
     event.preventDefault(); event.stopImmediatePropagation();
     if (button.disabled) return;
     button.disabled = true; searchButtonLabel.textContent = 'Searching…';
-    result.replaceChildren(); similarSection.hidden = true; status.textContent = 'Searching eBay by image…';
+    result.hidden = false; result.replaceChildren(); similarSection.hidden = true; status.textContent = 'Searching eBay by image…';
     try { await start(marketplace.value, imageData, ''); }
     catch (error) { status.dataset.error = ''; status.textContent = error.message; }
     finally { button.disabled = false; searchButtonLabel.textContent = 'Search'; }
@@ -1775,7 +1786,7 @@ function buildCardResearchPanel() {
     if (!options[index]) return;
     input.value = options[index].value;
     input.dispatchEvent(new Event('input',{bubbles:true}));
-    close(); form.requestSubmit();
+    close(); input.focus();
   }
   function show(items) {
     const seen = new Set();
@@ -1810,7 +1821,7 @@ function buildCardResearchPanel() {
     if (!valid(query)) return;
     const historyMatches = recent.filter(item => normalize(item.value).includes(normalized))
       .map(item => ({value:item.value,category:'Recent search',recent:true}));
-    const fallback = {value:query,category:'Search eBay'};
+    const fallback = {value:query,category:'Use this search'};
     const market = marketplace.value;
     const cardCategory = researchMode === 'tcg' ? document.querySelector('.research-tcg select')?.value : '';
     const cacheKey = JSON.stringify([market,cardCategory || '',normalized]);
@@ -1819,11 +1830,12 @@ function buildCardResearchPanel() {
       show([...historyMatches,...saved.items,fallback]); return;
     }
     show([...historyMatches,fallback]);
+    if (normalized.length < 4) return;
     timer = setTimeout(async () => {
       if (version !== revision) return;
       controller = new AbortController();
       try {
-        const params = new URLSearchParams({q:query,market,limit:'6',cap:'6'});
+        const params = new URLSearchParams({q:query,market,limit:'4',cap:'4'});
         if (cardCategory && /^\d{1,12}$/.test(cardCategory)) params.set('categoryId',cardCategory);
         const response = await fetch('/api/research?' + params, {signal:controller.signal});
         if (!response.ok) return;
@@ -1835,7 +1847,7 @@ function buildCardResearchPanel() {
         if (cache.size > 100) cache.delete(cache.keys().next().value);
         show([...historyMatches,...items,fallback]);
       } catch { /* Keep the search action available if eBay is unavailable. */ }
-    },900);
+    },1600);
   }
   input.addEventListener('input',renderSuggestions);
   input.addEventListener('focus',renderSuggestions);
