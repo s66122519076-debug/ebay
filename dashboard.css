@@ -743,3 +743,5 @@ body.feature-mode .feature-search-link:focus-visible{outline-color:#fff!importan
   .market-summary .market-sample,.market-summary .market-range,.market-summary .market-checked{font-size:12px!important}
   .market-summary .note{font-size:11px!important}
 }
+
+.market-section-heading{flex:1 0 100%;display:block;margin:0 0 3px;color:inherit;font-size:14px;font-weight:800;line-height:1.45}
