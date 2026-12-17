@@ -168,7 +168,7 @@ function extractSellerDeclaredGrading(title, aspects, condition) {
   return { company, grade, certificationNumber, status };
 }
 
-async function listing({ id, market, variation, browseId }) {
+async function listing({ id, market, variation, browseId, includeVehicles = true }) {
   if (browseId && (!/^v1\|\d{9,15}\|\d{1,20}$/.test(browseId) || browseId.split('|')[1] !== id)) {
     throw new ApiError(400, 'Invalid eBay item identifier');
   }
@@ -222,17 +222,18 @@ async function listing({ id, market, variation, browseId }) {
   const fitmentFields = [...(item.compatibilityProperties || []), ...(item.localizedAspects || [])];
   const vehicleFitment = fitmentFields.filter(field => /compatible\s*(vehicle|make|model|year)|vehicle\s*(fitment|application)|fitment/i.test(field.name || ''))
     .map(field => ({ name: field.name, value: field.value })).filter(field => field.value);
-  const compatibleVehicles = await getCompatibleVehicles(id, market);
+  const compatibleVehicles = includeVehicles ? await getCompatibleVehicles(id, market) : [];
   return {
     id, browseId: item.itemId || '', market, title: item.title, image: item.image?.imageUrl,
     price: item.currentBidPrice ?? item.price, condition: item.condition,
     grading: extractSellerDeclaredGrading(item.title, item.localizedAspects, item.condition),
+    conditionDescriptors: item.conditionDescriptors || [],
     seller: item.seller?.username, feedback: item.seller?.feedbackPercentage,
     shipping: item.shippingOptions?.[0]?.shippingCost, link: item.itemWebUrl,
     description: item.shortDescription, location: item.itemLocation?.country,
     categoryId: item.leafCategoryIds?.[0], categoryPath: item.categoryPath,
     soldQuantity, vehicleFitment, compatibleVehicles,
-    cardAspects: (item.localizedAspects || []).filter(a => /^(character|card name|set|set name|card number|language|parallel|variety|features|rarity|professional grader|grading company|grader|grade|card grade|professional grade|grading grade|certification number|certification|cert number|cert no|serial number|serial no)$/i.test(a.name || ''))
+    cardAspects: (item.localizedAspects || []).filter(a => /^(character|card name|set|set name|expansion|card number|language|parallel|variety|variant|print|features|rarity|professional grader|grading company|grader|grade|card grade|professional grade|grading grade|certification number|certification|cert number|cert no|serial number|serial no)$/i.test(a.name || ''))
       .map(a => ({ name: a.name, value: a.value })).filter(a => a.value),
   };
 }
@@ -363,6 +364,221 @@ async function searchItems({ query, market, categoryId, condition, minPrice, max
   return { items: (payload.itemSummaries || []).map(item => shapeSummary(item, market)), total: payload.total ?? null };
 }
 
+
+function exactNormalize(value) {
+  return String(value ?? '').normalize('NFKD').toLowerCase()
+    .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+}
+
+function aspectExact(aspects, names) {
+  for (const name of names) {
+    const values = [...new Set((aspects || []).filter(a => name.test(String(a?.name || '')))
+      .flatMap(a => (Array.isArray(a.value) ? a.value : [a.value]))
+      .map(v => String(v ?? '').trim()).filter(Boolean))];
+    if (values.length === 1) return values[0];
+    if (values.length > 1) return '';
+  }
+  return '';
+}
+
+function cardConditionExact(descriptors) {
+  const values = (descriptors || []).filter(d => /card\s*condition/i.test(String(d?.name || '')))
+    .flatMap(d => (d.values || []).map(v => String(v?.content ?? v?.name ?? '').trim()))
+    .filter(Boolean);
+  const unique = [...new Set(values)];
+  return unique.length === 1 ? unique[0] : '';
+}
+
+function strictCardIdentity(item) {
+  const aspects = item?.cardAspects || [];
+  return {
+    cardName: aspectExact(aspects, [/^card name$/i, /^character$/i]),
+    set: aspectExact(aspects, [/^set$/i, /^set name$/i, /^expansion$/i]),
+    number: aspectExact(aspects, [/^card number$/i]),
+    language: aspectExact(aspects, [/^language$/i]),
+    variant: aspectExact(aspects, [/^variant$/i, /^parallel$/i, /^variety$/i, /^features$/i, /^print$/i]),
+    categoryId: String(item?.categoryId || ''),
+    gradingStatus: item?.grading?.status || 'Not specified',
+    grader: item?.grading?.company || '',
+    grade: item?.grading?.grade || '',
+    condition: item?.condition || '',
+    cardCondition: cardConditionExact(item?.conditionDescriptors),
+  };
+}
+
+function strictIdentityMissing(identity) {
+  return [
+    ['cardName', 'Card name'], ['set', 'Set / expansion'], ['number', 'Card number'],
+    ['language', 'Language'], ['variant', 'Variant / print'], ['categoryId', 'Card category'],
+  ].filter(([key]) => !String(identity[key] || '').trim()).map(([, label]) => label);
+}
+
+function strictIdentityMatches(target, candidate) {
+  for (const key of ['cardName', 'set', 'number', 'language', 'variant', 'categoryId']) {
+    if (!target[key] || !candidate[key] || exactNormalize(target[key]) !== exactNormalize(candidate[key])) return false;
+  }
+  return true;
+}
+
+function exactPhraseInTitle(title, value) {
+  const source = String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const phrase = String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!phrase) return false;
+  return (' ' + source + ' ').includes(' ' + phrase + ' ');
+}
+
+function medianSummary(items, currency, minimum = 5) {
+  const valid = (items || []).filter(item => item?.price?.currency === currency &&
+    item?.price?.value != null && Number.isFinite(Number(item.price.value)));
+  const prices = valid.map(item => Number(item.price.value)).sort((a, b) => a - b);
+  const middle = Math.floor(prices.length / 2);
+  const enough = prices.length >= minimum;
+  return {
+    value: enough ? (prices.length % 2 ? prices[middle] : (prices[middle - 1] + prices[middle]) / 2).toFixed(2) : null,
+    min: prices.length ? prices[0].toFixed(2) : null,
+    max: prices.length ? prices[prices.length - 1].toFixed(2) : null,
+    currency, sampleSize: prices.length, minimumSampleSize: minimum,
+    status: enough ? 'ready' : 'insufficient-sample',
+    checkedAt: new Date().toISOString(),
+  };
+}
+
+async function insightsSalesSearch({ query, market, categoryId, identity, grade, grader, rawCondition, currency }) {
+  const now = new Date();
+  const from = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+  const url = new URL(base + '/buy/marketplace_insights/v1_beta/item_sales/search');
+  url.searchParams.set('q', query);
+  url.searchParams.set('filter', 'lastSoldDate:[' + from.toISOString() + '..' + now.toISOString() + ']');
+  url.searchParams.set('category_ids', categoryId);
+  url.searchParams.set('limit', '100');
+  let response;
+  try {
+    consumeEbayRequest();
+    response = await fetch(url, {
+      headers: { Authorization: 'Bearer ' + await token(), 'X-EBAY-C-MARKETPLACE-ID': market },
+      signal: AbortSignal.timeout(12000),
+    });
+  } catch (error) {
+    return { available: false, reason: error.message || 'Sold search unavailable', items: [] };
+  }
+  if (!response.ok) {
+    const status = response.status;
+    await response.body?.cancel();
+    return {
+      available: false,
+      reason: status === 403
+        ? 'eBay Marketplace Insights API access is not enabled for this developer account.'
+        : status === 404
+          ? 'eBay Marketplace Insights endpoint is unavailable for this account.'
+          : 'eBay Sold Listings request failed (HTTP ' + status + ').',
+      items: [],
+    };
+  }
+  const payload = await response.json();
+  const rows = payload.itemSales || payload.itemSummaries || payload.items || [];
+  const seen = new Set();
+  const matches = rows.filter(row => {
+    const id = String(row.itemId || row.legacyItemId || row.itemWebUrl || '');
+    if (!id || seen.has(id)) return false;
+    seen.add(id);
+    const title = row.title || '';
+    if (!title || /\b(?:lot|bundle|collection|assorted|proxy|replica|custom|reprint)\b/i.test(title)) return false;
+    if (!['cardName','set','number','language','variant'].every(key => exactPhraseInTitle(title, identity[key]))) return false;
+    if (grade) {
+      if (!exactPhraseInTitle(title, grader) || !exactPhraseInTitle(title, grade)) return false;
+    } else {
+      const rowCondition = row.condition || row.conditionDescriptors?.find(d => /card\s*condition/i.test(d.name || ''))?.values?.[0]?.content || '';
+      if (!rawCondition || (exactNormalize(rowCondition) !== exactNormalize(rawCondition) && !exactPhraseInTitle(title, rawCondition))) return false;
+      if (/\b(?:psa|bgs|cgc|sgc)\s*\d/i.test(title)) return false;
+    }
+    const price = row.price || row.salePrice || row.lastSoldPrice;
+    const value = typeof price === 'object' ? price.value : price;
+    const code = typeof price === 'object' ? price.currency : row.currency;
+    const soldAt = row.lastSoldDate || row.itemEndDate || row.soldDate || '';
+    if (soldAt && new Date(soldAt).getTime() < from.getTime()) return false;
+    if (!value || !Number.isFinite(Number(value)) || code !== currency) return false;
+    return true;
+  }).map(row => ({
+    id: String(row.itemId || row.legacyItemId || ''),
+    title: row.title,
+    link: row.itemWebUrl || row.itemWebUrlForBuyItNow,
+    price: row.price || row.salePrice || row.lastSoldPrice,
+    soldAt: row.lastSoldDate || row.itemEndDate || row.soldDate || null,
+  }));
+  return { available: true, items: matches, total: rows.length };
+}
+
+async function exactCardMarketSearch(params) {
+  const market = params.get('market') || 'EBAY_US';
+  if (!marketIds.has(market)) throw new ApiError(400, 'Unsupported marketplace.');
+  const categoryId = params.get('categoryId') || '';
+  if (!/^\d{1,12}$/.test(categoryId)) throw new ApiError(400, 'Choose a valid card category.');
+  const identity = {
+    cardName: (params.get('cardName') || '').trim(),
+    set: (params.get('set') || '').trim(),
+    number: (params.get('number') || '').trim(),
+    language: (params.get('language') || '').trim(),
+    variant: (params.get('variant') || '').trim(),
+    categoryId,
+  };
+  const missing = strictIdentityMissing(identity);
+  if (missing.length) return { ready: false, missing, reason: 'Complete all card identity fields before calculating a market median.' };
+  const group = params.get('gradeGroup') || 'raw';
+  if (!['raw','graded'].includes(group)) throw new ApiError(400, 'Invalid grade group.');
+  const grader = group === 'graded' ? (params.get('grader') || 'PSA').trim().toUpperCase() : '';
+  const grade = group === 'graded' ? (params.get('grade') || '').trim() : '';
+  const rawCondition = group === 'raw' ? (params.get('rawCondition') || '').trim() : '';
+  if (group === 'graded' && (!['PSA','BGS','CGC','SGC'].includes(grader) || !/^(?:10|9|8|7|6|5|4|3|2|1)(?:\.5)?$/.test(grade))) {
+    throw new ApiError(400, 'Choose a supported grading company and grade.');
+  }
+  if (group === 'raw' && !rawCondition) {
+    return { ready: false, missing: ['Raw card condition'], reason: 'Choose the exact raw-card condition before calculating its market median.' };
+  }
+  const currency = (params.get('currency') || 'USD').toUpperCase();
+  const query = [identity.cardName, identity.set, identity.number, identity.language, identity.variant,
+    group === 'graded' ? grader + ' ' + grade : rawCondition].join(' ').slice(0, 120);
+  const candidates = await searchItems({ query, market, categoryId, limit: 24 });
+  const seen = new Set();
+  const activeMatches = [];
+  let next = 0;
+  const workers = Array.from({ length: Math.min(4, candidates.items.length) }, async () => {
+    while (next < candidates.items.length) {
+      const index = next++;
+      const candidate = candidates.items[index];
+      if (!candidate.id || candidate.id === params.get('excludeId') || seen.has(candidate.id)) continue;
+      seen.add(candidate.id);
+      try {
+        const detail = await listing({ id: candidate.id, market, browseId: candidate.browseId, includeVehicles: false });
+        const candidateIdentity = strictCardIdentity(detail);
+        if (!strictIdentityMatches(identity, candidateIdentity)) continue;
+        if (group === 'graded') {
+          if (candidateIdentity.gradingStatus !== 'Graded' || candidateIdentity.grader.toUpperCase() !== grader ||
+              exactNormalize(candidateIdentity.grade) !== exactNormalize(grade)) continue;
+        } else {
+          if (candidateIdentity.gradingStatus !== 'Ungraded' ||
+              exactNormalize(candidateIdentity.cardCondition) !== exactNormalize(rawCondition)) continue;
+        }
+        if (detail.price?.currency !== currency || !Number.isFinite(Number(detail.price?.value))) continue;
+        activeMatches.push(detail);
+      } catch {
+        // A candidate that cannot be verified is excluded, never treated as a match.
+      }
+    }
+  });
+  await Promise.all(workers);
+  const active = medianSummary(activeMatches, currency, 5);
+  const sold = await insightsSalesSearch({
+    query, market, categoryId, identity, grade, grader, rawCondition, currency,
+  });
+  const soldMedian = sold.available ? medianSummary(sold.items, currency, 5) : null;
+  return {
+    ready: true, matchingMethod: 'exact-match-only', periodDays: 90, minimumSampleSize: 5,
+    identity, gradeGroup: group, grader, grade, rawCondition,
+    sold: { ...sold, median: soldMedian },
+    active: { available: true, items: activeMatches, median: active },
+  };
+}
+
 async function enrichListingMetrics(items, market, concurrency = 4) {
   const enriched = [...items];
   let next = 0;
@@ -449,6 +665,12 @@ if (process.argv.includes('--check-token')) {
       }
       if (url.pathname === '/api/tcg-policy') {
         return json(res, 200, await research.policy(url.searchParams.get('market') || 'EBAY_US', url.searchParams.get('categoryId')), url.pathname + url.search, 3600000);
+      }
+      if (url.pathname === '/api/card-market') {
+        if (!checkRequestRate(req, res, url.pathname)) {
+          return json(res, 429, { error: 'ค้นหาถี่เกินไป กรุณารอสักครู่แล้วลองใหม่', retryAfter: Number(res.getHeader('Retry-After')) });
+        }
+        return json(res, 200, await exactCardMarketSearch(url.searchParams), url.pathname + url.search, 60000);
       }
       if (url.pathname === '/api/research') {
         return json(res, 200, await research.search(url), url.pathname + url.search, 60000);
