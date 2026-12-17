@@ -1453,40 +1453,28 @@ function setupResearch() {
     let comparableIds = null;
     let exactOnly = false;
     if (state.params.get('researchMode') === 'tcg') {
-      const sold = marketStats?.sold?.median;
       const active = marketStats?.active?.median;
-      comparisonMedian = marketStats?.comparisonMedian || (sold?.value ? sold : active?.value ? active : null);
+      comparisonMedian = marketStats?.comparisonMedian || (active?.value ? active : null);
       comparableIds = new Set((marketStats?.comparisonItemIds || [
         marketStats?.anchorItemId,
         ...(marketStats?.active?.items || []).map(item => item.id),
       ]).filter(Boolean).map(String));
       exactOnly = Boolean(marketStats?.ready);
       if (marketStats?.ready) {
-        if (sold?.value) {
-          summary.append(element('span', 'Sold market median · 90 days: ' + sold.value + ' ' + sold.currency, 'market-median'));
-          summary.append(element('span', sold.sampleSize + ' exact sold matches', 'market-sample'));
-          if (sold.min != null && sold.max != null)
-            summary.append(element('span', 'Sold range: ' + sold.min + '–' + sold.max + ' ' + sold.currency, 'market-range'));
-        } else {
-          const soldReason = marketStats?.sold?.reason ||
-            (sold?.sampleSize != null
-              ? 'Only ' + sold.sampleSize + ' exact sold matches; at least 5 are required.'
-              : 'Sold median is unavailable from eBay Marketplace Insights.');
-          summary.append(element('span', 'Sold median unavailable: ' + soldReason, 'note'));
-        }
         if (active?.value) {
-          summary.append(element('span', 'Active listing median: ' + active.value + ' ' + active.currency, 'market-sample'));
-          summary.append(element('span', active.sampleSize + ' exact active matches', 'market-sample'));
+          summary.append(element('span', 'Market median (Active listings): ' + active.value + ' ' + active.currency, 'market-median'));
+          summary.append(element('span', active.sampleSize + ' exact matching active listings', 'market-sample'));
           if (active.min != null && active.max != null)
-            summary.append(element('span', 'Active range: ' + active.min + '–' + active.max + ' ' + active.currency, 'market-range'));
+            summary.append(element('span', 'Price range: ' + active.min + '–' + active.max + ' ' + active.currency, 'market-range'));
         } else {
-          summary.append(element('span', marketStats?.reason || 'Fewer than 5 exact active listings were verified.', 'note'));
+          summary.append(element('span', 'Active market median unavailable: only ' +
+            (active?.sampleSize || 0) + ' exact matching listings were verified; at least 5 are required.', 'note'));
         }
         summary.append(element('span', 'Exact card: ' + (marketStats.identityLabel || marketStats.anchorTitle || 'Verified card') +
-          '. Sold median is the primary market reference; active asking prices are shown separately. Only listings verified as this same card can be compared.', 'note'));
+          '. The median uses only active listings verified as this same card, with matching identity and condition.', 'note'));
       } else {
         summary.append(element('span', marketStats?.reason || data.medianUnavailableReason ||
-          'Exact-card market median is unavailable because the card identity could not be verified.', 'note'));
+          'Exact-card active market median is unavailable because the card identity could not be verified.', 'note'));
         if (Array.isArray(marketStats?.missing) && marketStats.missing.length)
           summary.append(element('span', 'Missing identity: ' + marketStats.missing.join(', '), 'note'));
       }
@@ -2075,7 +2063,7 @@ function buildCardResearchPanel() {
       }
     }
     gradeOut.replaceChildren();
-    gradeOut.append(element('p','Exact Match Only · Sold Listings (90 days) are the primary market reference. Active Listings are shown separately. A median is displayed only when at least 5 verified matches are available.','cr-warning'));
+    gradeOut.append(element('p','Exact Match Only · Active Listings are the market reference. A median is displayed only when at least 5 verified listings match the same card identity, grade, language, variant and condition.','cr-warning'));
     const comparison=element('div','','cr-grade-grid');
     const displayAmount=item=>{
       const value=Number(item?.price?.value),code=item?.price?.currency||'';
@@ -2089,27 +2077,17 @@ function buildCardResearchPanel() {
     };
     for(const group of results){
       const tile=element('article','','cr-grade-tile');
-      const soldMedian=group.sold?.median,activeMedian=group.active?.median;
+      const activeMedian=group.active?.median;
       tile.append(element('small',group.label));
-      tile.append(element('strong',soldMedian?.value?displayMedian(soldMedian):'No reliable sold median'));
-      tile.append(element('span',group.reason||(!group.ready?'Identity incomplete':group.sold?.available?(soldMedian?.sampleSize||0)+' exact sold matches':'Sold data unavailable: '+(group.sold?.reason||'API access required'))));
-      tile.append(element('span',activeMedian?.value?'Active median: '+displayMedian(activeMedian):'Active median unavailable · '+(activeMedian?.sampleSize||0)+' exact matches'));
+      tile.append(element('strong',activeMedian?.value?displayMedian(activeMedian):'No reliable active median'));
+      tile.append(element('span',group.reason||(!group.ready?'Identity incomplete':(activeMedian?.sampleSize||0)+' exact active matches · minimum 5 required')));
       comparison.append(tile);
     }
     gradeOut.append(comparison);
     for(const group of results){
       const details=element('details');
-      details.append(element('summary',group.label+' · verified market records'));
+      details.append(element('summary',group.label+' · verified active listings'));
       if(group.reason)details.append(element('p',group.reason));
-      if(group.sold?.available){
-        details.append(element('p','Sold Listings · last 90 days · '+(group.sold.items?.length||0)+' exact matches'));
-        if(!group.sold.items?.length)details.append(element('p','No sold listings passed every exact-match rule.'));
-        for(const item of group.sold.items||[]){
-          const row=element('p');const link=element('a',item.title||'Sold listing');
-          const url=secureUrl(item.link);if(url){link.href=url;link.target='_blank';link.rel='noopener noreferrer';}
-          row.append(link,document.createTextNode(' · '+displayAmount(item)));details.append(row);
-        }
-      }else if(group.sold?.reason)details.append(element('p','Sold data unavailable: '+group.sold.reason));
       if(group.active?.available){
         details.append(element('p','Active Listings · '+(group.active.items?.length||0)+' exact matches'));
         if(!group.active.items?.length)details.append(element('p','No active listings passed every exact-match rule.'));
