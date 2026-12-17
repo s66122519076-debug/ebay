@@ -1488,6 +1488,8 @@ function setupResearch() {
     let exactOnly = false;
     if (state.params.get('researchMode') === 'tcg') {
       summary.append(element('strong', 'ราคากลางตลาด (Active Listings) · Exact Match', 'market-section-heading'));
+      if (marketStats?.identityLabel)
+        summary.append(element('span', 'Exact card: ' + marketStats.identityLabel, 'market-identity'));
       const active = marketStats?.active || null;
       const activeMedian = active?.median;
       comparisonMedian = marketStats?.comparisonMedian || (activeMedian?.value ? activeMedian : null);
