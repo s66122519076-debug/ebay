@@ -569,8 +569,8 @@ async function exactCardMarketSearch(params, options = {}) {
   const currency = (params.get('currency') || 'USD').toUpperCase();
   const query = [identity.cardName, identity.set, identity.number, identity.language, identity.variant,
     group === 'graded' ? grader + ' ' + grade : rawCondition].join(' ').slice(0, 120);
-  const candidateLimit = Number(options.candidateLimit || 50);
-  if (!Number.isInteger(candidateLimit) || candidateLimit < 5 || candidateLimit > 50) throw new ApiError(400, 'Invalid exact-match candidate limit.');
+  const candidateLimit = Number(options.candidateLimit || 8);
+  if (!Number.isInteger(candidateLimit) || candidateLimit < 5 || candidateLimit > 8) throw new ApiError(400, 'Invalid exact-match candidate limit.');
   const queryVariants = group === 'graded' ? [
     query,
     [identity.cardName, identity.set, identity.number, grader, grade].join(' ').slice(0, 120),
@@ -587,12 +587,14 @@ async function exactCardMarketSearch(params, options = {}) {
   const activeMatches = [];
   let structuredMatches = 0, titleMatches = 0;
   for (const searchQuery of queryVariants) {
+    // Stop after the first query variant that finds verified matches.
+    if (activeMatches.length) break;
     const normalizedQuery = searchQuery.toLowerCase().replace(/\s+/g, ' ').trim();
     if (!normalizedQuery || seenQueries.has(normalizedQuery) || activeMatches.length >= 50) continue;
     seenQueries.add(normalizedQuery);
     const candidates = await searchItems({ query: searchQuery, market, categoryId, limit: candidateLimit });
     let next = 0;
-    const workers = Array.from({ length: Math.min(4, candidates.items.length) }, async () => {
+    const workers = Array.from({ length: Math.min(6, candidates.items.length) }, async () => {
       while (next < candidates.items.length && activeMatches.length < 50) {
         const index = next++;
         const candidate = candidates.items[index];
@@ -736,12 +738,12 @@ function parseTcgTargetIdentity(value) {
 // TCG search is anchored to one verified card identity. Every displayed listing
 // must match that same card, language, print, grading company and grade.
 async function exactActiveMedianForTcg(items, market, selectedCategoryId, query = '', suppliedIdentity = '') {
-  const candidates = (items || []).slice(0, 12);
+  const candidates = (items || []).slice(0, 8);
   const bundlePattern = /\b(?:lot|bundle|collection|assorted|various|booster|sealed|pack|box|tin|bulk|you pick|choose your card|master set|complete set|set of|multiple cards)\b/i;
   const verified = new Array(candidates.length);
   let detailNext = 0;
 
-  const detailWorkers = Array.from({ length: Math.min(3, candidates.length) }, async () => {
+  const detailWorkers = Array.from({ length: Math.min(6, candidates.length) }, async () => {
     while (detailNext < candidates.length) {
       const index = detailNext++;
       const candidate = candidates[index];
@@ -834,7 +836,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
 
     let stats = null;
     try {
-      stats = await exactCardMarketSearch(marketParams, { candidateLimit: 50 });
+      stats = await exactCardMarketSearch(marketParams, { candidateLimit: 8 });
     } catch {
       // Keep only verified same-card listings already found on this search page.
     }
