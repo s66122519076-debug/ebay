@@ -1807,7 +1807,7 @@ function buildCardResearchPanel() {
       let cardName=explicitCardName||(characterNames.length===1?characterNames[0]:'');
       if(multiCardListing&&!explicitCardName)cardName='';
       if(characterNames.length>1&&!explicitCardName)cardName='';
-      let cardSet=findSingle(/^(set|set name)$/i),cardNumber=findSingle(/^card number$/i);
+      let cardSet=findSingle(/^(set|set name|expansion)$/i),cardNumber=findSingle(/^card number$/i);
       // A number attached to a bundle may describe only one component, not the whole lot.
       if(multiCardListing)cardNumber='';
       // Infer title details only for listings that appear to describe one individual card.
@@ -1834,7 +1834,10 @@ function buildCardResearchPanel() {
       name.value=cardName;set.value=cardSet;number.value=cardNumber;
       const lang=findSingle(/^language$/i);
       language.value=lang?([...language.options].find(o=>o.value.toLowerCase()===lang.toLowerCase())?.value||'Other'):'';
-      variant.value=findSingle(/^(parallel|variety|features)$/i);
+      variant.value=findSingle(/^(variant|parallel|variety|features|print)$/i);
+      const conditionDescriptor=(data.conditionDescriptors||[]).find(d=>/card\s*condition/i.test(d.name||''));
+      const conditionValues=[...new Set((conditionDescriptor?.values||[]).map(v=>String(v.content||v.name||'').trim()).filter(Boolean))];
+      rawCondition.value=conditionValues.length===1?conditionValues[0]:'';
       const categoryText=String(data.categoryPath||'');
       if(/non.sport/i.test(categoryText)||String(data.categoryId)==='183050')cardCategory.value='Non-sport trading card singles';
       else if(/sports? trading card/i.test(categoryText)||String(data.categoryId)==='261328')cardCategory.value='Sports trading card singles';
@@ -1870,7 +1873,7 @@ function buildCardResearchPanel() {
     listingClassification='manual';cardNameAmbiguous=false;multiCardListing=false;lotSelectionConfirmed=false;
     lotCardPicker.hidden=true;lotCardSelect.replaceChildren();
     updateIdentityNotice();
-    name.value='';set.value='';number.value='';variant.value='';
+    name.value='';set.value='';number.value='';variant.value='';rawCondition.value='';
     gradeOut.replaceChildren();
     lookupStatus.textContent='';
     ++lookupVersion;clearTimeout(lookupTimer);lookupButton.disabled=false;
@@ -1896,6 +1899,7 @@ function buildCardResearchPanel() {
   const number=field(fields,'Card number','text','e.g. 4/102');
   const language=select(fields,'Language',['','English','Japanese','Thai','Other']);
   const variant=field(fields,'Variant / print','text','Holo, 1st edition, etc.');
+  const rawCondition=field(fields,'Raw card condition','text','e.g. Near Mint or Better');
   const cardCategory=select(fields,'Card category',['CCG individual cards','Sports trading card singles','Non-sport trading card singles','']);
   const currency=select(fields,'Currency',['USD','THB','GBP','EUR','AUD','CAD']);
   let listingClassification='manual',cardNameAmbiguous=false,multiCardListing=false,lotSelectionConfirmed=false;
@@ -1966,64 +1970,95 @@ function buildCardResearchPanel() {
     rateInput.setCustomValidity('');rateLabel.hidden=false;rateApply.hidden=false;rateCancel.hidden=false;ratePanel.hidden=false;rateInput.focus();
   });
   const identifyStatus=element('p','','cr-warning'); identifyStatus.hidden=true; identity.append(identifyStatus);
-  const key=()=>JSON.stringify([name.value,set.value,number.value,language.value,variant.value,cardCategory.value,currency.value,listingClassification].map(v=>v.trim().toLowerCase()));
-  const valid=()=>[name,set,number].every(x=>x.value.trim());
+  const key=()=>JSON.stringify([name.value,set.value,number.value,language.value,variant.value,rawCondition.value,cardCategory.value,currency.value,listingClassification].map(v=>v.trim().toLowerCase()));
+  const valid=()=>[name,set,number,language,variant,cardCategory].every(x=>String(x.value||'').trim());
   const grade=makeSection('2 · Grade comparison');
   const gradeActions=element('div','','cr-actions');grade.append(gradeActions);
   const gradeOut=element('div','','cr-output');gradeOut.setAttribute('aria-live','polite');grade.append(gradeOut);
-  const normalize=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
-  const median=values=>{if(!values.length)return null;const a=[...values].sort((x,y)=>x-y),m=Math.floor(a.length/2);return a.length%2?a[m]:(a[m-1]+a[m])/2;};
   const money=n=>n==null?'—':Number(n).toFixed(2)+' '+currency.value;
-  const metric=(parent,label,value)=>{const box=element('div','','cr-metric');box.append(element('small',label),element('strong',String(value)));parent.append(box);};
+  const grade=makeSection('2 · Grade comparison');
+  const gradeActions=element('div','','cr-actions');grade.append(gradeActions);
+  const gradeOut=element('div','','cr-output');gradeOut.setAttribute('aria-live','polite');grade.append(gradeOut);
   let gradeController;
   const marketButton=action(gradeActions,'Search grade prices',async()=>{
     if(listingClassification==='custom'){identifyStatus.hidden=true;identityNotice.focus();return;}
-    if(!valid()){identifyStatus.hidden=false;identifyStatus.textContent='Enter card name, set and card number first.';name.focus();return;}
+    if(!valid()){
+      identifyStatus.hidden=false;
+      identifyStatus.textContent='Complete Card name, Set, Card number, Language, Variant / print and Card category before searching.';
+      name.focus();return;
+    }
     gradeController?.abort();
     const controller=new AbortController();gradeController=controller;
-    identifyStatus.hidden=true;marketButton.disabled=true;gradeOut.replaceChildren(element('p','Searching eBay…'));
-    const requestKey=key(), selectedCurrency=activeCurrency;
-    const cardTitleName=name.value.trim().replace(/^(.+),\s*([a-z])$/i,(_,card,owner)=>owner+"'s "+card.trim());
-    const market=marketplace.value, query=[cardTitleName,set.value,number.value,language.value,variant.value].filter(Boolean).join(' ').slice(0,120);
-    const groups=[['Raw','4000',''],['PSA 9','2750','9'],['PSA 10','2750','10']];
+    identifyStatus.hidden=true;marketButton.disabled=true;gradeOut.replaceChildren(element('p','Searching exact card matches in the last 90 days…'));
+    const requestKey=key(),selectedCurrency=activeCurrency,market=marketplace.value;
+    const categoryId=({'CCG individual cards':'183454','Sports trading card singles':'261328','Non-sport trading card singles':'183050'})[cardCategory.value];
+    const identity={cardName:name.value.trim(),set:set.value.trim(),number:number.value.trim(),language:language.value.trim(),variant:variant.value.trim()};
+    const groups=[{label:'Raw',group:'raw',rawCondition:rawCondition.value.trim()},{label:'PSA 9',group:'graded',grader:'PSA',grade:'9'},{label:'PSA 10',group:'graded',grader:'PSA',grade:'10'}];
     const results=[];
-    for(const [label,condition,g] of groups){
+    for(const group of groups){
       try{
-        const q=new URLSearchParams({q:query+(g?' PSA '+g:''),market,categoryId:({'CCG individual cards':'183454','Sports trading card singles':'261328','Non-sport trading card singles':'183050'})[cardCategory.value]||'183454',tcg:condition,limit:'6',cap:'6'});
-        const response=await fetch('/api/research?'+q,{signal:controller.signal});const data=await response.json();
-        if(!response.ok)throw Error(data.error||'Search failed');
-        const numberToken=number.value.trim().toLowerCase();
-        const matches=(data.items||[]).filter(item=>{
-          const title=(item.title||'').toLowerCase();
-          const normalizedTitle=title.replace(/[’‘]/g,"'");
-          const identityMatch=(normalizedTitle.includes(cardTitleName.toLowerCase())||normalizedTitle.includes(name.value.trim().toLowerCase()))&&title.includes(numberToken);
-          const detected=title.match(/\b(psa|bgs|cgc|sgc)\s*([0-9]+(?:\.[0-9]+)?)\b/i);
-          const gradeMatch=g?detected?.[1].toLowerCase()==='psa'&&detected?.[2]===g:!detected;
-          return classifyCardListing(item.title||'')==='review'&&identityMatch&&gradeMatch&&exchangeRate(item.price?.currency,selectedCurrency)!=null&&Number.isFinite(Number(item.price?.value));
+        if(group.group==='raw'&&!group.rawCondition){
+          results.push({...group,ready:false,reason:'Enter the exact raw-card condition to compare Raw listings.'});
+          continue;
+        }
+        const q=new URLSearchParams({
+          market,categoryId,cardName:identity.cardName,set:identity.set,number:identity.number,
+          language:identity.language,variant:identity.variant,gradeGroup:group.group,currency:selectedCurrency
         });
-        results.push({label,items:matches,total:data.total});
-      }catch(error){if(controller.signal.aborted)return;results.push({label,error:error.message,items:[]});}
+        if(group.group==='raw')q.set('rawCondition',group.rawCondition);
+        else{q.set('grader',group.grader);q.set('grade',group.grade);}
+        const response=await fetch('/api/card-market?'+q,{signal:controller.signal});
+        const data=await response.json();
+        if(!response.ok)throw Error(data.error||'Market search failed');
+        results.push({...group,...data});
+      }catch(error){
+        if(controller.signal.aborted)return;
+        results.push({...group,ready:false,reason:error.message});
+      }
       if(controller.signal.aborted)return;
-      if(key()!==requestKey){gradeOut.replaceChildren(element('p','Card details changed. Search again.'));marketButton.disabled=false;return;}
+      if(key()!==requestKey){
+        gradeOut.replaceChildren(element('p','Card details changed. Search again.'));
+        marketButton.disabled=false;return;
+      }
     }
     gradeOut.replaceChildren();
-    gradeOut.append(element('p','Asking prices from up to 6 title matches per grade. Verify edition and condition.','cr-warning'));
+    gradeOut.append(element('p','Exact Match Only · Sold Listings (90 days) are the primary market reference. Active Listings are shown separately. A median is displayed only when at least 5 verified matches are available.','cr-warning'));
     const comparison=element('div','','cr-grade-grid');
+    const displayAmount=item=>{
+      const value=Number(item?.price?.value),rate=exchangeRate(item?.price?.currency,selectedCurrency);
+      return Number.isFinite(value)&&rate!=null?money(value*rate):item?.price?.value+' '+(item?.price?.currency||'');
+    };
     for(const group of results){
-      const tile=element('article','','cr-grade-tile');const values=group.items.map(i=>Number(i.price.value)*exchangeRate(i.price.currency,selectedCurrency));
-      tile.append(element('small',group.label),element('strong',money(median(values))),
-        element('span',group.error?'Search unavailable':values.length+' matching listings'),
-        element('span',group.total==null?'eBay total unavailable':'eBay search total: '+Number(group.total).toLocaleString()));
+      const tile=element('article','','cr-grade-tile');
+      const soldMedian=group.sold?.median,activeMedian=group.active?.median;
+      tile.append(element('small',group.label));
+      tile.append(element('strong',soldMedian?.value?money(Number(soldMedian.value)* (exchangeRate(soldMedian.currency,selectedCurrency)??1)):'No reliable sold median'));
+      tile.append(element('span',group.reason||(!group.ready?'Identity incomplete':group.sold?.available?(soldMedian?.sampleSize||0)+' exact sold matches':'Sold data unavailable: '+(group.sold?.reason||'API access required'))));
+      tile.append(element('span',activeMedian?.value?'Active median: '+money(Number(activeMedian.value)*(exchangeRate(activeMedian.currency,selectedCurrency)??1)):'Active median unavailable · '+(activeMedian?.sampleSize||0)+' exact matches'));
       comparison.append(tile);
     }
     gradeOut.append(comparison);
     for(const group of results){
-      const details=element('details');details.append(element('summary',group.label+' · matching listings'));
-      if(group.error)details.append(element('p',group.error));
-      else if(!group.items.length)details.append(element('p','No matching listings in this sample.'));
-      for(const item of group.items){
-        const row=element('p');const link=element('a',item.title||'eBay listing');const url=secureUrl(item.link);
-        if(url){link.href=url;link.target='_blank';link.rel='noopener noreferrer';}row.append(link,document.createTextNode(' · '+money(Number(item.price.value)*exchangeRate(item.price.currency,selectedCurrency))));details.append(row);
+      const details=element('details');
+      details.append(element('summary',group.label+' · verified market records'));
+      if(group.reason)details.append(element('p',group.reason));
+      if(group.sold?.available){
+        details.append(element('p','Sold Listings · last 90 days · '+(group.sold.items?.length||0)+' exact matches'));
+        if(!group.sold.items?.length)details.append(element('p','No sold listings passed every exact-match rule.'));
+        for(const item of group.sold.items||[]){
+          const row=element('p');const link=element('a',item.title||'Sold listing');
+          const url=secureUrl(item.link);if(url){link.href=url;link.target='_blank';link.rel='noopener noreferrer';}
+          row.append(link,document.createTextNode(' · '+displayAmount(item)));details.append(row);
+        }
+      }else if(group.sold?.reason)details.append(element('p','Sold data unavailable: '+group.sold.reason));
+      if(group.active?.available){
+        details.append(element('p','Active Listings · '+(group.active.items?.length||0)+' exact matches'));
+        if(!group.active.items?.length)details.append(element('p','No active listings passed every exact-match rule.'));
+        for(const item of group.active.items||[]){
+          const row=element('p');const link=element('a',item.title||'Active listing');
+          const url=secureUrl(item.link);if(url){link.href=url;link.target='_blank';link.rel='noopener noreferrer';}
+          row.append(link,document.createTextNode(' · '+displayAmount(item)));details.append(row);
+        }
       }
       gradeOut.append(details);
     }
