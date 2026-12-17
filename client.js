@@ -546,12 +546,17 @@ function render(item) {
     ['Seller feedback', item.feedback == null ? '' : item.feedback + '%'],
   ];
   if (isTradingCardListing(item)) {
-    listingFields.push(
-      ['Grading company', item.grading?.company || 'Not specified'],
-      ['Grade', item.grading?.grade || 'Not specified'],
-      ['Certification number', item.grading?.certificationNumber || '—'],
-      ['Grading status', item.grading?.status || 'Not specified']
-    );
+    if (item.grading?.company) listingFields.push(['Grading company', item.grading.company]);
+    if (item.grading?.grade) listingFields.push(['Grade', item.grading.grade]);
+    if (item.grading?.company && item.grading?.grade) {
+      listingFields.push(['Seller-declared grade', item.grading.company + ' ' + item.grading.grade]);
+    }
+    if (item.grading?.certificationNumber) {
+      listingFields.push(['Certification number', item.grading.certificationNumber]);
+    }
+    if (item.grading?.status && item.grading.status !== 'Not specified') {
+      listingFields.push(['Grading status', item.grading.status]);
+    }
   }
   for (const [label, value] of listingFields) if (value) {
     const emphasized = label === 'Seller feedback' || label === 'Estimated quantity sold';
