@@ -1440,7 +1440,10 @@ function setupResearch() {
       if (cursor == null || target <= 0) return { items: [], nextOffset: null };
       const collected = [];
       let last, failures = 0, marketStats = null, marketMedian = null, medianUnavailableReason = null;
+      let batchCount = 0;
+      const maxBatches = state.params.get('researchMode') === 'tcg' ? 1 : Number.POSITIVE_INFINITY;
       do {
+        batchCount++;
         const params = new URLSearchParams(state.params);
         if (state.tcgIdentity) params.set('tcgIdentity', JSON.stringify(state.tcgIdentity));
         params.set('offset', String(cursor));
@@ -1462,7 +1465,7 @@ function setupResearch() {
         failures += last.detailFailures || 0;
         const next = last.nextOffset;
         cursor = next != null && next > cursor ? next : null;
-      } while (collected.length < target && cursor != null);
+      } while (collected.length < target && cursor != null && batchCount < maxBatches);
       const result = {
         ...last, items: collected, nextOffset: cursor, detailFailures: failures,
         marketStats: marketStats || last.marketStats || null,
@@ -1544,7 +1547,8 @@ function setupResearch() {
     } else result.append(element('div', data.nextOffset != null ? 'No matching subconditions in this batch. Continue to the next page.' : 'No matching listings found.', 'empty-result'));
     if (data.detailFailures) result.append(element('p', 'Some listing details could not be checked. Results may be incomplete.', 'research-note'));
     result.append(makePagination(state, pageIndex, data, items));
-    if (isSubconditionSearch(state)) prefetchPages(state, pageIndex, version);
+    if (isSubconditionSearch(state) && state.params.get('researchMode') !== 'tcg')
+      prefetchPages(state, pageIndex, version);
     status.textContent = '';
   }
   function makePagination(state, pageIndex, data, items) {
