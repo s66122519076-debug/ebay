@@ -1544,7 +1544,14 @@ function setupResearch() {
       const grid = element('div', '', 'similar-grid');
       renderDiscoveryCards(grid, items, 'View details', comparisonMedian, comparableIds, exactOnly);
       result.append(grid);
-    } else result.append(element('div', data.nextOffset != null ? 'No matching subconditions in this batch. Continue to the next page.' : 'No matching listings found.', 'empty-result'));
+    } else {
+      const emptyMessage = data.nextOffset != null
+        ? (state.params.get('researchMode') === 'tcg'
+          ? 'No exact card matches on this page. Continue to the next page.'
+          : 'No matching subconditions in this batch. Continue to the next page.')
+        : 'No matching listings found.';
+      result.append(element('div', emptyMessage, 'empty-result'));
+    }
     if (data.detailFailures) result.append(element('p', 'Some listing details could not be checked. Results may be incomplete.', 'research-note'));
     result.append(makePagination(state, pageIndex, data, items));
     if (isSubconditionSearch(state) && state.params.get('researchMode') !== 'tcg')
