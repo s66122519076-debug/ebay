@@ -1373,21 +1373,59 @@ function setupResearch() {
     }
     if (minPriceInput.value) params.set('minPrice', minPriceInput.value);
     if (maxPriceInput.value) params.set('maxPrice', maxPriceInput.value);
-    return { params, image, offsets: [0], page: 0, cap: Number(maxResults.select.value), limit: Number(perPage.select.value) };
+    return { params, image, offsets: [0], pages: new Map(), pendingPages: new Map(), page: 0, cap: Number(maxResults.select.value), limit: Number(perPage.select.value) };
+  }
+  function isSubconditionSearch(state) {
+    return ['grader','grade','cardCondition'].some(kind => state.params.has(kind));
+  }
+  async function getPage(state, pageIndex) {
+    if (state.pages.has(pageIndex)) return state.pages.get(pageIndex);
+    if (state.pendingPages.has(pageIndex)) return state.pendingPages.get(pageIndex);
+    const work = (async () => {
+      const filtered = isSubconditionSearch(state);
+      const target = Math.min(state.limit, state.cap - pageIndex * state.limit);
+      let cursor = state.offsets[pageIndex];
+      if (cursor == null || target <= 0) return { items: [], nextOffset: null };
+      const collected = [];
+      let last, failures = 0;
+      do {
+        const params = new URLSearchParams(state.params);
+        params.set('offset', String(cursor));
+        params.set('take', String(target - collected.length));
+        const response = await fetch('/api/research?' + params, state.image ? {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: state.image })
+        } : undefined);
+        last = await response.json();
+        if (!response.ok) throw Error(apiErrorMessage(last, response));
+        collected.push(...(last.items || []));
+        failures += last.detailFailures || 0;
+        const next = last.nextOffset;
+        cursor = next != null && next > cursor ? next : null;
+      } while (collected.length < target && cursor != null);
+      const result = { ...last, items: collected, nextOffset: cursor, detailFailures: failures };
+      if (filtered || collected.length !== (last.items || []).length) {
+        const first = collected.find(i => i.price?.currency && i.price?.value != null);
+        const prices = first ? collected.filter(i => i.price?.currency === first.price.currency)
+          .map(i => Number(i.price.value)).filter(Number.isFinite).sort((a,b) => a-b) : [];
+        const mid = Math.floor(prices.length / 2);
+        result.marketMedian = prices.length ? {
+          value: (prices.length % 2 ? prices[mid] : (prices[mid-1]+prices[mid])/2).toFixed(2),
+          min: prices[0].toFixed(2), max: prices[prices.length-1].toFixed(2),
+          currency: first.price.currency, sampleSize: prices.length, checkedAt: new Date().toISOString()
+        } : null;
+      }
+      state.pages.set(pageIndex, result);
+      if (cursor != null && collected.length && (pageIndex+1)*state.limit < state.cap)
+        state.offsets[pageIndex+1] = cursor;
+      return result;
+    })();
+    state.pendingPages.set(pageIndex, work);
+    try { return await work; } finally { state.pendingPages.delete(pageIndex); }
   }
   async function load(state, pageIndex, version) {
-    const params = new URLSearchParams(state.params);
-    const offset = state.offsets[pageIndex] ?? 0;
-    params.set('offset', String(offset));
-    const response = await fetch('/api/research?' + params, state.image ? {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: state.image })
-    } : undefined);
-    const data = await response.json();
-    if (!response.ok) throw Error(apiErrorMessage(data, response));
+    const data = await getPage(state, pageIndex);
     if (version !== requestVersion) return;
     state.page = pageIndex;
-    if (data.nextOffset != null) state.offsets[pageIndex + 1] = data.nextOffset;
-    else state.offsets.length = pageIndex + 1;
     const items = data.items || [];
     // Freeze the first page's sample for the lifetime of this search.
     if (!state.median && pageIndex === 0) state.median = data.marketMedian;
@@ -1401,6 +1439,11 @@ function setupResearch() {
       const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details', median); result.append(grid);
     } else result.append(element('div', data.nextOffset != null ? 'No matching subconditions in this batch. Continue to the next page.' : 'No matching listings found.', 'empty-result'));
     if (data.detailFailures) result.append(element('p', 'Some listing details could not be checked. Results may be incomplete.', 'research-note'));
+    result.append(makePagination(state, pageIndex, data, items));
+    if (isSubconditionSearch(state)) prefetchPages(state, pageIndex, version);
+    status.textContent = '';
+  }
+  function makePagination(state, pageIndex, data, items) {
     const nav = element('nav', '', 'research-pagination'); nav.setAttribute('aria-label','Search result pages');
     const pageButtons = element('div', '', 'research-page-buttons');
     const addPage = (label, target, disabled = false) => {
@@ -1421,19 +1464,43 @@ function setupResearch() {
     } else {
       // Filtered pages have no reliable total. Only link offsets already discovered
       // from eBay, including the next page when it is available.
-      const count = Math.max(1, Math.min(state.offsets.length, Math.ceil(state.cap / state.limit)));
+      const count = Math.max(pageIndex + 1, ...[...state.pages.entries()].filter(([,p]) => p.items.length).map(([i]) => i+1));
       const first = Math.max(0, Math.min(pageIndex - 2, count - 5));
       for (let i = first; i < Math.min(count, first + 5); i++) {
         if (state.offsets[i] != null) addPage(String(i + 1), i);
       }
     }
-    const canNext = data.nextOffset != null && (knownTotal == null ? pageIndex + 1 < Math.ceil(state.cap / state.limit) : (pageIndex + 1) * state.limit < knownTotal);
+    const canNext = knownTotal == null
+      ? state.offsets[pageIndex+1] != null && (pageIndex+1)*state.limit < state.cap && (!state.pages.has(pageIndex+1) || state.pages.get(pageIndex+1).items.length > 0)
+      : data.nextOffset != null && (pageIndex+1)*state.limit < knownTotal;
     addPage('Next →', pageIndex + 1, !canNext);
     const countText = element('div', knownTotal == null ? 'Page ' + (pageIndex + 1) + ' · filtered results' :
       (items.length ? 'Showing ' + (pageIndex * state.limit + 1) + '–' + (pageIndex * state.limit + items.length) : 'Showing 0') + ' of ' + knownTotal.toLocaleString() + ' listings', 'research-page-count');
     nav.append(pageButtons, options, countText);
-    result.append(nav);
-    status.textContent = '';
+    return nav;
+  }
+  async function prefetchPages(state, pageIndex, version) {
+    // Discover two following pages without blocking the first visible page.
+    const currentNav = result.querySelector('.research-pagination');
+    const note = element('span', 'Checking for more pages…', 'research-loading-label');
+    note.setAttribute('role','status');
+    if (state.offsets[pageIndex+1] != null) currentNav?.append(note);
+    try {
+    for (let i = pageIndex + 1; i <= pageIndex + 2; i++) {
+      if (version !== requestVersion || state.offsets[i] == null || i*state.limit >= state.cap) return;
+      try {
+        const next = await getPage(state, i);
+        if (version !== requestVersion) return;
+        const current = state.pages.get(pageIndex);
+        const nav = result.querySelector('.research-pagination');
+        if (nav && current) nav.replaceWith(makePagination(state, pageIndex, current, current.items));
+        if (!next.items.length) return;
+      } catch {
+        // Navigation can retry if background discovery hits an API limit.
+        return;
+      }
+    }
+    } finally { note.remove(); }
   }
   function updatePageSize() {
     if (!active || busy || !options.isConnected) return;
@@ -1443,7 +1510,7 @@ function setupResearch() {
     }
     active.limit = Number(perPage.select.value); active.cap = Number(maxResults.select.value);
     active.params.set('limit', String(active.limit)); active.params.set('cap', String(active.cap));
-    active.offsets = [0];
+    active.offsets = [0]; active.pages.clear(); active.pendingPages.clear();
     navigate(active, 0);
   }
   perPage.select.addEventListener('change', updatePageSize);
