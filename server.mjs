@@ -660,19 +660,22 @@ async function exactCardMarketSearch(params, options = {}) {
       try {
         const detail = await listing({ id: candidate.id, market, browseId: candidate.browseId, includeVehicles: false });
         const candidateIdentity = strictCardIdentity(detail, categoryId);
+        let matchType = '';
         if (group === 'graded') {
           if (candidateIdentity.gradingStatus !== 'Graded' || candidateIdentity.grader.toUpperCase() !== grader ||
               exactNormalize(candidateIdentity.grade) !== exactNormalize(grade)) continue;
-          if (strictIdentityMatches(identity, candidateIdentity)) structuredMatches++;
-          else if (titleSupportsGradedCard(identity, candidateIdentity, detail.title, grader, grade)) titleMatches++;
+          if (strictIdentityMatches(identity, candidateIdentity)) matchType = 'structured';
+          else if (titleSupportsGradedCard(identity, candidateIdentity, detail.title, grader, grade)) matchType = 'title';
           else continue;
         } else {
           if (!strictIdentityMatches(identity, candidateIdentity) ||
               candidateIdentity.gradingStatus !== 'Ungraded' ||
               exactNormalize(candidateIdentity.cardCondition) !== exactNormalize(rawCondition)) continue;
-          structuredMatches++;
+          matchType = 'structured';
         }
         if (detail.price?.currency !== currency || !Number.isFinite(Number(detail.price?.value))) continue;
+        if (matchType === 'structured') structuredMatches++;
+        else if (matchType === 'title') titleMatches++;
         activeMatches.push(detail);
       } catch {
         // A candidate that cannot be verified is excluded, never treated as a match.
