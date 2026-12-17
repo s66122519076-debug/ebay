@@ -656,7 +656,7 @@ function listingDetailsLink(item, content, className = '') {
   return link;
 }
 
-function renderDiscoveryCards(container, items, actionLabel = 'View details', marketMedian = null) {
+function renderDiscoveryCards(container, items, actionLabel = 'View details', marketMedian = null, comparableIds = null, exactOnly = false) {
   const grid = container;
   grid.replaceChildren();
   for (const item of items) {
@@ -681,11 +681,18 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
     if (item.soldQuantity != null) metrics.append(iconText('package', 'Est. sold ' + Number(item.soldQuantity).toLocaleString(), 'sales-badge'));
     else metrics.append(iconText('info', 'Sales data unavailable', 'sales-badge unavailable'));
     const itemPrice = Number(item.price?.value), medianPrice = Number(marketMedian?.value);
-    if (Number.isFinite(itemPrice) && Number.isFinite(medianPrice) && item.price?.currency === marketMedian.currency && medianPrice > 0) {
+    const isComparable = !comparableIds || comparableIds.has(String(item.id));
+    if (isComparable && Number.isFinite(itemPrice) && Number.isFinite(medianPrice) &&
+        item.price?.currency === marketMedian.currency && medianPrice > 0) {
       const delta = itemPrice - medianPrice;
       const pct = Math.abs(delta / medianPrice * 100);
-      const label = delta === 0 ? 'At market median' : (delta < 0 ? '−' : '+') + Math.abs(delta).toFixed(2) + ' (' + pct.toFixed(1) + '%) vs median';
-      metrics.append(iconText(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', label, 'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
+      const label = delta === 0 ? 'At market median' :
+        Math.abs(delta).toFixed(2) + ' ' + item.price.currency + ' (' + pct.toFixed(1) + '%) ' +
+        (delta > 0 ? 'above median' : 'below median');
+      metrics.append(iconText(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', label,
+        'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
+    } else if (exactOnly && !isComparable) {
+      metrics.append(iconText('info', 'Different card — no exact-card comparison', 'market-delta unavailable'));
     }
     copy.append(metrics);
     appendCompatibleVehicles(copy, item.compatibleVehicles);
@@ -1442,16 +1449,44 @@ function setupResearch() {
     const marketStats = state.marketStats || data.marketStats || null;
     result.replaceChildren(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
     const summary = element('div', '', 'market-summary');
+    let comparisonMedian = data.marketMedian || null;
+    let comparableIds = null;
+    let exactOnly = false;
     if (state.params.get('researchMode') === 'tcg') {
+      const sold = marketStats?.sold?.median;
       const active = marketStats?.active?.median;
-      if (marketStats?.ready && active?.value) {
-        summary.append(element('span', 'Active listing median: ' + active.value + ' ' + active.currency, 'market-median'));
-        summary.append(element('span', active.sampleSize + ' exact active matches', 'market-sample'));
-        summary.append(element('span', 'Exact card: ' + (marketStats.identityLabel || marketStats.anchorTitle || 'Verified card') + '. Active asking prices only; Sold median is calculated separately in Card Analysis.', 'note'));
-        if (active.min != null && active.max != null) summary.append(element('span', 'Range: ' + active.min + '–' + active.max + ' ' + active.currency, 'market-range'));
+      comparisonMedian = marketStats?.comparisonMedian || (sold?.value ? sold : active?.value ? active : null);
+      comparableIds = new Set((marketStats?.comparisonItemIds || [
+        marketStats?.anchorItemId,
+        ...(marketStats?.active?.items || []).map(item => item.id),
+      ]).filter(Boolean).map(String));
+      exactOnly = true;
+      if (marketStats?.ready) {
+        if (sold?.value) {
+          summary.append(element('span', 'Sold market median · 90 days: ' + sold.value + ' ' + sold.currency, 'market-median'));
+          summary.append(element('span', sold.sampleSize + ' exact sold matches', 'market-sample'));
+          if (sold.min != null && sold.max != null)
+            summary.append(element('span', 'Sold range: ' + sold.min + '–' + sold.max + ' ' + sold.currency, 'market-range'));
+        } else {
+          const soldReason = marketStats?.sold?.reason ||
+            (sold?.sampleSize != null
+              ? 'Only ' + sold.sampleSize + ' exact sold matches; at least 5 are required.'
+              : 'Sold median is unavailable from eBay Marketplace Insights.');
+          summary.append(element('span', 'Sold median unavailable: ' + soldReason, 'note'));
+        }
+        if (active?.value) {
+          summary.append(element('span', 'Active listing median: ' + active.value + ' ' + active.currency, 'market-sample'));
+          summary.append(element('span', active.sampleSize + ' exact active matches', 'market-sample'));
+          if (active.min != null && active.max != null)
+            summary.append(element('span', 'Active range: ' + active.min + '–' + active.max + ' ' + active.currency, 'market-range'));
+        } else {
+          summary.append(element('span', marketStats?.reason || 'Fewer than 5 exact active listings were verified.', 'note'));
+        }
+        summary.append(element('span', 'Exact card: ' + (marketStats.identityLabel || marketStats.anchorTitle || 'Verified card') +
+          '. Sold median is the primary market reference; active asking prices are shown separately. Only listings verified as this same card can be compared.', 'note'));
       } else {
         summary.append(element('span', marketStats?.reason || data.medianUnavailableReason ||
-          'Active median is unavailable because an exact card identity could not be verified.', 'note'));
+          'Exact-card market median is unavailable because the card identity could not be verified.', 'note'));
         if (Array.isArray(marketStats?.missing) && marketStats.missing.length)
           summary.append(element('span', 'Missing identity: ' + marketStats.missing.join(', '), 'note'));
       }
@@ -1460,9 +1495,10 @@ function setupResearch() {
       if (median?.value) {
         summary.append(element('span', 'Market median (Active listings): ' + median.value + ' ' + median.currency, 'market-median'));
         summary.append(element('span', median.sampleSize + ' priced listings · up to 50 eBay results', 'market-sample'));
-        summary.append(element('span', 'Calculated from active listings matching this keyword and selected filters. Different product variants may be included; this is a search-market reference, not an exact-SKU valuation.', 'note'));
         if (median.min != null && median.max != null)
           summary.append(element('span', 'Range: ' + median.min + '–' + median.max + ' ' + median.currency, 'market-range'));
+        if (median.checkedAt) summary.append(element('span', 'Checked ' + new Date(median.checkedAt).toLocaleString(), 'market-checked'));
+        summary.append(element('span', 'Calculated from active listings matching this keyword and selected filters. Different product variants may be included; this is a search-market reference, not an exact-SKU valuation.', 'note'));
       } else {
         summary.append(element('span', data.medianUnavailableReason ||
           'Market median unavailable: fewer than 5 priced active listings were found.', 'note'));
@@ -1470,7 +1506,9 @@ function setupResearch() {
     }
     if (summary.childElementCount) result.append(summary);
     if (items.length) {
-      const grid = element('div', '', 'similar-grid'); renderDiscoveryCards(grid, items, 'View details', null); result.append(grid);
+      const grid = element('div', '', 'similar-grid');
+      renderDiscoveryCards(grid, items, 'View details', comparisonMedian, comparableIds, exactOnly);
+      result.append(grid);
     } else result.append(element('div', data.nextOffset != null ? 'No matching subconditions in this batch. Continue to the next page.' : 'No matching listings found.', 'empty-result'));
     if (data.detailFailures) result.append(element('p', 'Some listing details could not be checked. Results may be incomplete.', 'research-note'));
     result.append(makePagination(state, pageIndex, data, items));
