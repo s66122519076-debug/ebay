@@ -681,7 +681,7 @@ function titleMatchesTcgQuery(title, query, requireGrade = true) {
   }
   const withoutFractions = rawQuery.replace(/\b\d{1,4}\s*\/\s*\d{1,4}\b/g, ' ');
   const tokens = normalizeWords(withoutFractions);
-  const generic = new Set(['tcg', 'trading', 'card', 'cards', 'the', 'and', 'for', 'with', 'of', 'in', 'on', 'to', 'from', 'by']);
+  const generic = new Set(['tcg', 'trading', 'card', 'cards', 'the', 'and', 'for', 'with', 'of', 'in', 'on', 'to', 'from', 'by', 'gem', 'mt', 'mint']);
   const graders = new Set(['psa', 'bgs', 'cgc', 'sgc']);
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
