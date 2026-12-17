@@ -546,10 +546,9 @@ function render(item) {
     ['Seller feedback', item.feedback == null ? '' : item.feedback + '%'],
   ];
   if (isTradingCardListing(item)) {
-    if (item.grading?.company) listingFields.push(['Grading company', item.grading.company]);
-    if (item.grading?.grade) listingFields.push(['Grade', item.grading.grade]);
-    if (item.grading?.company && item.grading?.grade) {
-      listingFields.push(['Seller-declared grade', item.grading.company + ' ' + item.grading.grade]);
+    if (item.grading?.company || item.grading?.grade) {
+      const declaredGrade = [item.grading.company, item.grading.grade].filter(Boolean).join(' ');
+      listingFields.push(['Seller-declared grade', declaredGrade]);
     }
     if (item.grading?.certificationNumber) {
       listingFields.push(['Certification number', item.grading.certificationNumber]);
