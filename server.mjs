@@ -663,7 +663,17 @@ function titleMatchesTcgQuery(title, query) {
   return true;
 }
 
+function titleCardNumberConsistent(title, number) {
+  const target = String(number || '').match(/^(\d{1,4})\s*\/\s*(\d{1,4})$/);
+  if (!target) return true;
+  const titleNumbers = [...String(title || '').matchAll(/\b(\d{1,4})\s*\/\s*(\d{1,4})\b/g)];
+  if (!titleNumbers.length) return true;
+  return titleNumbers.some(match =>
+    Number(match[1]) === Number(target[1]) && Number(match[2]) === Number(target[2]));
+}
+
 function listingMatchesTcgQuery(candidate, identity, query) {
+  if (!titleCardNumberConsistent(candidate?.title, identity?.number)) return false;
   const searchable = [
     candidate?.title, identity?.cardName, identity?.set, identity?.number,
     identity?.language, identity?.variant, identity?.grader, identity?.grade,
@@ -760,7 +770,8 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
   const grade = gradeGroup === 'graded' ? String(target.grade || '') : '';
   const rawCondition = gradeGroup === 'raw' ? String(target.cardCondition || '') : '';
   const matchingRecords = verified.filter(record => {
-    if (!record || record.currency !== String(target.currency || record.currency).toUpperCase()) return false;
+    if (!record || record.currency !== String(target.currency || record.currency).toUpperCase() ||
+        !titleCardNumberConsistent(record.detail.title, target.number)) return false;
     if (sameTcgMarketIdentity(target, record.identity)) return true;
     return gradeGroup === 'graded' && record.identity.gradingStatus === 'Graded' &&
       titleSupportsGradedCard(target, record.identity, record.detail.title, grader, grade);
