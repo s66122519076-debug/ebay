@@ -1493,8 +1493,7 @@ function setupResearch() {
     let exactOnly = false;
     if (state.params.get('researchMode') === 'tcg') {
       summary.append(element('strong', 'ราคากลางตลาด (Active Listings) · Exact Match', 'market-section-heading'));
-      if (marketStats?.identityLabel)
-        summary.append(element('span', 'Exact card: ' + marketStats.identityLabel, 'market-identity'));
+      const groups = Array.isArray(marketStats?.groups) ? marketStats.groups : [];
       const active = marketStats?.active || null;
       const activeMedian = active?.median;
       comparisonMedian = marketStats?.comparisonMedian || (activeMedian?.value ? activeMedian : null);
@@ -1503,13 +1502,32 @@ function setupResearch() {
         ...(active?.items || []).map(item => item.id),
       ]).filter(Boolean).map(String));
       exactOnly = Boolean(marketStats?.ready);
-      if (marketStats?.ready) {
-        if (activeMedian?.value) {
-          summary.append(element('span', activeMedian.value + ' ' + activeMedian.currency, 'market-median'));
-          summary.append(element('span', activeMedian.sampleSize + ' รายการที่ตรงกัน', 'market-sample'));
-          if (activeMedian.min != null && activeMedian.max != null)
-            summary.append(element('span', 'ช่วงราคา ' + activeMedian.min + '–' + activeMedian.max + ' ' + activeMedian.currency, 'market-range'));
-        } else {
+      if (groups.length) {
+        for (const group of groups.slice(0, 8)) {
+          if (!group.median?.value) continue;
+          summary.append(element('span',
+            group.identityLabel + ' — ราคากลาง ' + group.median.value + ' ' +
+              group.median.currency + ' (' + group.sampleSize + ' รายการ)',
+            'market-identity'));
+        }
+        if (groups.length > 1) {
+          summary.append(element('span',
+            'คำนวณแยกแต่ละชุดและหมายเลขการ์ด ไม่รวมราคาคนละรุ่นเข้าด้วยกัน',
+            'market-sample'));
+        }
+        if (groups.length > 8) {
+          summary.append(element('span', 'และอีก ' + (groups.length - 8) + ' รุ่น', 'note'));
+        }
+      } else if (marketStats?.ready && activeMedian?.value) {
+        summary.append(element('span', activeMedian.value + ' ' + activeMedian.currency, 'market-median'));
+        summary.append(element('span', activeMedian.sampleSize + ' รายการที่ตรงกัน', 'market-sample'));
+      } else {
+        summary.append(element('span', marketStats?.reason || data.medianUnavailableReason ||
+          'ไม่พบข้อมูลระบุตัวตนการ์ดที่ครบถ้วน จึงยังคำนวณราคากลางไม่ได้', 'note'));
+        if (Array.isArray(marketStats?.missing) && marketStats.missing.length)
+          summary.append(element('span', 'ข้อมูลที่ขาด: ' + marketStats.missing.join(', '), 'note'));
+      }
+    } else {
           summary.append(element('span', 'พบรายการตรงกัน ' + (active?.sampleSize || 0) + ' รายการ — ยังไม่มีราคากลาง', 'note'));
         }
       } else {
