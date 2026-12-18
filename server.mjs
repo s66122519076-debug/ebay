@@ -911,10 +911,20 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
   for (const cachedGroup of cacheEntry.groups.values()) {
     for (const [id, record] of cachedGroup.records) allRecords.set(id, record);
   }
+  const qualificationById = new Map();
+  for (const cachedGroup of cacheEntry.groups.values()) {
+    const groupItems = [...cachedGroup.records.values()].map(record => ({
+      ...record.detail, browseId:listingKey(record.candidate),
+    }));
+    const groupStatus = groupPriceStats(groupItems, cachedGroup.currency).median.status;
+    for (const record of cachedGroup.records.values()) {
+      qualificationById.set(listingKey(record.candidate), groupStatus === 'ready');
+    }
+  }
   const summaryBuckets = new Map();
   for (const record of allRecords.values()) {
     const bucket = isBroadQuery
-      ? (groups.find(g => g.itemIds.includes(listingKey(record.candidate)))?.median.status === 'ready' ? 'qualified' : 'unqualified')
+      ? (qualificationById.get(listingKey(record.candidate)) ? 'qualified' : 'unqualified')
       : 'matched';
     const key = bucket + ':' + record.currency;
     if (!summaryBuckets.has(key)) summaryBuckets.set(key, {bucket, currency:record.currency, records:[]});
