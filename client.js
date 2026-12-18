@@ -1459,10 +1459,27 @@ function setupResearch() {
         const params = new URLSearchParams(state.params);
         params.set('offset', String(cursor));
         params.set('take', String(target - collected.length));
-        const response = await fetch('/api/research?' + params, state.image ? {
+        const requestOptions = state.image ? {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: state.image })
-        } : undefined);
-        const batch = await response.json();
+        } : undefined;
+        let response, batch;
+        // Render/eBay can briefly return gateway errors during long TCG scans.
+        // Retry transient 502/503/504 and network failures with bounded backoff;
+        // never retry 429 automatically because it may represent an API quota limit.
+        for (let attempt = 0; ; attempt++) {
+          try {
+            response = await fetch('/api/research?' + params, requestOptions);
+            if (isTcg && [502, 503, 504].includes(response.status) && attempt < 3) {
+              await new Promise(resolve => setTimeout(resolve, 800 * (2 ** attempt)));
+              continue;
+            }
+            batch = await response.json().catch(() => ({}));
+            break;
+          } catch (error) {
+            if (!isTcg || attempt >= 3) throw error;
+            await new Promise(resolve => setTimeout(resolve, 800 * (2 ** attempt)));
+          }
+        }
         if (!response.ok) {
           if (last && isTcg && (response.status === 429 || response.status === 503)) {
             failures++;
