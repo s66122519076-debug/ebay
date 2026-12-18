@@ -1883,11 +1883,11 @@ function setupResearch() {
     if (state.params.get('researchMode') === 'tcg') {
       const marketTitle=element('div','','pf-market-heading');
       marketTitle.append(
-        element('strong','Market Overview','market-section-heading'),
-        element('span','ACTIVE LISTINGS','pf-market-tag')
+        element('strong','Market overview','market-section-heading'),
+        element('span','Active listings','pf-market-tag')
       );
+      if (marketStats?.checkedAt) marketTitle.append(element('span','Updated '+formatTime(new Date(marketStats.checkedAt).toISOString()),'market-checked'));
       summary.append(marketTitle);
-      summary.append(element('span','Asking prices · Excludes shipping and auctions','pf-market-caption'));
       const groups = Array.isArray(marketStats?.groups) ? marketStats.groups : [];
       const active = marketStats?.active || null;
       const activeMedian = active?.median;
@@ -1901,9 +1901,8 @@ function setupResearch() {
         const readyCount = groups.filter(g=>g.median?.value).length;
         const metrics=element('div','','pf-market-kpis');
         const kpi=(label,value)=>{const box=element('div','','pf-market-kpi');box.append(element('span',label),element('strong',String(value)));return box;};
-        metrics.append(kpi('LISTINGS',items.length),kpi('MARKET GROUPS',groups.length),kpi('RELIABLE GROUPS',readyCount));
+        metrics.append(kpi('PAGE ITEMS',items.length),kpi('MARKET GROUPS',groups.length),kpi('RELIABLE GROUPS',readyCount));
         summary.append(metrics);
-        if (marketStats?.checkedAt) summary.append(element('span','Updated '+formatTime(new Date(marketStats.checkedAt).toISOString()),'market-checked'));
         const grid=element('div','','pf-market-groups');
         for(const group of groups.slice(0,4))grid.append(renderMarketGroup(group));
         summary.append(grid);
