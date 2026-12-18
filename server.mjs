@@ -619,16 +619,18 @@ async function exactCardMarketSearch(params, options = {}) {
   const currency = (params.get('currency') || 'USD').toUpperCase();
   const query = [identity.cardName, identity.set, identity.number, identity.language, identity.variant,
     group === 'graded' ? grader + ' ' + grade : rawCondition].join(' ').slice(0, 120);
-  // Search a wider but bounded candidate pool for each identity-preserving query.
-  // Graded cards use up to 4 variants (80 candidates); raw cards use up to 3 (60).
+  // Use two complementary queries: a precise identity query and a broader
+  // fallback query. Exact structured identity checks below remain mandatory.
+  // This halves market-search requests without merging different card identities.
   const candidateLimit = Number(options.candidateLimit || 20);
   if (!Number.isInteger(candidateLimit) || candidateLimit < 5 || candidateLimit > 20) throw new ApiError(400, 'Invalid exact-match candidate limit.');
   const queryVariants = group === 'graded' ? [
     query,
-    [identity.cardName, identity.set, identity.number, grader, grade].join(' ').slice(0, 120),
-    [identity.cardName, identity.set, grader, grade].join(' ').slice(0, 120),
     [identity.cardName, identity.number, grader, grade].join(' ').slice(0, 120),
-  ] : [query, [identity.cardName, identity.set, identity.number, identity.language].join(' ').slice(0,120), [identity.cardName, identity.number].join(' ').slice(0,120)];
+  ] : [
+    query,
+    [identity.cardName, identity.number].join(' ').slice(0, 120),
+  ];
   const seenQueries = new Set();
   const seen = new Set();
   const excludedIds = new Set([
@@ -640,7 +642,10 @@ async function exactCardMarketSearch(params, options = {}) {
   let structuredMatches = 0, titleMatches = 0, searchedCandidates = 0;
   // Scan all query summaries; bound only additional detail lookups. Unchecked
   // identities are disclosed, never assumed to match or included in prices.
-  const maxDetailChecks = 24;
+  // Search summaries often contain enough structured identity. For incomplete
+  // summaries, cap detail lookups so a single market calculation cannot fan out
+  // into dozens of Browse calls. Unverified candidates remain excluded.
+  const maxDetailChecks = 8;
   let detailChecks = 0, uncheckedByBudget = 0;
   for (const searchQuery of queryVariants) {
     const normalizedQuery = searchQuery.toLowerCase().replace(/\s+/g, ' ').trim();

@@ -197,13 +197,14 @@ test('exact card market searches all bounded query variants and includes more th
  });
  const params=new URLSearchParams({...target,gradeGroup:'graded',grader:'PSA',grade:'10',currency:'USD'});
  const result=await api(params);
- assert.equal(calls.length,4);
+ assert.equal(calls.length,2);
  assert.ok(calls.every(call=>call.limit===20));
- assert.equal(result.active.searchedCandidates,80);
- assert.equal(result.active.queryCount,4);
- assert.equal(result.active.items.length,80);
- assert.equal(result.active.median.sampleSize,80);
- assert.equal(result.active.median.value,'40.50');
+ assert.equal(result.active.searchedCandidates,40);
+ assert.equal(result.active.queryCount,2);
+ assert.equal(result.active.items.length,40);
+ assert.equal(result.active.median.sampleSize,40);
+ assert.equal(result.active.median.value,'20.50');
+ assert.equal(detailCalls,0);
 });
 
 test('browser snapshot persists across reload, matches full filters, expires and excludes images',()=>{
@@ -300,8 +301,8 @@ test('exact card market caps incomplete-summary detail checks without mixing unv
  listing:async({id})=>{details++;return {id,identity:confirmed,price:{value:'10',currency:'USD'},buyingOptions:['FIXED_PRICE']};}
  });
  const result=await api(new URLSearchParams({...target,gradeGroup:'graded',grader:'PSA',grade:'10',currency:'USD'}));
- assert.equal(searches,4);assert.equal(details,24);assert.equal(result.active.searchedCandidates,80);
- assert.equal(result.active.uncheckedByBudget,56);assert.equal(result.active.detailChecks,24);assert.equal(result.active.median.sampleSize,24);
+ assert.equal(searches,2);assert.equal(details,8);assert.equal(result.active.searchedCandidates,40);
+ assert.equal(result.active.uncheckedByBudget,32);assert.equal(result.active.detailChecks,8);assert.equal(result.active.median.sampleSize,8);
 });
 
 
