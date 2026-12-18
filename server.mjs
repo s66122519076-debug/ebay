@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createResearch } from './research.mjs';
+import { createBrowseThrottle } from './browse-throttle.mjs';
 import { MIN_MARKET_SAMPLE, medianSummary, marketIdentityKey, identityField, cardVariantKey, groupPriceStats, validMarketPrice } from './market-intelligence.mjs';
 import { parseTcgQuery, matchesTcgCandidate, matchesTcgListing, listingKey } from './tcg-search.mjs';
 
@@ -23,31 +24,11 @@ const tcgMarketCache = new Map();
 const rateWindows = new Map();
 let budgetDay = new Date().toISOString().slice(0, 10);
 let apiCallsToday = 0;
-// Pace all Browse API calls across every visitor and pause globally after an upstream 429.
-let browseStartQueue = Promise.resolve();
-let browseNextStartAt = 0;
-let browseCooldownUntil = 0;
-const browseStartIntervalMs = 300;
-function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
-async function pacedBrowseFetch(url, options) {
-  const scheduled = browseStartQueue.then(async () => {
-    const waitMs = Math.max(0, browseNextStartAt - Date.now(), browseCooldownUntil - Date.now());
-    if (waitMs) await delay(waitMs);
-    browseNextStartAt = Date.now() + browseStartIntervalMs;
-  });
-  browseStartQueue = scheduled.catch(() => {});
-  await scheduled;
-  const response = await fetch(url, options);
-  if (response.status === 429) {
-    const header = response.headers.get('retry-after');
-    const retryDate = header && Number.isNaN(Number(header)) ? Date.parse(header) : NaN;
-    const retrySeconds = header && Number.isFinite(Number(header)) ? Number(header)
-      : Number.isFinite(retryDate) ? Math.ceil((retryDate - Date.now()) / 1000) : 60;
-    const safeSeconds = Math.max(30, Math.min(3600, retrySeconds || 60));
-    browseCooldownUntil = Math.max(browseCooldownUntil, Date.now() + safeSeconds * 1000);
-  }
-  return response;
-}
+// All Browse paths (search, image and legacy/item detail) share one throttle.
+const browseThrottle = createBrowseThrottle({
+  consume: consumeEbayRequest,
+  makeError: (status, message, retryAfter) => new ApiError(status, message, retryAfter),
+});
 const page = (await readFile(new URL('./index.html', import.meta.url), 'utf8')).replace('</head>', '<link rel="stylesheet" href="/dashboard.css"></head>');
 const client = await readFile(new URL('./client.js', import.meta.url));
 const searchPage = await readFile(new URL('./search.html', import.meta.url));
@@ -206,46 +187,46 @@ async function listing({ id, market, variation, browseId, includeVehicles = true
     url.searchParams.set('legacy_item_id', id);
     if (variation) url.searchParams.set('legacy_variation_id', variation);
   }
-  const call = bearer => {
-    consumeEbayRequest();
-    return fetch(url, {
+  let item;
+  if (browseId) {
+    // Share raw item details with research filters instead of fetching them twice.
+    item = await browseGet(url.pathname + url.search, market);
+  } else {
+    const call = bearer => browseThrottle.request(url, {
       headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market },
-      signal: AbortSignal.timeout(10000),
-    });
-  };
-  const bearer = await token();
-  let response = await call(bearer);
-  if (response.status === 401) {
-    await response.body?.cancel();
-    if (cached?.token === bearer) cached = undefined;
-    response = await call(await token());
-  }
-  // Legacy IDs alone can fail for multi-variation listings. Resolve the exact
-  // listing through Browse search, which returns a full REST item identifier.
-  if (!browseId && (response.status === 400 || response.status === 404)) {
-    if (variation) {
+    }, 10000);
+    browseThrottle.check();
+    const bearer = await token();
+    let response = await call(bearer);
+    if (response.status === 401) {
       await response.body?.cancel();
-      return listing({ id, market, browseId: 'v1|' + id + '|' + variation });
+      if (cached?.token === bearer) cached = undefined;
+      response = await call(await token());
     }
-    const candidates = await searchItems({ query: id, market, limit: 12 });
-    const match = candidates.items.find(item => String(item.id) === id &&
-      /^v1\|\d{9,15}\|\d{1,20}$/.test(item.browseId || '') &&
-      item.browseId.split('|')[1] === id);
-    if (match) {
-      await response.body?.cancel();
-      const resolved = await listing({ id, market, browseId: match.browseId });
-      return { ...resolved, resolvedVariation: match.browseId.split('|')[2] !== '0' };
+    if (response.status === 400 || response.status === 404) {
+      if (variation) {
+        await response.body?.cancel();
+        return listing({ id, market, browseId: 'v1|' + id + '|' + variation, includeVehicles });
+      }
+      const candidates = await searchItems({ query: id, market, limit: 12 });
+      const match = candidates.items.find(item => String(item.id) === id &&
+        /^v1\|\d{9,15}\|\d{1,20}$/.test(item.browseId || '') &&
+        item.browseId.split('|')[1] === id);
+      if (match) {
+        await response.body?.cancel();
+        const resolved = await listing({ id, market, browseId: match.browseId, includeVehicles });
+        return { ...resolved, resolvedVariation: match.browseId.split('|')[2] !== '0' };
+      }
     }
+    const messages = {
+      400: 'eBay ไม่รับหมายเลขสินค้าหรือตัวเลือกสินค้านี้',
+      403: 'eBay ปฏิเสธสิทธิ์ Browse API ตรวจสิทธิ์ของคีย์และ environment',
+      404: 'ไม่พบสินค้าหรือสินค้านี้อาจสิ้นสุดการขายแล้ว ตรวจเลขสินค้าและ marketplace',
+    };
+    if (!response.ok) throw new ApiError(messages[response.status] ? response.status : 502,
+      messages[response.status] ?? 'ดึงข้อมูลจาก eBay ไม่สำเร็จ (HTTP ' + response.status + ')');
+    item = await response.json();
   }
-  const messages = {
-    400: 'eBay ไม่รับหมายเลขสินค้าหรือตัวเลือกสินค้านี้',
-    403: 'eBay ปฏิเสธสิทธิ์ Browse API ตรวจสิทธิ์ของคีย์และ environment',
-    404: 'ไม่พบสินค้าหรือสินค้านี้อาจสิ้นสุดการขายแล้ว ตรวจเลขสินค้าและ marketplace',
-    429: 'ถึงขีดจำกัดการเรียก eBay API ลองใหม่ภายหลัง',
-  };
-  if (!response.ok) throw new ApiError(messages[response.status] ? response.status : 502,
-    messages[response.status] ?? 'ดึงข้อมูลจาก eBay ไม่สำเร็จ (HTTP ' + response.status + ')');
-  const item = await response.json();
   const soldQuantity = (item.estimatedAvailabilities || []).reduce((max, entry) =>
     entry.estimatedSoldQuantity != null && Number.isFinite(Number(entry.estimatedSoldQuantity)) ? Math.max(max ?? 0, Number(entry.estimatedSoldQuantity)) : max, null);
   const fitmentFields = [...(item.compatibilityProperties || []), ...(item.localizedAspects || [])];
@@ -309,14 +290,16 @@ async function getCompatibleVehicles(id, market) {
 }
 
 async function browseGet(path, market, body) {
-  const itemKey = !body && /^\/buy\/browse\/v1\/item\/v1%7C/i.test(path) ? market + ':' + path : null;
+  const isDetail = /^\/buy\/browse\/v1\/item\/v1%7C/i.test(path);
+  const isSearch = /^\/buy\/browse\/v1\/item_summary\/search\?/i.test(path);
+  const itemKey = !body && (isDetail || isSearch) ? market + ':' + path : null;
   if (itemKey) {
     const entry = browseItemCache.get(itemKey);
     if (entry && entry.expires > Date.now()) return entry.promise;
     browseItemCache.delete(itemKey);
     if (browseItemCache.size >= 500) browseItemCache.delete(browseItemCache.keys().next().value);
     const promise = browseGetUncached(path, market, body);
-    browseItemCache.set(itemKey, { promise, expires: Date.now() + 180000 });
+    browseItemCache.set(itemKey, { promise, expires: Date.now() + (isDetail ? 180000 : 60000) });
     try { return await promise; }
     catch (error) { browseItemCache.delete(itemKey); throw error; }
   }
@@ -324,14 +307,11 @@ async function browseGet(path, market, body) {
 }
 
 async function browseGetUncached(path, market, body) {
-  const call = bearer => {
-    consumeEbayRequest();
-    return pacedBrowseFetch(base + path, {
+  browseThrottle.check();
+  const call = bearer => browseThrottle.request(base + path, {
       ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
       headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      signal: AbortSignal.timeout(12000),
     });
-  };
   const bearer = await token();
   let response = await call(bearer);
   if (response.status === 401) {
@@ -343,13 +323,8 @@ async function browseGetUncached(path, market, body) {
     const messages = {
       400: 'เงื่อนไขค้นหาไม่ถูกต้อง ตรวจคำค้น หมวดหมู่ หรือช่วงราคา',
       403: 'eBay ปฏิเสธสิทธิ์ Browse API ตรวจสิทธิ์ของคีย์และ environment',
-      429: 'eBay จำกัดอัตราการเรียก API ระบบหยุดส่งคำขอชั่วคราวเพื่อป้องกันการถูกจำกัดซ้ำ',
+      404: 'ไม่พบสินค้าหรือสินค้านี้อาจสิ้นสุดการขายแล้ว',
     };
-    if (response.status === 429) {
-      const retryAfter = Math.max(30, Math.ceil((browseCooldownUntil - Date.now()) / 1000));
-      await response.body?.cancel();
-      throw new ApiError(429, messages[429] + ' กรุณารอประมาณ ' + retryAfter + ' วินาที', retryAfter);
-    }
     throw new ApiError(messages[response.status] ? response.status : 502,
       messages[response.status] ?? 'ค้นหาบน eBay ไม่สำเร็จ (HTTP ' + response.status + ')');
   }
@@ -652,7 +627,8 @@ async function exactCardMarketSearch(params, options = {}) {
           if (matchType === 'structured') structuredMatches++;
           else if (matchType === 'title') titleMatches++;
           activeMatches.push(detail);
-        } catch {
+        } catch (error) {
+          if (error.status === 429 || error.status === 503) throw error;
           // A candidate that cannot be verified is excluded, never treated as a match.
         }
       }
@@ -732,7 +708,8 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
           : await listing({
               id: itemId, market, browseId: candidate.browseId, includeVehicles: false,
             });
-      } catch {
+      } catch (error) {
+        if (error.status === 429 || error.status === 503) throw error;
         detailFailures++;
         continue;
       }
@@ -890,7 +867,8 @@ async function enrichListingMetrics(items, market, concurrency = 4) {
           vehicleFitment: item.vehicleFitment?.length ? item.vehicleFitment : details.vehicleFitment,
           compatibleVehicles: details.compatibleVehicles?.length ? details.compatibleVehicles : item.compatibleVehicles || [],
         };
-      } catch {
+      } catch (error) {
+        if (error.status === 429 || error.status === 503) return;
         // Search summaries are still useful if an individual listing can't be enriched.
       }
     }

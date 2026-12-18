@@ -127,6 +127,7 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
           try {
             return candidate.itemId ? await browseGet('/buy/browse/v1/item/' + encodeURIComponent(candidate.itemId), market) : null;
           } catch (error) {
+            if (error.status === 429 || error.status === 503) throw error;
             detailFailures++;
             firstDetailError ||= error;
             return null;

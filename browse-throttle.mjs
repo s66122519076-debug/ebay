@@ -1,0 +1,36 @@
+// One application-wide gate for Browse requests; no API calls during cooldown.
+export function createBrowseThrottle({ fetchImpl = fetch, consume, makeError, now = Date.now,
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), intervalMs = 300 } = {}) {
+  let queue = Promise.resolve(), nextStart = 0, cooldownUntil = 0, strikes = 0;
+  const blocked = () => {
+    const seconds = Math.max(1, Math.ceil((cooldownUntil - now()) / 1000));
+    return makeError(429, 'eBay จำกัดการเรียก API ชั่วคราว กรุณาลองใหม่เมื่อครบเวลารอ', seconds);
+  };
+  const check = () => { if (now() < cooldownUntil) throw blocked(); };
+  async function request(url, options, timeoutMs = 12000) {
+    check();
+    const task = queue.then(async () => {
+      check();
+      if (nextStart > now()) await sleep(nextStart - now());
+      check();
+      consume();
+      nextStart = now() + intervalMs;
+      const response = await fetchImpl(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
+      if (response.status === 429) {
+        const header = response.headers.get('retry-after')?.trim();
+        const numeric = header && /^\d+(?:\.\d+)?$/.test(header) ? Number(header) : NaN;
+        const date = header && !Number.isFinite(numeric) ? Date.parse(header) : NaN;
+        const explicit = Number.isFinite(numeric) ? numeric : Number.isFinite(date) ? (date - now()) / 1000 : 0;
+        const fallback = Math.min(3600, 60 * 2 ** Math.min(strikes++, 6));
+        cooldownUntil = Math.max(cooldownUntil, now() + Math.max(30, explicit, fallback) * 1000);
+        await response.body?.cancel().catch(() => {});
+        throw blocked();
+      }
+      if (response.ok) strikes = 0;
+      return response;
+    });
+    queue = task.then(() => {}, () => {});
+    return task;
+  }
+  return { request, check };
+}
