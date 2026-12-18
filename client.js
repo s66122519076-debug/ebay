@@ -1468,6 +1468,9 @@ function setupResearch() {
         // never retry 429 automatically because it may represent an API quota limit.
         for (let attempt = 0; ; attempt++) {
           try {
+            // Auto Scan must pace every API request (not merely every page),
+            // because a single TCG page can require up to six upstream batches.
+            if (state.autoScan?.running) await new Promise(resolve => setTimeout(resolve, 2500));
             response = await fetch('/api/research?' + params, requestOptions);
             if (isTcg && [502, 503, 504].includes(response.status) && attempt < 3) {
               await new Promise(resolve => setTimeout(resolve, 800 * (2 ** attempt)));
@@ -1574,8 +1577,7 @@ function setupResearch() {
         }
         if (page.nextOffset == null) { reachedEnd = true; break; }
         pageIndex++;
-        // Stay below the server's per-IP search limit (30 requests/minute), leaving room for normal user searches.
-        await new Promise(resolve => setTimeout(resolve, 2500));
+        // Each API request is paced inside getPage; do not add a second page-level delay.
       }
       if (pageIndex >= maxPages && state.offsets[pageIndex] != null)
         scan.error = 'ถึงขีดจำกัดความปลอดภัย 150 หน้าแล้ว';
