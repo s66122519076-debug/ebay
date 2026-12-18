@@ -23,6 +23,31 @@ const tcgMarketCache = new Map();
 const rateWindows = new Map();
 let budgetDay = new Date().toISOString().slice(0, 10);
 let apiCallsToday = 0;
+// Pace all Browse API calls across every visitor and pause globally after an upstream 429.
+let browseStartQueue = Promise.resolve();
+let browseNextStartAt = 0;
+let browseCooldownUntil = 0;
+const browseStartIntervalMs = 300;
+function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+async function pacedBrowseFetch(url, options) {
+  const scheduled = browseStartQueue.then(async () => {
+    const waitMs = Math.max(0, browseNextStartAt - Date.now(), browseCooldownUntil - Date.now());
+    if (waitMs) await delay(waitMs);
+    browseNextStartAt = Date.now() + browseStartIntervalMs;
+  });
+  browseStartQueue = scheduled.catch(() => {});
+  await scheduled;
+  const response = await fetch(url, options);
+  if (response.status === 429) {
+    const header = response.headers.get('retry-after');
+    const retryDate = header && Number.isNaN(Number(header)) ? Date.parse(header) : NaN;
+    const retrySeconds = header && Number.isFinite(Number(header)) ? Number(header)
+      : Number.isFinite(retryDate) ? Math.ceil((retryDate - Date.now()) / 1000) : 60;
+    const safeSeconds = Math.max(30, Math.min(3600, retrySeconds || 60));
+    browseCooldownUntil = Math.max(browseCooldownUntil, Date.now() + safeSeconds * 1000);
+  }
+  return response;
+}
 const page = (await readFile(new URL('./index.html', import.meta.url), 'utf8')).replace('</head>', '<link rel="stylesheet" href="/dashboard.css"></head>');
 const client = await readFile(new URL('./client.js', import.meta.url));
 const searchPage = await readFile(new URL('./search.html', import.meta.url));
@@ -93,9 +118,10 @@ function storeResponse(key, body, ttlMs) {
 }
 
 class ApiError extends Error {
-  constructor(status, message) {
+  constructor(status, message, retryAfter = null) {
     super(message);
     this.status = status;
+    if (retryAfter != null) this.retryAfter = retryAfter;
   }
 }
 
@@ -300,7 +326,7 @@ async function browseGet(path, market, body) {
 async function browseGetUncached(path, market, body) {
   const call = bearer => {
     consumeEbayRequest();
-    return fetch(base + path, {
+    return pacedBrowseFetch(base + path, {
       ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
       headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       signal: AbortSignal.timeout(12000),
@@ -317,8 +343,13 @@ async function browseGetUncached(path, market, body) {
     const messages = {
       400: 'เงื่อนไขค้นหาไม่ถูกต้อง ตรวจคำค้น หมวดหมู่ หรือช่วงราคา',
       403: 'eBay ปฏิเสธสิทธิ์ Browse API ตรวจสิทธิ์ของคีย์และ environment',
-      429: 'ถึงขีดจำกัดการเรียก eBay API ลองใหม่ภายหลัง',
+      429: 'eBay จำกัดอัตราการเรียก API ระบบหยุดส่งคำขอชั่วคราวเพื่อป้องกันการถูกจำกัดซ้ำ',
     };
+    if (response.status === 429) {
+      const retryAfter = Math.max(30, Math.ceil((browseCooldownUntil - Date.now()) / 1000));
+      await response.body?.cancel();
+      throw new ApiError(429, messages[429] + ' กรุณารอประมาณ ' + retryAfter + ' วินาที', retryAfter);
+    }
     throw new ApiError(messages[response.status] ? response.status : 502,
       messages[response.status] ?? 'ค้นหาบน eBay ไม่สำเร็จ (HTTP ' + response.status + ')');
   }
@@ -1078,7 +1109,8 @@ if (process.argv.includes('--check-token')) {
       const browseId = url.searchParams.get('browseId');
       json(res, 200, await listing({ ...target, browseId }), url.pathname + url.search, 300_000);
     } catch (error) {
-      json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'เชื่อมต่อ eBay ไม่สำเร็จ ลองใหม่อีกครั้ง' });
+      if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
+      json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'เชื่อมต่อ eBay ไม่สำเร็จ ลองใหม่อีกครั้ง', ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}) });
     }
   }).listen(Number(PORT), HOST, () => console.log('Listening on ' + HOST + ':' + PORT));
 }

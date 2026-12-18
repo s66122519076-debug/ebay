@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - audit/tcg-search-identity-guard
+      - fix/ebay-429-backoff
   workflow_dispatch:
 
 jobs:
