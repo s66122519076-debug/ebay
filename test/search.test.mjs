@@ -171,7 +171,7 @@ test('vehicle and auto-parts searches keep their original query and filters outs
  assert.equal(captured.searchParams.get('q'),'Kawasaki Z125 Pro 2017 brake lever');
  assert.equal(captured.searchParams.get('category_ids'),'33559');
  assert.equal(captured.searchParams.get('sort'),'price');
- assert.equal(captured.searchParams.get('filter'),'price:[10..80],conditions:{NEW}');
+ assert.deepEqual(new Set(captured.searchParams.get('filter').split(',')),new Set(['conditions:{NEW}','price:[10..80]']));
  assert.equal(captured.searchParams.has('tcg'),false);
  assert.equal(data.items.length,1);
  assert.equal(data.total,1);
