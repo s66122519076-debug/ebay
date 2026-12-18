@@ -337,6 +337,7 @@ function shapeSummary(item, market) {
     location: item.itemLocation?.country,
     categoryPath: item.categoryPath || (item.categories || []).map(category => category.categoryName).filter(Boolean).join('|'),
     localizedAspects: item.localizedAspects || [],
+    conditionDescriptors: item.conditionDescriptors || [],
     soldQuantity,
     compatibleVehicles: [],
     vehicleFitment: [...(item.compatibilityProperties || []), ...(item.localizedAspects || [])]
@@ -590,7 +591,19 @@ async function exactCardMarketSearch(params, options = {}) {
         searchedCandidates++;
 
         try {
-          const detail = await listing({ id: candidate.id, market, browseId: candidate.browseId, includeVehicles: false });
+          // Prefer verified Browse search-summary aspects over an additional
+          // item-detail request. Fall back to details only when identity or
+          // raw-condition evidence is incomplete.
+          const summaryIdentity = strictCardIdentity(candidate, categoryId);
+          const summaryConditionVerified = summaryIdentity.gradingStatus === 'Graded' ||
+            (summaryIdentity.gradingStatus === 'Ungraded' && Boolean(summaryIdentity.cardCondition));
+          const summaryHasUsableIdentity = Array.isArray(candidate.localizedAspects) &&
+            candidate.localizedAspects.length > 0 &&
+            strictIdentityMissing(summaryIdentity).length === 0 &&
+            summaryConditionVerified;
+          const detail = summaryHasUsableIdentity
+            ? candidate
+            : await listing({ id: candidate.id, market, browseId: candidate.browseId, includeVehicles: false });
           const candidateIdentity = strictCardIdentity(detail, categoryId);
           let matchType = '';
           if (group === 'graded') {
