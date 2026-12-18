@@ -7,8 +7,21 @@ export function marketIdentityPart(value) {
   return String(value ?? '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');
 }
 export function identityField(field,value) {
-  const text=marketIdentityPart(value);
-  if(field==='set') return text.replace(/^(?:swsh|sv|sm|xy|bw|hgss|dp|ex)\s*:\s*(?=\S)/i,'');
+  let text=marketIdentityPart(value);
+  if(field==='set') {
+    // eBay sellers use both era abbreviations and full block names.
+    // Canonicalize only known equivalent prefixes; preserve the expansion name.
+    text=text.replace(/^pokemon\s+/,'');
+    text=text.replace(/^(?:sword\s*(?:&|and)\s*shield|swsh)\s*[:\-]?\s*/i,'');
+    text=text.replace(/^(?:scarlet\s*(?:&|and)\s*violet|sv)\s*[:\-]?\s*/i,'');
+    text=text.replace(/^(?:sun\s*(?:&|and)\s*moon|sm)\s*[:\-]?\s*/i,'');
+    text=text.replace(/^(?:x\s*(?:&|and)\s*y|xy)\s*[:\-]?\s*/i,'');
+    text=text.replace(/^(?:black\s*(?:&|and)\s*white|bw)\s*[:\-]?\s*/i,'');
+    text=text.replace(/^(?:heartgold\s*(?:&|and)\s*soulsilver|hgss)\s*[:\-]?\s*/i,'');
+    text=text.replace(/^(?:diamond\s*(?:&|and)\s*pearl|dp)\s*[:\-]?\s*/i,'');
+    text=text.replace(/^(?:ex)\s*[:\-]\s*/i,'');
+    return text.replace(/\s+/g,' ').trim();
+  }
   if(field==='number') return text.replace(/^#\s*/,'').replace(/\s*\/\s*/g,'/').split('/').map(s=>s.replace(/^(\p{L}*)0+(?=\d)/u,'$1')).join('/');
   if(field==='grade' && /^\d+(?:\.\d+)?$/.test(text)) return String(Number(text));
   if(field==='variant') return [...new Set(text.split(',').map(s=>s.trim()).filter(Boolean))].sort().join(', ');
