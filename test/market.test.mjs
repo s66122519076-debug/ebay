@@ -41,3 +41,11 @@ test('radiant finish synonyms merge only without special print modifiers',()=>{
  assert.notEqual(cardVariantKey(base),cardVariantKey({...base,variant:'Holo, Asia Gym'}));
  assert.notEqual(cardVariantKey(base),cardVariantKey({...base,variant:'Reverse Holo'}));
 });
+
+test('set series prefixes do not split an identical expansion',()=>{
+ const base={cardName:'Radiant Charizard',set:'SWSH: Crown Zenith',number:'020/159',language:'English',variant:'Holo',categoryId:'183454',gradingStatus:'Ungraded',cardCondition:'Near mint'};
+ const alias={...base,set:'Crown Zenith',variant:'Radiant Holo'};
+ assert.equal(marketIdentityKey(base,'USD'),marketIdentityKey(alias,'USD'));
+ assert.notEqual(marketIdentityKey(base,'USD'),marketIdentityKey({...alias,set:'Pokemon GO'},'USD'));
+ assert.notEqual(marketIdentityKey(base,'USD'),marketIdentityKey({...alias,variant:'Holo, Asia Gym'},'USD'));
+});

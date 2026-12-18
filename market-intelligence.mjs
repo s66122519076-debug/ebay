@@ -8,6 +8,7 @@ export function marketIdentityPart(value) {
 }
 export function identityField(field,value) {
   const text=marketIdentityPart(value);
+  if(field==='set') return text.replace(/^(?:swsh|sv|sm|xy|bw|hgss|dp|ex)\s*:\s*(?=\S)/i,'');
   if(field==='number') return text.replace(/^#\s*/,'').replace(/\s*\/\s*/g,'/').split('/').map(s=>s.replace(/^(\p{L}*)0+(?=\d)/u,'$1')).join('/');
   if(field==='grade' && /^\d+(?:\.\d+)?$/.test(text)) return String(Number(text));
   if(field==='variant') return [...new Set(text.split(',').map(s=>s.trim()).filter(Boolean))].sort().join(', ');
