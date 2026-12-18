@@ -183,7 +183,7 @@ test('exact card market searches all bounded query variants and includes more th
  const target={cardName:'Radiant Charizard',set:'Crown Zenith',number:'020/159',language:'English',variant:'Radiant Holo',categoryId:'183454'};
  const calls=[];
  const api=vm.runInNewContext(source+'\nexactCardMarketSearch',{
-  ApiError:Error,MIN_MARKET_SAMPLE,medianSummary,validMarketPrice,
+  ApiError:Error,MIN_MARKET_SAMPLE,medianSummary,validMarketPrice,marketIds:new Set(['EBAY_US']),
   strictIdentityMissing:x=>['cardName','set','number','language','variant','categoryId'].filter(k=>!x[k]),
   strictCardIdentity:x=>x.identity,
   strictIdentityMatches:(a,b)=>['cardName','set','number','language','variant','categoryId'].every(k=>String(a[k]).toLowerCase()===String(b[k]).toLowerCase()),
