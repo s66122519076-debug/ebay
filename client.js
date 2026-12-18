@@ -1519,7 +1519,7 @@ function setupResearch() {
   async function load(state, pageIndex, version) {
   function renderAutoScanControls(state, pageIndex, data, version) {
     const scan = state.autoScan || (state.autoScan = { running:false, cancelled:false, pagesScanned:0, itemsFound:0, error:'' });
-    if (data.nextOffset == null && !scan.running && !scan.error) return;
+    if (scan.completed || (data.nextOffset == null && !scan.running && !scan.error)) return;
     const wrap = element('div', '', 'research-note tcg-auto-scan');
     const statusText = scan.running
       ? 'กำลังสแกนหน้าถัดไปอัตโนมัติ · ตรวจแล้ว ' + scan.pagesScanned + ' หน้า · พบเพิ่ม ' + scan.itemsFound + ' รายการ'
@@ -1528,7 +1528,9 @@ function setupResearch() {
         : scan.error
           ? 'การสแกนอัตโนมัติหยุด: ' + scan.error
           : 'ยังมีหน้าผลค้นหาที่ยังไม่ได้ตรวจสอบ';
-    wrap.append(element('span', statusText, 'research-loading-label'));
+    const status = element('span', statusText, 'research-loading-label');
+    scan.statusElement = status;
+    wrap.append(status);
     if (scan.running) {
       const cancel = element('button', 'หยุดสแกน', 'research-button');
       cancel.type = 'button';
@@ -1554,21 +1556,23 @@ function setupResearch() {
     scan.error = '';
     scan.pagesScanned = scan.pagesScanned || 0;
     scan.itemsFound = scan.itemsFound || 0;
-    let pageIndex = 0;
+    let pageIndex = 0, reachedEnd = false;
     while (state.pages.has(pageIndex)) pageIndex++;
     const maxPages = 150; // Browse offsets are capped at 10,000; this bounds worst-case scanning.
+    const collectedCount = () => [...state.pages.values()].reduce((sum, page) => sum + (page.items || []).length, 0);
     try {
       while (!scan.cancelled && version === requestVersion && pageIndex < maxPages &&
-             state.offsets[pageIndex] != null && pageIndex * state.limit < state.cap) {
+             state.offsets[pageIndex] != null && collectedCount() < state.cap) {
         const page = await getPage(state, pageIndex);
         if (version !== requestVersion) break;
         scan.pagesScanned++;
         scan.itemsFound += (page.items || []).length;
+        if (scan.statusElement) scan.statusElement.textContent = 'กำลังสแกนหน้าถัดไปอัตโนมัติ · ตรวจแล้ว ' + scan.pagesScanned + ' หน้า · พบเพิ่ม ' + scan.itemsFound + ' รายการ';
         if (page.marketStats?.identity || Array.isArray(page.marketStats?.groups)) {
           if (!state.marketStats || (page.marketStats.checkedAt || 0) >= (state.marketStats.checkedAt || 0))
             state.marketStats = page.marketStats;
         }
-        if (page.nextOffset == null) break;
+        if (page.nextOffset == null) { reachedEnd = true; break; }
         pageIndex++;
         // Keep requests sequential and give eBay/Render a small breathing interval.
         await new Promise(resolve => setTimeout(resolve, 300));
@@ -1580,7 +1584,7 @@ function setupResearch() {
     } finally {
       scan.running = false;
       if (version === requestVersion) {
-        if (!scan.cancelled && !scan.error) scan.completed = state.offsets[pageIndex] == null || state.pages.get(pageIndex - 1)?.nextOffset == null;
+        if (!scan.cancelled && !scan.error) scan.completed = reachedEnd || state.offsets[pageIndex] == null || collectedCount() >= state.cap;
         await load(state, state.page, version);
       }
     }
