@@ -1,3 +1,4 @@
+import { MIN_MARKET_SAMPLE, groupPriceStats, marketIdentityKey, validMarketPrice } from '../market-intelligence.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -90,10 +91,12 @@ test('server filters before display, checks all 24 and separates price groups',a
   parseTcgQuery,matchesTcgCandidate,matchesTcgListing,listingKey,
   strictCardIdentity:item=>item.identity,strictIdentityMissing:id=>['cardName','set','number','language','variant','categoryId'].filter(k=>!id[k]),
   parseTcgTargetIdentity:()=>null,listing:async({id})=>entries.find(x=>x.id===id),exactNormalize:normalize,tcgMarketCache:cache,
-  medianSummary:(items,currency)=>({value:'10',currency,sampleSize:items.length})
+  MIN_MARKET_SAMPLE,groupPriceStats,marketIdentityKey,validMarketPrice
  });
  const result=await api(entries,'EBAY_US','183454','Radiant Charizard 020/159');
  assert.equal(result.displayItemIds.length,23);assert.equal(result.groups.length,2);
+ assert.ok(result.groups.some(g=>g.sampleSize===1&&g.median.value===null));
+ assert.ok(result.byItem[entries[5].browseId].peerMedian===null);
  assert.ok(!result.displayItemIds.includes(entries[3].browseId));
  assert.ok(result.displayItemIds.includes(entries[4].browseId));
  assert.ok(!result.comparisonItemIds.includes(entries[4].browseId));

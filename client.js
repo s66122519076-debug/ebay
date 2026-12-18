@@ -656,6 +656,10 @@ function listingDetailsLink(item, content, className = '') {
   return link;
 }
 
+function marketConfidenceLabel(level) {
+  return ({insufficient:'Insufficient',low:'Low sample confidence',medium:'Medium sample confidence',higher:'Higher sample confidence'})[level] || 'Unrated';
+}
+
 function renderDiscoveryCards(container, items, actionLabel = 'View details', marketMedian = null, comparableIds = null, exactOnly = false) {
   const grid = container;
   grid.replaceChildren();
@@ -682,33 +686,38 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
     else if (researchMode !== 'tcg') metrics.append(iconText('info', 'Sales data unavailable', 'sales-badge unavailable'));
     if (researchMode === 'tcg') {
       const comparison = item.marketComparison || {};
-      const cardMedian = comparison.active?.median?.value
-        ? comparison.active.median : comparison.median;
-      const activeCount = Number(comparison.active?.sampleSize || comparison.sampleSize || 0);
+      const groupMedian = comparison.active?.median || comparison.median;
+      const activeCount = Number(groupMedian?.sampleSize ?? comparison.sampleSize ?? 0);
+      const peerCount = Number(comparison.peerCount || 0);
       const itemPrice = Number(item.price?.value);
-      const medianPrice = Number(cardMedian?.value);
-      if (cardMedian?.value && Number.isFinite(itemPrice) && Number.isFinite(medianPrice) &&
-          item.price?.currency === cardMedian.currency && medianPrice > 0) {
-        metrics.append(iconText('chart', 'Market median: ' + cardMedian.value + ' ' + cardMedian.currency,
-          'market-card-median'));
-        const delta = itemPrice - medianPrice;
-        const pct = Math.abs(delta / medianPrice * 100);
-        const label = delta === 0 ? 'At market median' :
+      const peerPrice = Number(comparison.peerMedian);
+      if (groupMedian?.value) {
+        metrics.append(iconText('chart', 'Active median: ' + groupMedian.value + ' ' + groupMedian.currency, 'market-card-median'));
+        metrics.append(iconText('info', 'n=' + activeCount + ' · ' + marketConfidenceLabel(groupMedian.confidence), 'market-sample'));
+      } else if (groupMedian) {
+        metrics.append(iconText('info', 'Insufficient sample · ' + activeCount + '/' + (groupMedian.minimumSampleSize || 5) + ' listings', 'market-delta unavailable'));
+      } else {
+        const label = comparison.status === 'identity-incomplete' ? 'Card details incomplete · no median' :
+          comparison.status === 'excluded' ? 'Not comparable · no median' : 'Market data unavailable';
+        metrics.append(iconText('info', label, 'market-delta unavailable'));
+      }
+      if (comparison.peerMedian && Number.isFinite(itemPrice) && itemPrice > 0 &&
+          item.price?.currency === groupMedian?.currency && peerPrice > 0) {
+        metrics.append(iconText('chart', 'Peer median: ' + comparison.peerMedian + ' ' + groupMedian.currency + ' (n=' + peerCount + ' · ' + marketConfidenceLabel(comparison.peerConfidence) + ')', 'market-card-median'));
+        const delta = itemPrice - peerPrice;
+        const pct = Math.abs(delta / peerPrice * 100);
+        const label = Math.abs(delta)<0.005 ? 'At peer median' :
           Math.abs(delta).toFixed(2) + ' ' + item.price.currency + ' (' + pct.toFixed(1) + '%) ' +
-          (delta > 0 ? 'above market' : 'below market');
+          (delta > 0 ? 'above peer median' : 'below peer median');
         metrics.append(iconText(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', label,
           'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
-      } else {
-        const label = comparison.status === 'identity-incomplete' ? 'Card details incomplete' :
-          comparison.status === 'excluded' ? 'Bundle excluded' :
-          comparison.status === 'unavailable' ? 'Market data unavailable' :
-          activeCount > 0 ? 'พบรายการตรงกัน ' + activeCount + ' รายการ' : 'ไม่พบรายการที่ตรงกัน';
-        metrics.append(iconText('info', label, 'market-delta unavailable'));
+      } else if (groupMedian?.value) {
+        metrics.append(iconText('info','Peer comparison needs 5 other listings (n=' + peerCount + ')','market-delta unavailable'));
       }
     } else {
       const itemPrice = Number(item.price?.value), medianPrice = Number(marketMedian?.value);
       const isComparable = !comparableIds || comparableIds.has(String(item.id));
-      if (isComparable && Number.isFinite(itemPrice) && Number.isFinite(medianPrice) &&
+      if (marketMedian?.scope !== 'keyword-sample' && isComparable && Number.isFinite(itemPrice) && Number.isFinite(medianPrice) &&
           item.price?.currency === marketMedian.currency && medianPrice > 0) {
         const delta = itemPrice - medianPrice;
         const pct = Math.abs(delta / medianPrice * 100);
@@ -1462,7 +1471,7 @@ function setupResearch() {
           throw Error(apiErrorMessage(batch, response));
         }
         last = batch;
-        if (last.marketStats?.ready || (!marketStats && last.marketStats)) marketStats = last.marketStats;
+        if (last.marketStats) marketStats = last.marketStats;
         if (!marketMedian && last.marketMedian) marketMedian = last.marketMedian;
         if (!medianUnavailableReason && last.medianUnavailableReason) medianUnavailableReason = last.medianUnavailableReason;
         for (const item of last.items || []) {
@@ -1495,14 +1504,16 @@ function setupResearch() {
     if (version !== requestVersion) return;
     state.page = pageIndex;
     const items = data.items || [];
-    if (data.marketStats?.identity || Array.isArray(data.marketStats?.groups)) state.marketStats = data.marketStats;
+    if (data.marketStats?.identity || Array.isArray(data.marketStats?.groups)) {
+      if (!state.marketStats || (data.marketStats.checkedAt || 0) >= (state.marketStats.checkedAt || 0)) state.marketStats = data.marketStats;
+    }
     else if (pageIndex === 0) state.marketStats = data.marketStats || null;
-    const marketStats = data.marketStats || state.marketStats || null;
+    const marketStats = state.marketStats || data.marketStats || null;
     if (state.params.get('researchMode') === 'tcg' && Array.isArray(marketStats?.groups)) {
       const groupsById = new Map(marketStats.groups.flatMap(group => (group.itemIds || []).map(id=>[String(id),group])));
       for (const item of items) {
         const group = groupsById.get(String(item.browseId || item.id));
-        if (group) item.marketComparison = { status: 'ready', median: group.median, sampleSize: group.sampleSize };
+        if (group) item.marketComparison = { status: group.median.status, median: group.median, sampleSize: group.sampleSize, peerMedian: group.peerMedians?.[String(item.browseId || item.id)] || null, peerCount: group.peerCount, peerConfidence: group.peerConfidence };
       }
     }
     result.replaceChildren(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
@@ -1511,7 +1522,8 @@ function setupResearch() {
     let comparableIds = null;
     let exactOnly = false;
     if (state.params.get('researchMode') === 'tcg') {
-      summary.append(element('strong', 'ราคากลางตลาด (Active Listings) · Exact Match', 'market-section-heading'));
+      summary.append(element('strong', 'ราคากลางประกาศขาย (Active Listings) · Exact Match', 'market-section-heading'));
+      summary.append(element('span','ขั้นต่ำ 5 รายการต่อรุ่น · ระดับความเชื่อมั่นตามจำนวนตัวอย่าง · ไม่รวมค่าส่ง/ประมูลที่ระบุประเภท · ไม่ใช่ราคาขายสำเร็จ','market-sample'));
       const groups = Array.isArray(marketStats?.groups) ? marketStats.groups : [];
       const active = marketStats?.active || null;
       const activeMedian = active?.median;
@@ -1522,12 +1534,15 @@ function setupResearch() {
       ]).filter(Boolean).map(String));
       exactOnly = Boolean(marketStats?.ready);
       if (groups.length) {
+        const readyCount = groups.filter(g=>g.median?.value).length;
+        if (marketStats?.checkedAt) summary.append(element('span','Checked: '+formatTime(new Date(marketStats.checkedAt).toISOString()),'market-checked'));
+        summary.append(element('span',readyCount + '/' + groups.length + ' กลุ่มมีตัวอย่างเพียงพอ · สะสมจากผลค้นหาที่ตรวจสอบแล้ว','market-sample'));
         for (const group of groups.slice(0, 8)) {
-          if (!group.median?.value) continue;
-          summary.append(element('span',
-            group.identityLabel + ' — ราคากลาง ' + group.median.value + ' ' +
-              group.median.currency + ' (' + group.sampleSize + ' รายการ)',
-            'market-identity'));
+          const median = group.median;
+          const label = median?.value
+            ? 'ราคากลาง ' + median.value + ' ' + median.currency + ' · n=' + group.sampleSize + ' · ' + marketConfidenceLabel(median.confidence)
+            : 'ข้อมูลไม่เพียงพอ (' + group.sampleSize + '/5 รายการ)';
+          summary.append(element('span',group.identityLabel + ' — ' + label,'market-identity'));
         }
         if (groups.length > 1) {
           summary.append(element('span',
@@ -1546,13 +1561,13 @@ function setupResearch() {
     } else {
       const median = data.marketMedian;
       if (median?.value) {
-        summary.append(element('span', 'Market median (Active listings): ' + median.value + ' ' + median.currency, 'market-median'));
-        summary.append(element('span', 'Sample size: ' + median.sampleSize + ' listings', 'market-sample'));
+        summary.append(element('span', 'Search sample median (Active listings): ' + median.value + ' ' + median.currency, 'market-median'));
+        summary.append(element('span','Keyword sample only — products may be different models. Not an exact market valuation.','note'));
+        summary.append(element('span', 'Sample size: ' + median.sampleSize + ' listings · ' + marketConfidenceLabel(median.confidence), 'market-sample'));
         if (median.min != null && median.max != null)
           summary.append(element('span', 'Range: ' + median.min + '–' + median.max + ' ' + median.currency, 'market-range'));
       } else {
-        summary.append(element('span', data.medianUnavailableReason ||
-          'Market median unavailable: fewer than 5 priced active listings were found.', 'note'));
+        summary.append(element('span', median ? 'Insufficient keyword sample: '+median.sampleSize+'/'+(median.minimumSampleSize||5)+' listings' : data.medianUnavailableReason || 'Search sample median unavailable.', 'note'));
       }
     }
     if (summary.childElementCount) result.append(summary);
@@ -2101,7 +2116,7 @@ function buildCardResearchPanel() {
     }
     gradeController?.abort();
     const controller=new AbortController();gradeController=controller;
-    identifyStatus.hidden=true;marketButton.disabled=true;gradeOut.replaceChildren(element('p','Searching exact card matches in the last 90 days…'));
+    identifyStatus.hidden=true;marketButton.disabled=true;gradeOut.replaceChildren(element('p','Searching exact active card listings…'));
     const requestKey=key(),selectedCurrency=activeCurrency,market=marketplace.value;
     const marketCurrency=({EBAY_US:'USD',EBAY_GB:'GBP',EBAY_DE:'EUR',EBAY_AU:'AUD',EBAY_CA:'CAD',EBAY_FR:'EUR',EBAY_IT:'EUR',EBAY_ES:'EUR'})[market]||selectedCurrency;
     const categoryId=({'CCG individual cards':'183454','Sports trading card singles':'261328','Non-sport trading card singles':'183050'})[cardCategory.value];
@@ -2137,7 +2152,7 @@ function buildCardResearchPanel() {
       }
     }
     gradeOut.replaceChildren();
-    gradeOut.append(element('p','Exact Match Only · Active Listings are the market reference. The median uses every verified listing matching the same card identity, grade, language, variant and condition.','cr-warning'));
+    gradeOut.append(element('p','Exact Match Only · Sampled active asking prices (excluding shipping and identified auctions). Minimum 5 verified listings per group; not sold prices. Grade, language, variant and condition are kept separate.','cr-warning'));
     const comparison=element('div','','cr-grade-grid');
     const displayAmount=item=>{
       const value=Number(item?.price?.value),code=item?.price?.currency||'';
@@ -2154,7 +2169,8 @@ function buildCardResearchPanel() {
       const activeMedian=group.active?.median;
       tile.append(element('small',group.label));
       tile.append(element('strong',activeMedian?.value?displayMedian(activeMedian):'No reliable active median'));
-      tile.append(element('span',group.reason||(!group.ready?'Identity incomplete':(activeMedian?.sampleSize||0)+' exact active matches')));
+      tile.append(element('span',group.reason||(activeMedian ? (activeMedian.sampleSize||0)+' exact active matches · '+marketConfidenceLabel(activeMedian.confidence) : 'Identity incomplete')));
+      if(activeMedian?.value) tile.append(element('span','Range: '+activeMedian.min+'–'+activeMedian.max+' '+activeMedian.currency));
       comparison.append(tile);
     }
     gradeOut.append(comparison);

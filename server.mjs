@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createResearch } from './research.mjs';
+import { MIN_MARKET_SAMPLE, medianSummary, marketIdentityKey, identityField, cardVariantKey, groupPriceStats, validMarketPrice } from './market-intelligence.mjs';
 import { parseTcgQuery, matchesTcgCandidate, matchesTcgListing, listingKey } from './tcg-search.mjs';
 
 const { EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_USER_ACCESS_TOKEN, EBAY_ENV = 'production', PORT = '3000', HOST = '127.0.0.1' } = process.env;
@@ -227,7 +228,7 @@ async function listing({ id, market, variation, browseId, includeVehicles = true
   const compatibleVehicles = includeVehicles ? await getCompatibleVehicles(id, market) : [];
   return {
     id, browseId: item.itemId || '', market, title: item.title, image: item.image?.imageUrl,
-    price: item.currentBidPrice ?? item.price, condition: item.condition,
+    price: item.currentBidPrice ?? item.price, buyingOptions: item.buyingOptions || [], condition: item.condition,
     grading: extractSellerDeclaredGrading(item.title, item.localizedAspects, item.condition),
     conditionDescriptors: item.conditionDescriptors || [],
     seller: item.seller?.username, feedback: item.seller?.feedbackPercentage,
@@ -235,7 +236,7 @@ async function listing({ id, market, variation, browseId, includeVehicles = true
     description: item.shortDescription, location: item.itemLocation?.country,
     categoryId: item.leafCategoryIds?.[0], categoryPath: item.categoryPath,
     soldQuantity, vehicleFitment, compatibleVehicles,
-    cardAspects: (item.localizedAspects || []).filter(a => /^(character|card name|set|set name|expansion|card number|language|parallel|variety|variant|print|features|rarity|professional grader|grading company|grader|grade|card grade|professional grade|grading grade|certification number|certification|cert number|cert no|serial number|serial no)$/i.test(a.name || ''))
+    cardAspects: (item.localizedAspects || []).filter(a => /^(character|card name|set|set name|expansion|card number|language|parallel|variety|variant|print|features|finish|rarity|professional grader|grading company|grader|grade|card grade|professional grade|grading grade|certification number|certification|cert number|cert no|serial number|serial no)$/i.test(a.name || ''))
       .map(a => ({ name: a.name, value: a.value })).filter(a => a.value),
   };
 }
@@ -331,7 +332,7 @@ function shapeSummary(item, market) {
     id: item.legacyItemId || item.itemId?.split('|')[1] || '',
     browseId: item.itemId || '',
     market, title: item.title, image: item.image?.imageUrl,
-    price: item.price, condition: item.condition, seller: item.seller?.username,
+    price: item.price, buyingOptions: item.buyingOptions || [], condition: item.condition, seller: item.seller?.username,
     link: item.itemWebUrl, shipping: item.shippingOptions?.[0]?.shippingCost,
     location: item.itemLocation?.country,
     categoryPath: item.categoryPath || (item.categories || []).map(category => category.categoryName).filter(Boolean).join('|'),
@@ -344,21 +345,9 @@ function shapeSummary(item, market) {
   };
 }
 
-function marketMedian(items, minimum = 5) {
-  const first = (items || []).find(item => item.price?.value != null &&
-    Number.isFinite(Number(item.price.value)) && item.price?.currency);
-  if (!first) return { value: null, min: null, max: null, currency: null, sampleSize: 0,
-    minimumSampleSize: minimum, status: 'no-data', checkedAt: new Date().toISOString() };
-  const prices = items.filter(item => item.price?.value != null && item.price.currency === first.price.currency)
-    .map(item => Number(item.price.value)).filter(value => Number.isFinite(value) && value > 0).sort((a, b) => a - b);
-  const enough = prices.length >= minimum;
-  const middle = Math.floor(prices.length / 2);
-  const median = enough ? (prices.length % 2 ? prices[middle] : (prices[middle - 1] + prices[middle]) / 2) : null;
-  return { value: median == null ? null : median.toFixed(2),
-    min: prices.length ? prices[0].toFixed(2) : null,
-    max: prices.length ? prices[prices.length - 1].toFixed(2) : null,
-    currency: first.price.currency, sampleSize: prices.length, minimumSampleSize: minimum,
-    status: enough ? 'ready' : 'insufficient-sample', checkedAt: new Date().toISOString() };
+function marketMedian(items, minimum = MIN_MARKET_SAMPLE) {
+  const currency = (items || []).find(item => validMarketPrice(item,item.price?.currency))?.price?.currency || null;
+  return medianSummary(items,currency,minimum);
 }
 
 async function searchItems({ query, market, categoryId, condition, minPrice, maxPrice, sort = 'BEST_MATCH', limit = 12 }) {
@@ -430,6 +419,7 @@ function resolveTcgCardNumber(identity, title) {
   const current = String(identity?.number || '').trim().match(/^(\d{1,4})(?:\s*\/\s*(\d{1,4}))?$/);
   const titleNumbers = [...String(title || '').matchAll(/\b(\d{1,4})\s*\/\s*(\d{1,4})\b/g)];
   if (!current) {
+    if (String(identity?.number || '').trim()) return identity;
     const unique = [...new Set(titleNumbers.map(match => Number(match[1]) + '/' + Number(match[2])))];
     if (unique.length === 1) identity.number = unique[0];
     return identity;
@@ -449,7 +439,7 @@ function strictCardIdentity(item, fallbackCategoryId = '') {
     set: aspectExact(aspects, [/^set$/i, /^set name$/i, /^expansion$/i]),
     number: aspectExact(aspects, [/^card number$/i]),
     language: aspectExact(aspects, [/^language$/i]),
-    variant: aspectExact(aspects, [/^variant$/i, /^parallel$/i, /^variety$/i, /^features$/i, /^print$/i]),
+    variant: aspectExact(aspects, [/^variant$/i, /^parallel$/i, /^variety$/i, /^print$/i, /^finish$/i, /^features$/i]),
     categoryId: String(item?.categoryId || fallbackCategoryId || ''),
     gradingStatus: (item?.grading || extractSellerDeclaredGrading(item?.title, aspects, item?.condition)).status || 'Not specified',
     grader: (item?.grading || extractSellerDeclaredGrading(item?.title, aspects, item?.condition)).company || '',
@@ -458,6 +448,11 @@ function strictCardIdentity(item, fallbackCategoryId = '') {
     cardCondition: cardConditionExact(item?.conditionDescriptors),
   };
   if (!identity.variant) identity.variant = variantFromListingTitle(item, identity);
+  // Preserve significant print cues from listing titles even when aspects only say 'Holo'.
+  if (identity.variant) {
+    const specials = [...new Set((String(item?.title || '').match(/\b(?:asia(?:n)? gym|gym promo|reverse holo(?:foil)?|(?:first|1st) edition|shadowless|prerelease|staff stamped|stamped|error card|misprint)\b/gi) || []).map(x=>x.toLowerCase()))];
+    for(const special of specials) if(!identity.variant.toLowerCase().includes(special)) identity.variant += ', '+special;
+  }
   return resolveTcgCardNumber(identity, item?.title);
 }
 
@@ -465,12 +460,12 @@ function strictIdentityMissing(identity) {
   return [
     ['cardName', 'Card name'], ['set', 'Set / expansion'], ['number', 'Card number'],
     ['language', 'Language'], ['variant', 'Variant / print'], ['categoryId', 'Card category'],
-  ].filter(([key]) => !String(identity[key] || '').trim()).map(([, label]) => label);
+  ].filter(([key]) => !String(identity[key] || '').trim() || /^(?:unknown|unspecified|not specified|not applicable|n\/?a|none|other|-)$/i.test(String(identity[key]).trim())).map(([, label]) => label);
 }
 
 function strictIdentityMatches(target, candidate) {
   for (const key of ['cardName', 'set', 'number', 'language', 'variant', 'categoryId']) {
-    if (!target[key] || !candidate[key] || exactNormalize(target[key]) !== exactNormalize(candidate[key])) return false;
+    if (!target[key] || !candidate[key] || (key === 'variant' ? cardVariantKey(target) !== cardVariantKey(candidate) : identityField(key,target[key]) !== identityField(key,candidate[key]))) return false;
   }
   return true;
 }
@@ -531,22 +526,6 @@ function exactPhraseInTitle(title, value) {
   return (' ' + source + ' ').includes(' ' + phrase + ' ');
 }
 
-function medianSummary(items, currency, minimum = 1) {
-  const valid = (items || []).filter(item => item?.price?.currency === currency &&
-    item?.price?.value != null && Number.isFinite(Number(item.price.value)));
-  const prices = valid.map(item => Number(item.price.value)).sort((a, b) => a - b);
-  const middle = Math.floor(prices.length / 2);
-  const enough = prices.length >= minimum;
-  return {
-    value: enough ? (prices.length % 2 ? prices[middle] : (prices[middle - 1] + prices[middle]) / 2).toFixed(2) : null,
-    min: prices.length ? prices[0].toFixed(2) : null,
-    max: prices.length ? prices[prices.length - 1].toFixed(2) : null,
-    currency, sampleSize: prices.length, minimumSampleSize: minimum,
-    status: enough ? 'ready' : 'insufficient-sample',
-    checkedAt: new Date().toISOString(),
-  };
-}
-
 async function exactCardMarketSearch(params, options = {}) {
   const market = params.get('market') || 'EBAY_US';
   if (!marketIds.has(market)) throw new ApiError(400, 'Unsupported marketplace.');
@@ -583,7 +562,7 @@ async function exactCardMarketSearch(params, options = {}) {
     [identity.cardName, identity.set, identity.number, grader, grade].join(' ').slice(0, 120),
     [identity.cardName, identity.set, grader, grade].join(' ').slice(0, 120),
     [identity.cardName, identity.number, grader, grade].join(' ').slice(0, 120),
-  ] : [query];
+  ] : [query, [identity.cardName, identity.set, identity.number, identity.language].join(' ').slice(0,120), [identity.cardName, identity.number].join(' ').slice(0,120)];
   const seenQueries = new Set();
   const seen = new Set();
   const excludedIds = new Set([
@@ -594,8 +573,8 @@ async function exactCardMarketSearch(params, options = {}) {
   const activeMatches = [];
   let structuredMatches = 0, titleMatches = 0;
   for (const searchQuery of queryVariants) {
-    // Stop after the first query variant that finds verified matches.
-    if (activeMatches.length) break;
+    // Seek at least ten exact samples, within the bounded query variants.
+    if (activeMatches.length >= 10) break;
     const normalizedQuery = searchQuery.toLowerCase().replace(/\s+/g, ' ').trim();
     if (!normalizedQuery || seenQueries.has(normalizedQuery) || activeMatches.length >= 50) continue;
     seenQueries.add(normalizedQuery);
@@ -608,8 +587,7 @@ async function exactCardMarketSearch(params, options = {}) {
         if (bundlePattern.test(candidate.title || '')) continue;
         if (!candidate.id || excludedIds.has(String(candidate.id)) || seen.has(candidate.id)) continue;
         seen.add(candidate.id);
-        if (group === 'graded' &&
-            !titleSupportsGradedCard(identity, null, candidate.title, grader, grade)) continue;
+
         try {
           const detail = await listing({ id: candidate.id, market, browseId: candidate.browseId, includeVehicles: false });
           const candidateIdentity = strictCardIdentity(detail, categoryId);
@@ -618,7 +596,6 @@ async function exactCardMarketSearch(params, options = {}) {
             if (candidateIdentity.gradingStatus !== 'Graded' || candidateIdentity.grader.toUpperCase() !== grader ||
                 exactNormalize(candidateIdentity.grade) !== exactNormalize(grade)) continue;
             if (strictIdentityMatches(identity, candidateIdentity)) matchType = 'structured';
-            else if (titleSupportsGradedCard(identity, candidateIdentity, detail.title, grader, grade)) matchType = 'title';
             else continue;
           } else {
             if (!strictIdentityMatches(identity, candidateIdentity) ||
@@ -626,7 +603,7 @@ async function exactCardMarketSearch(params, options = {}) {
                 exactNormalize(candidateIdentity.cardCondition) !== exactNormalize(rawCondition)) continue;
             matchType = 'structured';
           }
-          if (detail.price?.currency !== currency || !Number.isFinite(Number(detail.price?.value))) continue;
+          if (!validMarketPrice(detail,currency)) continue;
           if (activeMatches.length >= 50) continue;
           if (matchType === 'structured') structuredMatches++;
           else if (matchType === 'title') titleMatches++;
@@ -638,12 +615,12 @@ async function exactCardMarketSearch(params, options = {}) {
     });
     await Promise.all(workers);
   }
-  const active = medianSummary(activeMatches, currency, 1);
+  const active = medianSummary(activeMatches, currency);
   return {
-    ready: true,
-    matchingMethod: titleMatches ? 'structured-and-title-verified' : 'structured-exact-match',
+    ready: active.status === 'ready',
+    matchingMethod: 'structured-exact-match',
     marketSource: 'active-listings',
-    minimumSampleSize: 1,
+    minimumSampleSize: MIN_MARKET_SAMPLE,
     identity, gradeGroup: group, grader, grade, rawCondition,
     active: { available: true, items: activeMatches, median: active,
       structuredMatches, titleMatches },
@@ -731,7 +708,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
         if (!identity.cardCondition) continue;
       } else continue;
       const currency = String(detail.price?.currency || '').toUpperCase();
-      if (!currency || !Number.isFinite(Number(detail.price?.value)) || Number(detail.price.value) <= 0) continue;
+      if (!currency || !validMarketPrice(detail,currency)) continue;
       verified.push({ candidate, detail, identity, currency });
     }
   });
@@ -747,22 +724,17 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
   if (!cacheEntry || cacheEntry.expires <= Date.now()) {
     cacheEntry = { groups: new Map(), expires: Date.now() + 300000 };
   }
+  const checkedCandidateIds = new Set(candidates.map(listingKey));
+  for (const oldGroup of cacheEntry.groups.values()) for(const id of checkedCandidateIds) oldGroup.records.delete(id);
   for (const record of verified) {
     const identity = record.identity;
-    const key = JSON.stringify([
-      exactNormalize(identity.cardName), exactNormalize(identity.set),
-      exactNormalize(identity.number), exactNormalize(identity.language || 'Unspecified'),
-      exactNormalize(identity.variant || 'Unspecified'), exactNormalize(identity.categoryId),
-      exactNormalize(identity.gradingStatus), exactNormalize(identity.grader),
-      exactNormalize(identity.grade), exactNormalize(identity.cardCondition),
-      record.currency,
-    ]);
+    const key = marketIdentityKey(identity,record.currency);
     let group = cacheEntry.groups.get(key);
     if (!group) {
       group = { identity, currency: record.currency, records: new Map() };
       cacheEntry.groups.set(key, group);
     }
-    group.records.set(listingKey(record.candidate), record);
+    group.records.set(listingKey(record.candidate), {...record, checkedAt:Date.now()});
   }
   cacheEntry.expires = Date.now() + 300000;
   if (!tcgMarketCache.has(cacheId) && tcgMarketCache.size >= 100) {
@@ -773,14 +745,16 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
   const byItem = Object.create(null);
   const groups = [];
   const comparisonItemIds = [];
-  for (const cachedGroup of cacheEntry.groups.values()) {
+  for (const [groupKey,cachedGroup] of cacheEntry.groups) {
+    for (const [id,record] of cachedGroup.records) if(Date.now() - record.checkedAt > 300000) cachedGroup.records.delete(id);
+    if (!cachedGroup.records.size) { cacheEntry.groups.delete(groupKey); continue; }
     const group = {
       ...cachedGroup,
       records: [...cachedGroup.records.values()],
     };
-    const activeItems = group.records.map(record => record.detail);
-    const median = medianSummary(activeItems, group.currency, 1);
-    if (!median.value) continue;
+    const activeItems = group.records.map(record => ({...record.detail, browseId:listingKey(record.candidate)}));
+    const priceStats = groupPriceStats(activeItems, group.currency);
+    const median = priceStats.median;
     const identity = group.identity;
     const gradeLabel = identity.gradingStatus === 'Graded'
       ? String(identity.grader).toUpperCase() + ' ' + identity.grade
@@ -791,13 +765,13 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       identity.variant || 'Variant unspecified', gradeLabel,
     ].filter(Boolean).join(' · ');
     const comparison = {
-      status: 'ready', primarySource: 'active', median,
+      status: median.status, primarySource: 'active', median,
       active: {
         available: true, median, sampleSize: median.sampleSize,
-        minimumSampleSize: 1, min: median.min, max: median.max,
+        minimumSampleSize: MIN_MARKET_SAMPLE, min: median.min, max: median.max,
         currency: group.currency,
       },
-      sampleSize: median.sampleSize, minimumSampleSize: 1,
+      sampleSize: median.sampleSize, minimumSampleSize: MIN_MARKET_SAMPLE,
       min: median.min, max: median.max, currency: group.currency,
       identityLabel,
     };
@@ -807,11 +781,11 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       if (!id) continue;
       itemIds.push(id);
       comparisonItemIds.push(id);
-      byItem[id] = comparison;
+      byItem[id] = {...comparison, peerMedian:priceStats.peerMedians[id] || null, peerCount:priceStats.peerCount, peerConfidence:priceStats.peerConfidence};
 
     }
     groups.push({
-      identityLabel, median, sampleSize: median.sampleSize,
+      identityLabel, median, sampleSize: median.sampleSize, peerMedians:priceStats.peerMedians, peerCount:priceStats.peerCount, peerConfidence:priceStats.peerConfidence,
       currency: group.currency, itemIds,
     });
   }
@@ -821,16 +795,17 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
   const singleGroup = groups.length === 1 ? groups[0] : null;
   const totalSample = groups.reduce((sum, group) => sum + group.sampleSize, 0);
   const reason = groups.length
-    ? null
+    ? (groups.some(group=>group.median.status==='ready') ? null : 'ข้อมูลราคาประกาศขายที่ตรงรุ่นยังไม่ถึง 5 รายการต่อกลุ่ม')
     : uniqueDisplayIds.length
       ? 'พบรายการที่ตรงชื่อและเกรด แต่ข้อมูลชื่อการ์ด ชุด หรือหมายเลขการ์ดยังไม่ครบ จึงไม่รวมราคาเพื่อป้องกันราคากลางผิดรุ่น'
       : 'ไม่พบรายการที่ตรงกับชื่อการ์ดและเกรดที่ค้นหา';
 
   return {
-    ready: groups.length > 0,
+    checkedAt: Date.now(),
+    ready: groups.some(group=>group.median.status==='ready'),
     matchingMethod: 'exact-query-and-card-identity-groups',
     marketSource: 'active-listings',
-    minimumSampleSize: 1,
+    minimumSampleSize: MIN_MARKET_SAMPLE,
     identity: suppliedTarget && singleGroup ? suppliedTarget : null,
     identityLabel: singleGroup?.identityLabel || null,
     gradeGroup: singleGroup ? (singleGroup.median ? 'verified' : '') : 'multiple',
@@ -838,7 +813,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       available: true,
       median: singleGroup?.median || null,
       sampleSize: totalSample,
-      minimumSampleSize: 1,
+      minimumSampleSize: MIN_MARKET_SAMPLE,
       groups,
     },
     groups,
@@ -964,7 +939,7 @@ if (process.argv.includes('--check-token')) {
           data.items = candidateItems.filter(item => displayIds.has(listingKey(item))).map(item => ({
             ...item,
             marketComparison: cardMarkets.byItem?.[listingKey(item)] ||
-              { status: 'identity-incomplete' },
+              { status: (item.buyingOptions||[]).includes('AUCTION') ? 'excluded' : 'identity-incomplete' },
           }));
           // Scan full candidate batches even when the visible page needs only one more hit.
           // Resume at the first matching item not returned, so no listing is skipped.
@@ -996,7 +971,7 @@ if (process.argv.includes('--check-token')) {
             sort: params.get('sort') || 'BEST_MATCH',
             limit: 50,
           });
-          data.marketMedian = marketMedian(sample.items, 5);
+          data.marketMedian = {...marketMedian(sample.items, 5), scope:'keyword-sample'};
           data.marketStats = {
             ready: Boolean(data.marketMedian.value),
             type: 'keyword-active-listings',
