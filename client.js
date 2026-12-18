@@ -1434,7 +1434,7 @@ function setupResearch() {
     }
     if (minPriceInput.value) params.set('minPrice', minPriceInput.value);
     if (maxPriceInput.value) params.set('maxPrice', maxPriceInput.value);
-    return { params, image, offsets: [0], pages: new Map(), pendingPages: new Map(), page: 0, cap: Number(maxResults.select.value), limit: Number(perPage.select.value) };
+    return { params, image, offsets: [0], pages: new Map(), pendingPages: new Map(), page: 0, cap: Number(maxResults.select.value), limit: Number(perPage.select.value), autoScan: { running: false, cancelled: false, pagesScanned: 0, itemsFound: 0, error: '' } };
   }
   function isSubconditionSearch(state) {
     return ['grader','grade','cardCondition'].some(kind => state.params.has(kind));
@@ -1517,6 +1517,75 @@ function setupResearch() {
     try { return await work; } finally { state.pendingPages.delete(pageIndex); }
   }
   async function load(state, pageIndex, version) {
+  function renderAutoScanControls(state, pageIndex, data, version) {
+    const scan = state.autoScan || (state.autoScan = { running:false, cancelled:false, pagesScanned:0, itemsFound:0, error:'' });
+    if (data.nextOffset == null && !scan.running && !scan.error) return;
+    const wrap = element('div', '', 'research-note tcg-auto-scan');
+    const statusText = scan.running
+      ? 'กำลังสแกนหน้าถัดไปอัตโนมัติ · ตรวจแล้ว ' + scan.pagesScanned + ' หน้า · พบเพิ่ม ' + scan.itemsFound + ' รายการ'
+      : scan.cancelled
+        ? 'หยุดการสแกนอัตโนมัติแล้ว · ตรวจแล้ว ' + scan.pagesScanned + ' หน้า'
+        : scan.error
+          ? 'การสแกนอัตโนมัติหยุด: ' + scan.error
+          : 'ยังมีหน้าผลค้นหาที่ยังไม่ได้ตรวจสอบ';
+    wrap.append(element('span', statusText, 'research-loading-label'));
+    if (scan.running) {
+      const cancel = element('button', 'หยุดสแกน', 'research-button');
+      cancel.type = 'button';
+      cancel.addEventListener('click', () => {
+        scan.cancelled = true;
+        cancel.disabled = true;
+        cancel.textContent = 'กำลังหยุด…';
+      });
+      wrap.append(cancel);
+    } else if (data.nextOffset != null || scan.cancelled || scan.error) {
+      const start = element('button', scan.cancelled || scan.error ? 'สแกนต่อจากหน้าที่ค้าง' : 'สแกนหน้าที่เหลืออัตโนมัติ', 'research-button');
+      start.type = 'button';
+      start.addEventListener('click', () => scanAllTcgPages(state, version));
+      wrap.append(start);
+    }
+    result.append(wrap);
+  }
+  async function scanAllTcgPages(state, version) {
+    if (state.autoScan?.running || version !== requestVersion) return;
+    const scan = state.autoScan || (state.autoScan = {});
+    scan.running = true;
+    scan.cancelled = false;
+    scan.error = '';
+    scan.pagesScanned = scan.pagesScanned || 0;
+    scan.itemsFound = scan.itemsFound || 0;
+    let pageIndex = 0;
+    while (state.pages.has(pageIndex)) pageIndex++;
+    const maxPages = 150; // Browse offsets are capped at 10,000; this bounds worst-case scanning.
+    try {
+      while (!scan.cancelled && version === requestVersion && pageIndex < maxPages &&
+             state.offsets[pageIndex] != null && pageIndex * state.limit < state.cap) {
+        const page = await getPage(state, pageIndex);
+        if (version !== requestVersion) break;
+        scan.pagesScanned++;
+        scan.itemsFound += (page.items || []).length;
+        if (page.marketStats?.identity || Array.isArray(page.marketStats?.groups)) {
+          if (!state.marketStats || (page.marketStats.checkedAt || 0) >= (state.marketStats.checkedAt || 0))
+            state.marketStats = page.marketStats;
+        }
+        if (page.nextOffset == null) break;
+        pageIndex++;
+        // Keep requests sequential and give eBay/Render a small breathing interval.
+        await new Promise(resolve => setTimeout(resolve, 300));
+      }
+      if (pageIndex >= maxPages && state.offsets[pageIndex] != null)
+        scan.error = 'ถึงขีดจำกัดความปลอดภัย 150 หน้าแล้ว';
+    } catch (error) {
+      scan.error = error?.message || 'ไม่สามารถโหลดหน้าถัดไปได้';
+    } finally {
+      scan.running = false;
+      if (version === requestVersion) {
+        if (!scan.cancelled && !scan.error) scan.completed = state.offsets[pageIndex] == null || state.pages.get(pageIndex - 1)?.nextOffset == null;
+        await load(state, state.page, version);
+      }
+    }
+  }
+
     const data = await getPage(state, pageIndex);
     if (version !== requestVersion) return;
     state.page = pageIndex;
@@ -1603,6 +1672,7 @@ function setupResearch() {
     if (state.params.get('researchMode') === 'tcg' && data.nextOffset != null && items.length < state.limit) result.append(element('p', 'More candidates remain. Continue to the next page to scan further; API usage is limited per page.', 'research-note'));
     if (data.detailFailures) result.append(element('p', 'Some listing details could not be checked. Results may be incomplete.', 'research-note'));
     result.append(makePagination(state, pageIndex, data, items));
+    if (state.params.get('researchMode') === 'tcg') renderAutoScanControls(state, pageIndex, data, version);
     if (isSubconditionSearch(state) && state.params.get('researchMode') !== 'tcg')
       prefetchPages(state, pageIndex, version);
     status.textContent = '';
