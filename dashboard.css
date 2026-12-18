@@ -824,3 +824,21 @@ body.feature-mode .feature-search-link:focus-visible{outline-color:#fff!importan
 }
 @media(max-width:360px){#search-panel .research-settings,.research-pagination .research-settings{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.pf-search-feedback[data-loading] #status::before{animation:none}}
+
+/* Keep the five product tools visible in two balanced rows on phones. */
+#search-panel .research-advanced .research-field select{
+  min-height:38px;padding:6px 9px;border:1px solid #798590;border-radius:5px;font-size:14px
+}
+@media(max-width:700px){
+  body:not(.feature-mode) .feature-tabs{
+    display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;grid-auto-flow:row!important;
+    grid-auto-columns:auto!important;overflow:visible!important
+  }
+  body:not(.feature-mode) .feature-tabs .feature-tab{
+    grid-column:span 2;min-height:64px!important;padding:6px 4px;gap:4px;white-space:normal;text-align:center
+  }
+  body:not(.feature-mode) .feature-tabs .feature-tab:nth-child(n+4){grid-column:span 3}
+  body:not(.feature-mode) .feature-tab>span{width:30px;height:30px;font-size:18px}
+  body:not(.feature-mode) .feature-tab strong{font-size:12px;line-height:1.3}
+  #search-panel .research-advanced .research-field select{min-height:44px}
+}
