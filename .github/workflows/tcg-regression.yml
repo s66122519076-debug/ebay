@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - audit/tcg-search-identity-guard
+      - feature/tcg-auto-scan-pages
   workflow_dispatch:
 
 jobs:
@@ -16,5 +17,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check client JavaScript syntax
+        run: node --check client.js
       - name: Run automated tests
         run: npm test
