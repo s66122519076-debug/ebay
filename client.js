@@ -1758,7 +1758,8 @@ function setupResearch() {
       const deadline=AbortSignal.timeout(90000);
       const pageSignal=state.signal?AbortSignal.any([state.signal,deadline]):deadline;
       // Fill the user-facing page using multiple upstream batches, bounded to protect API quota.
-      const maxBatches = isTcg ? 6 : Number.POSITIVE_INFINITY;
+      // Keep scanning filtered TCG candidates until the visible page is full, the upstream search is exhausted, or the API-call budget is reached. The old six-batch cap split a small set of exact matches across multiple UI pages.
+      const maxBatches = isTcg ? 36 : Number.POSITIVE_INFINITY;
       do {
         batchCount++;
         const params = new URLSearchParams(state.params);
