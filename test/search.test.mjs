@@ -54,6 +54,32 @@ test('ordinary products pagination remains unchanged',async()=>{
  const data=await api.search(new URL('http://localhost/api/research?q=brake+pads&limit=12&cap=12'));
  assert.equal(data.items.length,12);assert.equal(data.total,100);assert.equal(data.nextOffset,null);
 });
+
+test('TCG condition filters reuse complete search-summary descriptors without item-detail calls',async()=>{
+ let detailCalls=0;
+ const api=createResearch({
+  browseGet:async path=>{
+   if(path.includes('get_item_condition_policies')) return {itemConditionPolicies:[{categoryId:'183454',itemConditions:[{conditionId:'2750',conditionDescriptors:[
+    {conditionDescriptorName:'Professional Grader',conditionDescriptorId:'27501',conditionDescriptorValues:[{conditionDescriptorValueId:'275010',conditionDescriptorValueName:'PSA'}]},
+    {conditionDescriptorName:'Grade',conditionDescriptorId:'27502',conditionDescriptorValues:[{conditionDescriptorValueId:'275020',conditionDescriptorValueName:'10'}]}
+   ]}]}]};
+   if(path.includes('/item/')) {detailCalls++;throw new Error('summary should avoid details');}
+   return {total:12,itemSummaries:Array.from({length:12},(_,i)=>({
+    itemId:'v1|'+(100000000+i)+'|0',legacyItemId:String(100000000+i),
+    title:'Radiant Charizard 020/159 PSA 10',localizedAspects:[{name:'Card name',value:['Radiant Charizard']}],
+    conditionDescriptors:[
+     {name:'Professional Grader',values:[{content:'PSA'}]},
+     {name:'Grade',values:[{content:'10'}]}
+    ]
+   }))};
+  },
+  shapeSummary:x=>x,ApiError:Error,marketIds:new Set(['EBAY_US'])
+ });
+ const url=new URL('http://localhost/api/research?q=Radiant+Charizard&researchMode=tcg&market=EBAY_US&categoryId=183454&tcg=2750&grader=275010&grade=275020&limit=12');
+ const data=await api.search(url);
+ assert.equal(data.items.length,12);
+ assert.equal(detailCalls,0);
+});
 // Execute the actual browser pagination function using a mocked backend (no live quota).
 const client=readFileSync(new URL('../client.js',import.meta.url),'utf8');
 const code=client.slice(client.indexOf('  async function getPage(state, pageIndex)'),client.indexOf('  async function load(state, pageIndex'));
