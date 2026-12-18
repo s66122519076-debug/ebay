@@ -63,9 +63,23 @@ export function matchesTcgListing(item, identity, parsed) {
   const knownNumber = normalize(identity?.number).match(/^[a-z]*(\d{1,5})(?:\s*\/|$)/)?.[1];
   if (bare.length && knownNumber && bare.some(w=>Number(w)!==Number(knownNumber))) return false;
   if (!matchesWords(parsed.tokens,fields)) return false;
-  const nameWords = words(identity?.cardName).filter(w=>!nameModifiers.has(w));
+  const nameWords = words(identity?.cardName);
   const metadata = new Set(words([identity?.set,identity?.number,identity?.language,identity?.variant,identity?.cardCondition].filter(Boolean).join(' ')));
   const nameQuery = parsed.tokens.filter(w=>!metadata.has(w)&&!nameModifiers.has(w)&&!/\d/.test(w));
+  // A broad character query may match multiple prints, but every explicit
+  // non-modifier name term must be represented by the card identity or title.
+  if (nameQuery.length && !matchesWords(nameQuery, [identity?.cardName, title].filter(Boolean).join(' '))) return false;
+  // Print/form modifiers (EX, GX, VMAX, Radiant, etc.) are meaningful when
+  // explicitly requested. Reject a conflicting structured card name/variant.
+  const requestedModifiers = parsed.tokens.filter(w=>nameModifiers.has(w));
+  if (requestedModifiers.length) {
+    const identityPrint = words([identity?.cardName, identity?.variant].filter(Boolean).join(' '));
+    const titlePrint = words(title);
+    for (const modifier of requestedModifiers) {
+      if (identityPrint.length && !identityPrint.includes(modifier)) return false;
+      if (titlePrint.length && !titlePrint.includes(modifier)) return false;
+    }
+  }
   // Reject a conflicting structured card name, but allow broad names (Charizard -> Radiant Charizard).
   if (nameWords.length && nameQuery.length && !nameWords.some(w=>nameQuery.includes(w))) return false;
   // When eBay supplies a complete structured identity, every meaningful search
