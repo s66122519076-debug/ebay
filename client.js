@@ -636,8 +636,116 @@ function cardResearchLink(item) {
   return link;
 }
 
+function quotaResetTime(value) {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('th-TH', {
+    timeZone: 'Asia/Bangkok', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
+  }).format(date) + ' น. (เวลาไทย)' : '';
+}
+function setupQuotaMonitor() {
+  const panel = document.querySelector('#search-panel');
+  if (!panel) return;
+  const wrap = element('section', '', 'pf-quota-monitor');
+  wrap.setAttribute('aria-label', 'API Usage Monitor');
+  const top = element('div','','pf-quota-top');
+  const heading = element('strong','API Usage · eBay Browse');
+  const value = element('span','Checking…','pf-quota-value');
+  const refresh = element('button','Refresh','pf-quota-refresh');
+  refresh.type = 'button';
+  const track = element('div','','pf-quota-track');
+  const bar = element('div','','pf-quota-bar');
+  track.append(bar);
+  const details = element('div','','pf-quota-details');
+  details.setAttribute('aria-live','polite');
+  top.append(heading,value,refresh);
+  wrap.append(top,track,details);
+  panel.append(wrap);
+  const style = element('style', `
+    .pf-quota-monitor{margin-top:16px;padding:12px 14px;border:1px solid #8a939d55;border-radius:8px;background:#23292e55;color:#f0f3f5;font-size:12px}
+    .pf-quota-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .pf-quota-top strong{font-size:13px}.pf-quota-value{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:700}
+    .pf-quota-refresh{background:transparent!important;border:1px solid #a4abb455!important;border-radius:5px;padding:4px 9px!important;color:inherit!important;font-size:11px!important;cursor:pointer}
+    .pf-quota-track{height:5px;background:#919aa544;border-radius:6px;overflow:hidden;margin:9px 0}
+    .pf-quota-bar{height:100%;width:0;background:#a4d143;border-radius:6px}.pf-quota-monitor[data-level=warning] .pf-quota-bar{background:#f1b54c}
+    .pf-quota-monitor[data-level=exhausted] .pf-quota-bar{background:#f16b70}
+    .pf-quota-details{line-height:1.5;color:#e0e5eb;overflow-wrap:anywhere}
+    @media(max-width:480px){.pf-quota-monitor{padding:10px}.pf-quota-value{margin-left:0}.pf-quota-top strong{flex-basis:100%}}
+  `);
+  document.head.append(style);
+  let pending;
+  async function update() {
+    if (pending) return pending;
+    refresh.disabled = true;
+    pending = (async () => {
+      try {
+        const response = await fetch('/api/quota',{cache:'no-store'});
+        if (!response.ok) throw Error('Unavailable');
+        const quota = await response.json();
+        if (quota.source !== 'ebay-analytics' || !(quota.limit > 0)) throw Error('Unavailable');
+        const level = quota.remaining === 0 ? 'exhausted' : quota.remaining <= quota.limit * .2 ? 'warning' : 'normal';
+        wrap.dataset.level = level;
+        bar.style.width = Math.min(100, Math.max(0, 100 * (quota.limit - quota.remaining) / quota.limit)) + '%';
+        value.textContent = (quota.estimated ? '≈ ' : '') + quota.count.toLocaleString() + ' / ' + quota.limit.toLocaleString();
+        const label = level === 'exhausted' ? 'Daily limit reached' : level === 'warning' ? 'Quota warning' : 'Remaining';
+        details.textContent = label + ' · ' + quota.remaining.toLocaleString() + ' calls remaining · Reset: ' + quotaResetTime(quota.resetAt) + (quota.stale ? ' · Last known data' : quota.estimated ? ' · Includes local calls since check' : '');
+      } catch {
+        wrap.dataset.level = 'unknown';
+        value.textContent = 'Unavailable';
+        bar.style.width = '0%';
+        details.textContent = 'Unable to verify quota with eBay. Search still uses rate-limit safeguards.';
+      } finally { refresh.disabled = false; pending = null; }
+    })();
+    return pending;
+  }
+  refresh.addEventListener('click', update);
+  window.addEventListener('pf-quota-refresh', update);
+  update();
+  setInterval(() => { if (!document.hidden && !panel.hidden && panel.getClientRects().length) update(); },60000);
+}
+
+// Keep only recent completed first pages in this browser. No cross-query
+// fallback, no image uploads, no stale results mixed into live pages.
+const RESEARCH_CACHE_KEY = 'pf-research-snapshots-v1';
+const RESEARCH_CACHE_MAX_AGE = 2 * 60 * 60 * 1000;
+function researchCacheKey(state) {
+  if (state.image) return null;
+  const params = new URLSearchParams(state.params);
+  params.sort();
+  return params.toString();
+}
+function readResearchSnapshot(state) {
+  const key = researchCacheKey(state);
+  if (!key) return null;
+  try {
+    const list = JSON.parse(localStorage.getItem(RESEARCH_CACHE_KEY) || '[]');
+    const record = list.find(entry => entry.key === key && Date.now() - entry.time >= 0 && Date.now() - entry.time <= RESEARCH_CACHE_MAX_AGE);
+    if (!record || !Array.isArray(record.data?.items) || !record.data.items.length) return null;
+    return { ...record.data, cachedAt: record.time, nextOffset: null, total: null };
+  } catch { return null; }
+}
+function saveResearchSnapshot(state, data) {
+  const key = researchCacheKey(state);
+  if (!key || !Array.isArray(data.items) || data.detailFailures || data.cachedAt) return;
+  try {
+    const list = JSON.parse(localStorage.getItem(RESEARCH_CACHE_KEY) || '[]');
+    if (!data.items.length) {
+      localStorage.setItem(RESEARCH_CACHE_KEY, JSON.stringify(list.filter(e=>e.key !== key)));
+      return;
+    }
+    const entry = {key,time:Date.now(),data};
+    if (JSON.stringify(entry).length > 250000) return;
+    const next = [entry,...list.filter(e=>e.key !== key && Date.now() - e.time <= RESEARCH_CACHE_MAX_AGE)].slice(0,8);
+    localStorage.setItem(RESEARCH_CACHE_KEY, JSON.stringify(next));
+  } catch {}
+}
+
 function apiErrorMessage(data, response) {
   const message = data?.error || 'Request failed. Please try again.';
+  if (response.status === 429) {
+    window.dispatchEvent(new Event('pf-quota-refresh'));
+    if (data?.code === 'EBAY_DAILY_QUOTA' && data.resetAt)
+      return message + ' · ' + quotaResetTime(data.resetAt);
+  }
   const seconds = Number(data?.retryAfter || response.headers.get('Retry-After'));
   return response.status === 429 && seconds > 0
     ? message + ' (ลองใหม่ได้ในประมาณ ' + seconds + ' วินาที)' : message;
@@ -1481,6 +1589,13 @@ function setupResearch() {
           }
         }
         if (!response.ok) {
+          if (!last && response.status === 429 && pageIndex === 0 && !state.image) {
+            const cached = readResearchSnapshot(state);
+            if (cached) {
+              state.pages.set(pageIndex, cached);
+              return cached;
+            }
+          }
           if (last && isTcg && (response.status === 429 || response.status === 503)) {
             failures++;
             break;
@@ -1509,6 +1624,7 @@ function setupResearch() {
       };
       // Never compare unlike products or card variants against one search median.
       state.pages.set(pageIndex, result);
+      if (pageIndex === 0 && !state.image) saveResearchSnapshot(state, result);
       if (cursor != null && previousCount + collected.length < state.cap)
         state.offsets[pageIndex+1] = cursor;
       return result;
@@ -1533,7 +1649,12 @@ function setupResearch() {
         if (group) item.marketComparison = { status: group.median.status, median: group.median, sampleSize: group.sampleSize, peerMedian: group.peerMedians?.[String(item.browseId || item.id)] || null, peerCount: group.peerCount, peerConfidence: group.peerConfidence };
       }
     }
-    result.replaceChildren(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
+    result.replaceChildren(element('div', (data.cachedAt ? 'CACHED RESULTS' : 'SEARCH RESULTS') + ' · ' + items.length + ' ITEMS', 'result-title'));
+    if (data.cachedAt) {
+      const note = element('p', 'ข้อมูลย้อนหลังจากการค้นหาเดิม · ' + quotaResetTime(data.cachedAt) + ' · ราคาและสถานะสินค้าอาจเปลี่ยนไปแล้ว ไม่ใช่ข้อมูลตลาดปัจจุบัน', 'research-note');
+      note.setAttribute('role','status');
+      result.append(note);
+    }
     const summary = element('div', '', 'market-summary');
     let comparisonMedian = data.marketMedian || null;
     let comparableIds = null;
@@ -1602,8 +1723,8 @@ function setupResearch() {
     }
     if (state.params.get('researchMode') === 'tcg' && data.nextOffset != null && items.length < state.limit) result.append(element('p', 'More candidates remain. Continue to the next page to scan further; API usage is limited per page.', 'research-note'));
     if (data.detailFailures) result.append(element('p', 'Some listing details could not be checked. Results may be incomplete.', 'research-note'));
-    result.append(makePagination(state, pageIndex, data, items));
-    if (isSubconditionSearch(state) && state.params.get('researchMode') !== 'tcg')
+    if (!data.cachedAt) result.append(makePagination(state, pageIndex, data, items));
+    if (!data.cachedAt && isSubconditionSearch(state) && state.params.get('researchMode') !== 'tcg')
       prefetchPages(state, pageIndex, version);
     status.textContent = '';
   }
@@ -1750,7 +1871,7 @@ function setupResearch() {
     await load(active, 0, version);
     if (version !== requestVersion || image) return;
     const index = Math.max(0, Math.min(Math.ceil(active.cap / active.limit) - 1, (Number.parseInt(new URLSearchParams(location.search).get('p'), 10) || 1) - 1));
-    if (index) await restorePage(window.history.state);
+    if (index && !active.pages.get(0)?.cachedAt) await restorePage(window.history.state);
     writePageEntry(active, active.page, true);
   }
   form.addEventListener('submit', async event => {
@@ -2507,4 +2628,5 @@ window.addEventListener('popstate', async event => {
     requestAnimationFrame(restoreNavigationScroll);
   }
 });
+setupQuotaMonitor();
 restoreSearchEntry();

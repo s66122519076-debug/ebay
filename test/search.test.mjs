@@ -60,7 +60,7 @@ const code=client.slice(client.indexOf('  async function getPage(state, pageInde
 function harness(batches,limit=12,cap=48) {
  let calls=0;
  const fetch=async url=>{const p=new URL(url,'https://test.invalid').searchParams;const batch=batches[calls++];assert.ok(batch,'unexpected API call');assert.equal(Number(p.get('offset')),batch.offset);if(batch.throw)throw new Error('network unavailable');return {ok:(batch.status??200)>=200&&(batch.status??200)<300,status:batch.status??200,json:async()=>({items:(batch.ids||[]).map(id=>({id:String(id)})),nextOffset:batch.next??null,total:null,error:batch.error})};};
- const getPage=vm.runInNewContext(code+'\ngetPage',{fetch,URLSearchParams,setTimeout:fn=>{fn();return 0;},apiErrorMessage:(data,response)=>data?.error||('HTTP '+response.status)});
+ const getPage=vm.runInNewContext(code+'\ngetPage',{fetch,URLSearchParams,setTimeout:fn=>{fn();return 0;},readResearchSnapshot:()=>null,saveResearchSnapshot:()=>{},apiErrorMessage:(data,response)=>data?.error||('HTTP '+response.status)});
  return {getPage,state:{params:new URLSearchParams({researchMode:'tcg'}),pages:new Map(),pendingPages:new Map(),offsets:[0],limit,cap},calls:()=>calls};
 }
 test('fills sparse page, skips empty batch and deduplicates listing IDs',async()=>{
@@ -204,4 +204,25 @@ test('exact card market searches all bounded query variants and includes more th
  assert.equal(result.active.items.length,80);
  assert.equal(result.active.median.sampleSize,80);
  assert.equal(result.active.median.value,'40.50');
+});
+
+test('browser snapshot persists across reload, matches full filters, expires and excludes images',()=>{
+ const storage=new Map();
+ let time=1000000;
+ const cacheCode=client.slice(client.indexOf('const RESEARCH_CACHE_KEY'),client.indexOf('function apiErrorMessage'));
+ const cache=()=>vm.runInNewContext(cacheCode+'\n({read:readResearchSnapshot,save:saveResearchSnapshot})',{
+  localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}, URLSearchParams,
+  Date:{now:()=>time}
+ });
+ const state={params:new URLSearchParams('q=Radiant+Charizard&grade=10&market=EBAY_US')};
+ cache().save(state,{items:[{id:'1'}],nextOffset:24,total:44});
+ const restored=cache().read(state);
+ assert.equal(restored.items[0].id,'1');assert.equal(restored.cachedAt,time);assert.equal(restored.nextOffset,null);
+ assert.equal(cache().read({params:new URLSearchParams('q=Radiant+Charizard&grade=9&market=EBAY_US')}),null);
+ assert.equal(cache().read({...state,image:'image'}),null);
+ time+=2*60*60*1000+1;
+ assert.equal(cache().read(state),null);
+ cache().save(state,{items:[{id:'1'}]});
+ cache().save(state,{items:[]});
+ assert.equal(cache().read(state),null);
 });

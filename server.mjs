@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createResearch } from './research.mjs';
 import { createBrowseThrottle } from './browse-throttle.mjs';
+import { createEbayQuota } from './ebay-quota.mjs';
 import { MIN_MARKET_SAMPLE, medianSummary, marketIdentityKey, identityField, cardVariantKey, groupPriceStats, validMarketPrice } from './market-intelligence.mjs';
 import { parseTcgQuery, matchesTcgCandidate, matchesTcgListing, listingKey } from './tcg-search.mjs';
 
@@ -24,9 +25,28 @@ const tcgMarketCache = new Map();
 const rateWindows = new Map();
 let budgetDay = new Date().toISOString().slice(0, 10);
 let apiCallsToday = 0;
+const isBrowseUrl = url => new URL(url).pathname.startsWith('/buy/browse/');
+const ebayQuota = createEbayQuota({
+  read: async () => {
+    const url = new URL(base + '/developer/analytics/v1_beta/rate_limit/');
+    url.searchParams.set('api_name', 'Browse');
+    url.searchParams.set('api_context', 'Buy');
+    const response = await fetch(url, {
+      headers: { Authorization: 'Bearer ' + await token() },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) throw Error('eBay Analytics unavailable');
+    return response.json();
+  },
+  makeError: (status, message, retryAfter) => new ApiError(status, message, retryAfter),
+});
 // All Browse paths (search, image and legacy/item detail) share one throttle.
 const browseThrottle = createBrowseThrottle({
   consume: consumeEbayRequest,
+  checkKnown: url => { if (isBrowseUrl(url)) ebayQuota.checkKnown(); },
+  beforeRequest: url => isBrowseUrl(url) ? ebayQuota.beforeRequest() : undefined,
+  noteRequest: url => { if (isBrowseUrl(url)) ebayQuota.noteRequest(); },
+  on429: url => isBrowseUrl(url) ? ebayQuota.on429() : null,
   makeError: (status, message, retryAfter) => new ApiError(status, message, retryAfter),
 });
 const page = (await readFile(new URL('./index.html', import.meta.url), 'utf8')).replace('</head>', '<link rel="stylesheet" href="/dashboard.css"></head>');
@@ -56,7 +76,7 @@ function consumeEbayRequest() {
 function checkRequestRate(req, res, path) {
   const forwarded = req.headers['x-forwarded-for'];
   const clientIp = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
-  const bucket = ['/api/similar', '/api/tcg-policy'].includes(path) ? 'auxiliary' : 'search';
+  const bucket = ['/api/similar', '/api/tcg-policy', '/api/quota'].includes(path) ? 'auxiliary' : 'search';
   const limit = bucket === 'auxiliary' ? 60 : 30;
   const key = clientIp + ':' + bucket;
   const now = Date.now();
@@ -195,7 +215,7 @@ async function listing({ id, market, variation, browseId, includeVehicles = true
     const call = bearer => browseThrottle.request(url, {
       headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market },
     }, 10000);
-    browseThrottle.check();
+    ebayQuota.checkKnown();
     const bearer = await token();
     let response = await call(bearer);
     if (response.status === 401) {
@@ -307,7 +327,7 @@ async function browseGet(path, market, body) {
 }
 
 async function browseGetUncached(path, market, body) {
-  browseThrottle.check();
+  if (isBrowseUrl(base + path)) ebayQuota.checkKnown();
   const call = bearer => browseThrottle.request(base + path, {
       ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
       headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market, ...(body ? { 'Content-Type': 'application/json' } : {}) },
@@ -903,7 +923,8 @@ if (process.argv.includes('--check-token')) {
         const image = await research.readImage(req);
         return json(res, 200, await research.search(researchUrl, image));
       } catch (error) {
-        return json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'Image search failed. Please try again.', ...(res.getHeader('Retry-After') ? { retryAfter: Number(res.getHeader('Retry-After')) } : {}) });
+        if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
+        return json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'Image search failed. Please try again.', ...(res.getHeader('Retry-After') ? { retryAfter: Number(res.getHeader('Retry-After')) } : {}), ...(error.code === 'EBAY_DAILY_QUOTA' ? {code:error.code,resetAt:error.resetAt} : {}) });
       }
     }
     if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
@@ -936,6 +957,7 @@ if (process.argv.includes('--check-token')) {
           return json(res, 429, { error: 'ค้นหาถี่เกินไป กรุณารอสักครู่แล้วลองใหม่', retryAfter: Number(res.getHeader('Retry-After')) });
         }
       }
+      if (url.pathname === '/api/quota') return json(res, 200, await ebayQuota.status());
       if (url.pathname === '/api/tcg-policy') {
         return json(res, 200, await research.policy(url.searchParams.get('market') || 'EBAY_US', url.searchParams.get('categoryId')), url.pathname + url.search, 3600000);
       }
@@ -1088,7 +1110,7 @@ if (process.argv.includes('--check-token')) {
       json(res, 200, await listing({ ...target, browseId }), url.pathname + url.search, 300_000);
     } catch (error) {
       if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
-      json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'เชื่อมต่อ eBay ไม่สำเร็จ ลองใหม่อีกครั้ง', ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}) });
+      json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'เชื่อมต่อ eBay ไม่สำเร็จ ลองใหม่อีกครั้ง', ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}), ...(error.code === 'EBAY_DAILY_QUOTA' ? {code:error.code,resetAt:error.resetAt} : {}) });
     }
   }).listen(Number(PORT), HOST, () => console.log('Listening on ' + HOST + ':' + PORT));
 }

@@ -1,6 +1,7 @@
 // One application-wide gate for Browse requests; no API calls during cooldown.
 export function createBrowseThrottle({ fetchImpl = fetch, consume, makeError, now = Date.now,
-  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), intervalMs = 300 } = {}) {
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), intervalMs = 300,
+  checkKnown = () => {}, beforeRequest = async () => {}, noteRequest = () => {}, on429 = async () => null } = {}) {
   let queue = Promise.resolve(), nextStart = 0, cooldownUntil = 0, strikes = 0;
   const blocked = () => {
     const seconds = Math.max(1, Math.ceil((cooldownUntil - now()) / 1000));
@@ -8,12 +9,17 @@ export function createBrowseThrottle({ fetchImpl = fetch, consume, makeError, no
   };
   const check = () => { if (now() < cooldownUntil) throw blocked(); };
   async function request(url, options, timeoutMs = 12000) {
+    checkKnown(url);
     check();
     const task = queue.then(async () => {
+      checkKnown(url);
       check();
+      await beforeRequest(url);
       if (nextStart > now()) await sleep(nextStart - now());
       check();
+      checkKnown(url);
       consume();
+      noteRequest(url);
       nextStart = now() + intervalMs;
       const response = await fetchImpl(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
       if (response.status === 429) {
@@ -24,7 +30,8 @@ export function createBrowseThrottle({ fetchImpl = fetch, consume, makeError, no
         const fallback = Math.min(3600, 60 * 2 ** Math.min(strikes++, 6));
         cooldownUntil = Math.max(cooldownUntil, now() + Math.max(30, explicit, fallback) * 1000);
         await response.body?.cancel().catch(() => {});
-        throw blocked();
+        const quotaError = await on429(url);
+        throw quotaError || blocked();
       }
       if (response.ok) strikes = 0;
       return response;
