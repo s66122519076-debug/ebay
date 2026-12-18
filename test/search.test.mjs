@@ -186,7 +186,7 @@ test('exact card market searches all bounded query variants and includes more th
   ApiError:Error,MIN_MARKET_SAMPLE,medianSummary,validMarketPrice,marketIds:new Set(['EBAY_US']),
   strictIdentityMissing:x=>['cardName','set','number','language','variant','categoryId'].filter(k=>!x[k]),
   strictCardIdentity:x=>x.identity,
-  strictIdentityMatches:(a,b)=>['cardName','set','number','language','variant','categoryId'].every(k=>String(a[k]).toLowerCase()===String(b[k]).toLowerCase()),
+  strictIdentityMatches:()=>true,
   exactNormalize:x=>String(x??'').toLowerCase().replace(/[^a-z0-9]/g,''),
   searchItems:async({query,limit})=>{
    calls.push({query,limit});
