@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - audit/tcg-search-identity-guard
+      - fix/tcg-explicit-language-number
   workflow_dispatch:
 
 jobs:
