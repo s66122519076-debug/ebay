@@ -292,6 +292,32 @@ test('mixed Radiant Charizard mock data: separate exact groups, report exclusion
 });
 
 
+test('TCG market groups accumulate matching listings across pagination requests',async()=>{
+ const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+ const source=server.slice(server.indexOf('async function exactActiveMedianForTcg('),server.indexOf('async function enrichListingMetrics('));
+ const identity={cardName:'Pikachu',set:'30th Celebration',number:'023/128',language:'English',variant:'Holo',categoryId:'183454',gradingStatus:'Ungraded',cardCondition:'Near mint'};
+ const entries=[1,2,3,4].map((id)=>({
+  id:String(id),browseId:'v1|'+id+'|0',title:'Pikachu 023/128 30th Celebration Holo',
+  price:{value:String(id),currency:'USD'},identity,detailVerified:true,
+ }));
+ const cache=new Map();
+ const run=vm.runInNewContext(source+'\nexactActiveMedianForTcg',{
+  URLSearchParams,parseTcgQuery,matchesTcgCandidate,matchesTcgListing,listingKey,
+  strictCardIdentity:item=>item.identity,strictIdentityMissing:x=>[],
+  parseTcgTargetIdentity:()=>null,listing:async({id})=>entries.find(x=>x.id===id),
+  exactNormalize:x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,''),
+  tcgMarketCache:cache,MIN_MARKET_SAMPLE,groupPriceStats,marketIdentityKey,validMarketPrice
+ });
+ const first=await run(entries.slice(0,2),'EBAY_US','183454','Pikachu 30th Celebration 023/128','',
+  'researchMode=tcg&market=EBAY_US&offset=0&take=12');
+ assert.equal(first.groups.length,1);
+ assert.equal(first.groups[0].sampleSize,2);
+ const second=await run(entries.slice(2),'EBAY_US','183454','Pikachu 30th Celebration 023/128','',
+  'researchMode=tcg&market=EBAY_US&offset=24&take=12');
+ assert.equal(second.groups.length,1);
+ assert.equal(second.groups[0].sampleSize,4);
+ assert.deepEqual([...second.groups[0].itemIds].sort(),entries.map(x=>x.browseId).sort());
+});
 test('actual Browse-call budget pauses sparse scans and preserves continuation',async()=>{
  const h=harness([{offset:0,ids:[1],next:24,calls:25},{offset:24,ids:[2],next:48,calls:25},{offset:48,ids:[3],next:null,calls:5}]);
  const first=await h.getPage(h.state,0);
