@@ -22,6 +22,16 @@ test('grader only and grade-specific constraints',()=>{
  assert.deepEqual(find('Radiant Charizard PSA10'),['4']);
  assert.deepEqual(find('Radiant Charizard 020/159 PSA 10'),['4']);
 });
+
+test('explicit English query rejects JPN title and conflicting labelled card number',()=>{
+ const query=parseTcgQuery('Radiant Charizard 020/159 English Holo PSA 10');
+ const identity={cardName:'Radiant Charizard',set:'Crown Zenith',number:'020/159',language:'English',variant:'Holo',categoryId:'183454',gradingStatus:'Graded',grader:'PSA',grade:'10'};
+ const japanese={id:'jp-143',title:'JPN Charizard Illustration Grand Prix #143 PSA Gem Mint 10'};
+ assert.equal(matchesTcgListing(japanese,identity,query),false);
+ assert.equal(matchesTcgListing({id:'wrong-number',title:'Radiant Charizard Crown Zenith #143 English Holo PSA 10'},identity,query),false);
+ assert.equal(matchesTcgListing({id:'right',title:'Radiant Charizard Crown Zenith #020/159 English Holo PSA 10'},identity,query),true);
+ assert.equal(matchesTcgListing({id:'wrong-language',title:'Radiant Charizard Crown Zenith 020/159 English Holo PSA 10'},{...identity,language:'Japanese'},query),false);
+});
 test('set and structured card number can be supplied by details',()=>{
  assert.deepEqual(find('Radiant Charizard Crown Zenith'),['1','4','5','6']);
  assert.ok(matchesTcgListing({id:'7',title:'Radiant Charizard'},a.identity,parseTcgQuery('Radiant Charizard 020/159')));
