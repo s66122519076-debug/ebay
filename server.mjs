@@ -814,8 +814,15 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
   // A keyword such as "Pikachu PSA 10" can contain many different Pikachu
   // prints. Group by the complete identity so card numbers, sets, languages,
   // variants, grading companies and grades are never pooled together.
-  const cacheId = marketCacheKey || JSON.stringify([
-    market, selectedCategoryId, exactNormalize(query), suppliedIdentity,
+  // Pagination requests must share one market accumulator. The caller's
+  // serialized URL can contain page-specific controls or filters whose order
+  // changes between requests; key the accumulator by the canonical search
+  // identity instead, so listings discovered on page 2+ join page 1 groups.
+  const cacheId = JSON.stringify([
+    String(market || '').toUpperCase(),
+    String(selectedCategoryId || ''),
+    exactNormalize(query),
+    String(suppliedIdentity || ''),
   ]);
   let cacheEntry = tcgMarketCache.get(cacheId);
   if (!cacheEntry || cacheEntry.expires <= Date.now()) {
