@@ -1,4 +1,4 @@
-import { MIN_MARKET_SAMPLE, groupPriceStats, marketIdentityKey, validMarketPrice } from '../market-intelligence.mjs';
+import { MIN_MARKET_SAMPLE, groupPriceStats, marketIdentityKey, validMarketPrice, medianSummary } from '../market-intelligence.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -175,4 +175,33 @@ test('vehicle and auto-parts searches keep their original query and filters outs
  assert.equal(captured.searchParams.has('tcg'),false);
  assert.equal(data.items.length,1);
  assert.equal(data.total,1);
+});
+
+test('exact card market searches all bounded query variants and includes more than ten exact samples',async()=>{
+ const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+ const source=server.slice(server.indexOf('async function exactCardMarketSearch('),server.indexOf('function sameTcgMarketIdentity('));
+ const target={cardName:'Radiant Charizard',set:'Crown Zenith',number:'020/159',language:'English',variant:'Radiant Holo',categoryId:'183454'};
+ const calls=[];
+ const api=vm.runInNewContext(source+'\nexactCardMarketSearch',{
+  ApiError:Error,MIN_MARKET_SAMPLE,medianSummary,validMarketPrice,
+  strictIdentityMissing:x=>['cardName','set','number','language','variant','categoryId'].filter(k=>!x[k]),
+  strictCardIdentity:x=>x.identity,
+  strictIdentityMatches:(a,b)=>['cardName','set','number','language','variant','categoryId'].every(k=>String(a[k]).toLowerCase()===String(b[k]).toLowerCase()),
+  exactNormalize:x=>String(x??'').toLowerCase().replace(/[^a-z0-9]/g,''),
+  searchItems:async({query,limit})=>{
+   calls.push({query,limit});
+   const base=(calls.length-1)*20;
+   return {items:Array.from({length:20},(_,i)=>({id:String(base+i+1),title:'Radiant Charizard 020/159 Crown Zenith PSA 10'}))};
+  },
+  listing:async({id})=>({id,title:'Radiant Charizard 020/159 Crown Zenith PSA 10',identity:{...target,gradingStatus:'Graded',grader:'PSA',grade:'10'},price:{value:String(Number(id)),currency:'USD'},buyingOptions:['FIXED_PRICE']})
+ });
+ const params=new URLSearchParams({...target,gradeGroup:'graded',grader:'PSA',grade:'10',currency:'USD'});
+ const result=await api(params);
+ assert.equal(calls.length,4);
+ assert.ok(calls.every(call=>call.limit===20));
+ assert.equal(result.active.searchedCandidates,80);
+ assert.equal(result.active.queryCount,4);
+ assert.equal(result.active.items.length,80);
+ assert.equal(result.active.median.sampleSize,80);
+ assert.equal(result.active.median.value,'40.50');
 });
