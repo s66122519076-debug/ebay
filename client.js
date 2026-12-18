@@ -1754,12 +1754,13 @@ function setupResearch() {
       const seen = new Set(isTcg ? [...state.pages.entries()].filter(([i])=>i<pageIndex).flatMap(([,p])=>p.items.map(item=>String(item.browseId || item.id))) : []);
       let last, failures = 0, marketStats = null, marketMedian = null, medianUnavailableReason = null;
       let batchCount = 0, browseCalls = 0, oldestFetchedAt = Infinity;
-      const pageCallBudget = 36;
+      // Strict TCG filters can yield very sparse matches. Allow enough upstream verification calls to collect the requested page before exposing a continuation page.
+      const pageCallBudget = isTcg ? 120 : 36;
       const deadline=AbortSignal.timeout(90000);
       const pageSignal=state.signal?AbortSignal.any([state.signal,deadline]):deadline;
       // Fill the user-facing page using multiple upstream batches, bounded to protect API quota.
       // Keep scanning filtered TCG candidates until the visible page is full, the upstream search is exhausted, or the API-call budget is reached. The old six-batch cap split a small set of exact matches across multiple UI pages.
-      const maxBatches = isTcg ? 36 : Number.POSITIVE_INFINITY;
+      const maxBatches = isTcg ? 120 : Number.POSITIVE_INFINITY;
       do {
         batchCount++;
         const params = new URLSearchParams(state.params);
