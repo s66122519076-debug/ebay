@@ -15,7 +15,7 @@ const markets = new Map(Object.entries({
 }));
 const marketIds = new Set(markets.values());
 const tradingSiteIds = new Map([['EBAY_US', '0'], ['EBAY_GB', '3'], ['EBAY_DE', '77'], ['EBAY_AU', '15'], ['EBAY_CA', '2'], ['EBAY_FR', '71'], ['EBAY_IT', '101'], ['EBAY_ES', '186']]);
-const dailyRequestLimit = Number.parseInt(process.env.EBAY_DAILY_REQUEST_LIMIT ?? '1000', 10);
+const dailyRequestLimit = Number.parseInt(process.env.EBAY_DAILY_REQUEST_LIMIT ?? '4500', 10);
 if (!Number.isSafeInteger(dailyRequestLimit) || dailyRequestLimit < 1) throw Error('EBAY_DAILY_REQUEST_LIMIT must be a positive integer');
 const responseCache = new Map();
 const browseItemCache = new Map();
@@ -337,6 +337,7 @@ function shapeSummary(item, market) {
     location: item.itemLocation?.country,
     categoryPath: item.categoryPath || (item.categories || []).map(category => category.categoryName).filter(Boolean).join('|'),
     localizedAspects: item.localizedAspects || [],
+    conditionDescriptors: item.conditionDescriptors || [],
     soldQuantity,
     compatibleVehicles: [],
     vehicleFitment: [...(item.compatibilityProperties || []), ...(item.localizedAspects || [])]
@@ -555,8 +556,10 @@ async function exactCardMarketSearch(params, options = {}) {
   const currency = (params.get('currency') || 'USD').toUpperCase();
   const query = [identity.cardName, identity.set, identity.number, identity.language, identity.variant,
     group === 'graded' ? grader + ' ' + grade : rawCondition].join(' ').slice(0, 120);
-  const candidateLimit = Number(options.candidateLimit || 8);
-  if (!Number.isInteger(candidateLimit) || candidateLimit < 5 || candidateLimit > 8) throw new ApiError(400, 'Invalid exact-match candidate limit.');
+  // Search a wider but bounded candidate pool for each identity-preserving query.
+  // Graded cards use up to 4 variants (80 candidates); raw cards use up to 3 (60).
+  const candidateLimit = Number(options.candidateLimit || 20);
+  if (!Number.isInteger(candidateLimit) || candidateLimit < 5 || candidateLimit > 20) throw new ApiError(400, 'Invalid exact-match candidate limit.');
   const queryVariants = group === 'graded' ? [
     query,
     [identity.cardName, identity.set, identity.number, grader, grade].join(' ').slice(0, 120),
@@ -571,25 +574,36 @@ async function exactCardMarketSearch(params, options = {}) {
   ].filter(Boolean).map(String));
   const bundlePattern = /\b(?:lot|bundle|collection|assorted|various|booster|sealed|pack|box|tin|bulk|you pick|choose your card|master set|complete set|set of|multiple cards)\b/i;
   const activeMatches = [];
-  let structuredMatches = 0, titleMatches = 0;
+  let structuredMatches = 0, titleMatches = 0, searchedCandidates = 0;
   for (const searchQuery of queryVariants) {
-    // Seek at least ten exact samples, within the bounded query variants.
-    if (activeMatches.length >= 10) break;
     const normalizedQuery = searchQuery.toLowerCase().replace(/\s+/g, ' ').trim();
-    if (!normalizedQuery || seenQueries.has(normalizedQuery) || activeMatches.length >= 50) continue;
+    if (!normalizedQuery || seenQueries.has(normalizedQuery)) continue;
     seenQueries.add(normalizedQuery);
     const candidates = await searchItems({ query: searchQuery, market, categoryId, limit: candidateLimit });
     let next = 0;
     const workers = Array.from({ length: Math.min(6, candidates.items.length) }, async () => {
-      while (next < candidates.items.length && activeMatches.length < 50) {
+      while (next < candidates.items.length) {
         const index = next++;
         const candidate = candidates.items[index];
         if (bundlePattern.test(candidate.title || '')) continue;
         if (!candidate.id || excludedIds.has(String(candidate.id)) || seen.has(candidate.id)) continue;
         seen.add(candidate.id);
+        searchedCandidates++;
 
         try {
-          const detail = await listing({ id: candidate.id, market, browseId: candidate.browseId, includeVehicles: false });
+          // Prefer verified Browse search-summary aspects over an additional
+          // item-detail request. Fall back to details only when identity or
+          // raw-condition evidence is incomplete.
+          const summaryIdentity = strictCardIdentity(candidate, categoryId);
+          const summaryConditionVerified = summaryIdentity.gradingStatus === 'Graded' ||
+            (summaryIdentity.gradingStatus === 'Ungraded' && Boolean(summaryIdentity.cardCondition));
+          const summaryHasUsableIdentity = Array.isArray(candidate.localizedAspects) &&
+            candidate.localizedAspects.length > 0 &&
+            strictIdentityMissing(summaryIdentity).length === 0 &&
+            summaryConditionVerified;
+          const detail = summaryHasUsableIdentity
+            ? candidate
+            : await listing({ id: candidate.id, market, browseId: candidate.browseId, includeVehicles: false });
           const candidateIdentity = strictCardIdentity(detail, categoryId);
           let matchType = '';
           if (group === 'graded') {
@@ -604,7 +618,6 @@ async function exactCardMarketSearch(params, options = {}) {
             matchType = 'structured';
           }
           if (!validMarketPrice(detail,currency)) continue;
-          if (activeMatches.length >= 50) continue;
           if (matchType === 'structured') structuredMatches++;
           else if (matchType === 'title') titleMatches++;
           activeMatches.push(detail);
@@ -623,7 +636,8 @@ async function exactCardMarketSearch(params, options = {}) {
     minimumSampleSize: MIN_MARKET_SAMPLE,
     identity, gradeGroup: group, grader, grade, rawCondition,
     active: { available: true, items: activeMatches, median: active,
-      structuredMatches, titleMatches },
+      structuredMatches, titleMatches, searchedCandidates, candidateLimit,
+      queryCount: seenQueries.size },
   };
 }
 

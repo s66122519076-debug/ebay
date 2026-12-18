@@ -1055,11 +1055,11 @@ renderCompareTable = function renderCompareTableWithDifferences(items) {
   const rowLabel = row => row.querySelector('th')?.textContent.replace(/\s+/g, ' ').trim().toLowerCase() || '';
   const soldRow = element('tr');
   const soldTerm = element('th');
-  soldTerm.append(iconText('package', 'Sold', 'compare-field-label'));
+  soldTerm.append(iconText('package', 'Estimated sold', 'compare-field-label'));
   soldRow.append(soldTerm);
   for (const item of items) {
     const sold = Number(item.soldQuantity);
-    soldRow.append(element('td', item.soldQuantity == null || !Number.isFinite(sold) ? 'Not provided' : sold.toLocaleString() + ' sold'));
+    soldRow.append(element('td', item.soldQuantity == null || !Number.isFinite(sold) ? 'Not provided' : sold.toLocaleString() + ' estimated sold'));
   }
   const locationRow = itemRows.find(row => rowLabel(row) === 'item location');
   if (locationRow) body.insertBefore(soldRow, locationRow); else body.append(soldRow);
@@ -1087,7 +1087,7 @@ renderCompareTable = function renderCompareTableWithDifferences(items) {
     if (label === 'shipping') return numericDiff(items.map(item => moneyEntry(item.shipping)), (value, currency) => value.toFixed(2) + (currency ? ' ' + currency : ''), index => productName(index) + ' shipping is higher');
     if (label === 'price + shipping') return numericDiff(items.map(totalEntry), (value, currency) => value.toFixed(2) + (currency ? ' ' + currency : ''), index => productName(index) + ' total is higher');
     if (label === 'seller feedback') return numericDiff(items.map(item => item.feedback == null || !Number.isFinite(Number(item.feedback)) ? null : { value: Number(item.feedback), currency: '%' }), (value) => value.toFixed(1) + ' pp', index => productName(index) + ' feedback is higher');
-    if (label === 'sold') return numericDiff(items.map(item => item.soldQuantity == null || !Number.isFinite(Number(item.soldQuantity)) ? null : { value: Number(item.soldQuantity), currency: 'sold' }), value => Math.round(value).toLocaleString() + ' sold', index => productName(index) + ' has more sold');
+    if (label === 'estimated sold') return numericDiff(items.map(item => item.soldQuantity == null || !Number.isFinite(Number(item.soldQuantity)) ? null : { value: Number(item.soldQuantity), currency: 'estimated sold' }), value => Math.round(value).toLocaleString() + ' estimated sold', index => productName(index) + ' has a higher estimated sold quantity');
     const values = items.map(item => {
       if (label === 'condition') return item.condition || '';
       if (label === 'seller') return item.seller || '';
@@ -1459,10 +1459,27 @@ function setupResearch() {
         const params = new URLSearchParams(state.params);
         params.set('offset', String(cursor));
         params.set('take', String(target - collected.length));
-        const response = await fetch('/api/research?' + params, state.image ? {
+        const requestOptions = state.image ? {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: state.image })
-        } : undefined);
-        const batch = await response.json();
+        } : undefined;
+        let response, batch;
+        // Render/eBay can briefly return gateway errors during long TCG scans.
+        // Retry transient 502/503/504 and network failures with bounded backoff;
+        // never retry 429 automatically because it may represent an API quota limit.
+        for (let attempt = 0; ; attempt++) {
+          try {
+            response = await fetch('/api/research?' + params, requestOptions);
+            if (isTcg && [502, 503, 504].includes(response.status) && attempt < 3) {
+              await new Promise(resolve => setTimeout(resolve, 800 * (2 ** attempt)));
+              continue;
+            }
+            batch = await response.json().catch(() => ({}));
+            break;
+          } catch (error) {
+            if (!isTcg || attempt >= 3) throw error;
+            await new Promise(resolve => setTimeout(resolve, 800 * (2 ** attempt)));
+          }
+        }
         if (!response.ok) {
           if (last && isTcg && (response.status === 429 || response.status === 503)) {
             failures++;
@@ -2170,6 +2187,7 @@ function buildCardResearchPanel() {
       tile.append(element('small',group.label));
       tile.append(element('strong',activeMedian?.value?displayMedian(activeMedian):'No reliable active median'));
       tile.append(element('span',group.reason||(activeMedian ? (activeMedian.sampleSize||0)+' exact active matches · '+marketConfidenceLabel(activeMedian.confidence) : 'Identity incomplete')));
+      if(group.active?.searchedCandidates!=null) tile.append(element('span','Checked '+group.active.searchedCandidates+' candidates across '+group.active.queryCount+' query variants'));
       if(activeMedian?.value) tile.append(element('span','Range: '+activeMedian.min+'–'+activeMedian.max+' '+activeMedian.currency));
       comparison.append(tile);
     }

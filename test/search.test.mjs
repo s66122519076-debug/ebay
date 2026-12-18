@@ -1,4 +1,4 @@
-import { MIN_MARKET_SAMPLE, groupPriceStats, marketIdentityKey, validMarketPrice } from '../market-intelligence.mjs';
+import { MIN_MARKET_SAMPLE, groupPriceStats, marketIdentityKey, validMarketPrice, medianSummary } from '../market-intelligence.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -59,8 +59,8 @@ const client=readFileSync(new URL('../client.js',import.meta.url),'utf8');
 const code=client.slice(client.indexOf('  async function getPage(state, pageIndex)'),client.indexOf('  async function load(state, pageIndex'));
 function harness(batches,limit=12,cap=48) {
  let calls=0;
- const fetch=async url=>{const p=new URL(url,'https://test.invalid').searchParams;const batch=batches[calls++];assert.ok(batch,'unexpected API call');assert.equal(Number(p.get('offset')),batch.offset);return {ok:true,json:async()=>({items:batch.ids.map(id=>({id:String(id)})),nextOffset:batch.next,total:null})};};
- const getPage=vm.runInNewContext(code+'\ngetPage',{fetch,URLSearchParams});
+ const fetch=async url=>{const p=new URL(url,'https://test.invalid').searchParams;const batch=batches[calls++];assert.ok(batch,'unexpected API call');assert.equal(Number(p.get('offset')),batch.offset);if(batch.throw)throw new Error('network unavailable');return {ok:(batch.status??200)>=200&&(batch.status??200)<300,status:batch.status??200,json:async()=>({items:(batch.ids||[]).map(id=>({id:String(id)})),nextOffset:batch.next??null,total:null,error:batch.error})};};
+ const getPage=vm.runInNewContext(code+'\ngetPage',{fetch,URLSearchParams,setTimeout:fn=>{fn();return 0;},apiErrorMessage:(data,response)=>data?.error||('HTTP '+response.status)});
  return {getPage,state:{params:new URLSearchParams({researchMode:'tcg'}),pages:new Map(),pendingPages:new Map(),offsets:[0],limit,cap},calls:()=>calls};
 }
 test('fills sparse page, skips empty batch and deduplicates listing IDs',async()=>{
@@ -106,4 +106,102 @@ test('when only one result is needed TCG still scans a full upstream batch',asyn
  const api=createResearch({browseGet:async path=>{const p=new URL(path,'https://api.ebay.com').searchParams;return {total:100,itemSummaries:Array.from({length:12},(_,i)=>({id:String(Number(p.get('offset'))+i)}))};},shapeSummary:x=>x,ApiError:Error,marketIds:new Set(['EBAY_US'])});
  const data=await api.search(new URL('http://localhost/api/research?q=Radiant+Charizard&researchMode=tcg&limit=12&take=1&offset=24'));
  assert.equal(data.items.length,12);assert.equal(data.items[1]._researchOffset,25);assert.equal(data.nextOffset,36);
+});
+
+test('complete structured identity rejects a conflicting set even when the title repeats the query set',()=>{
+ const q=parseTcgQuery('Radiant Charizard Crown Zenith 020/159');
+ const item={id:'set-conflict',title:'Radiant Charizard Crown Zenith 020/159'};
+ const identity={...a.identity,set:'Pokemon GO'};
+ assert.equal(matchesTcgListing(item,identity,q),false);
+});
+
+test('complete structured identity rejects a conflicting language even when the title repeats the query language',()=>{
+ const q=parseTcgQuery('Radiant Charizard English 020/159');
+ const item={id:'language-conflict',title:'Radiant Charizard English 020/159'};
+ const identity={...a.identity,language:'Japanese'};
+ assert.equal(matchesTcgListing(item,identity,q),false);
+});
+
+test('complete structured identity rejects a conflicting print variant even when the title repeats the query variant',()=>{
+ const q=parseTcgQuery('Radiant Charizard Reverse Holo 020/159');
+ const item={id:'variant-conflict',title:'Radiant Charizard Reverse Holo 020/159'};
+ const identity={...a.identity,variant:'Holo'};
+ assert.equal(matchesTcgListing(item,identity,q),false);
+});
+
+test('equivalent Pokemon TCG set era prefixes share one market identity',()=>{
+ const base={cardName:'Radiant Charizard',number:'020/159',language:'English',variant:'Radiant Holo',categoryId:'183454',gradingStatus:'Graded',grader:'PSA',grade:'10'};
+ const abbreviated={...base,set:'SWSH: Crown Zenith'};
+ const expanded={...base,set:'Sword & Shield Crown Zenith'};
+ const withPokemonPrefix={...base,set:'Pokemon Sword and Shield Crown Zenith'};
+ assert.equal(marketIdentityKey(abbreviated,'USD'),marketIdentityKey(expanded,'USD'));
+ assert.equal(marketIdentityKey(expanded,'USD'),marketIdentityKey(withPokemonPrefix,'USD'));
+});
+
+test('different Pokemon TCG expansions remain separate market identities',()=>{
+ const base={cardName:'Radiant Charizard',number:'020/159',language:'English',variant:'Radiant Holo',categoryId:'183454',gradingStatus:'Graded',grader:'PSA',grade:'10'};
+ assert.notEqual(
+  marketIdentityKey({...base,set:'Crown Zenith'},'USD'),
+  marketIdentityKey({...base,set:'Pokemon GO'},'USD')
+ );
+});
+
+test('retries transient TCG gateway 503 and succeeds without restarting offset',async()=>{
+ const h=harness([{offset:0,status:503},{offset:0,status:503},{offset:0,ids:[1,2],next:null}],12,12);
+ const result=await h.getPage(h.state,0);
+ assert.equal(h.calls(),3);
+ assert.deepEqual(Array.from(result.items,x=>x.id),['1','2']);
+ assert.equal(result.nextOffset,null);
+});
+
+test('does not automatically retry TCG 429 quota responses',async()=>{
+ const h=harness([{offset:0,status:429,error:'rate limited'}],12,12);
+ await assert.rejects(()=>h.getPage(h.state,0),/rate limited|Request failed/);
+ assert.equal(h.calls(),1);
+});
+
+test('vehicle and auto-parts searches keep their original query and filters outside TCG normalization',async()=>{
+ let captured;
+ const api=createResearch({
+  browseGet:async path=>{captured=new URL(path,'https://api.ebay.com');return {total:1,itemSummaries:[{id:'vehicle-1'}]};},
+  shapeSummary:x=>x,ApiError:Error,marketIds:new Set(['EBAY_US'])
+ });
+ const url=new URL('http://localhost/api/research?q=Kawasaki+Z125+Pro+2017+brake+lever&market=EBAY_US&categoryId=33559&limit=12&cap=100&offset=0&sort=price&minPrice=10&maxPrice=80&condition=NEW');
+ const data=await api.search(url);
+ assert.equal(captured.searchParams.get('q'),'Kawasaki Z125 Pro 2017 brake lever');
+ assert.equal(captured.searchParams.get('category_ids'),'33559');
+ assert.equal(captured.searchParams.get('sort'),'price');
+ assert.deepEqual(new Set(captured.searchParams.get('filter').split(',')),new Set(['conditions:{NEW}','price:[10..80]']));
+ assert.equal(captured.searchParams.has('tcg'),false);
+ assert.equal(data.items.length,1);
+ assert.equal(data.total,1);
+});
+
+test('exact card market searches all bounded query variants and includes more than ten exact samples',async()=>{
+ const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+ const source=server.slice(server.indexOf('async function exactCardMarketSearch('),server.indexOf('function sameTcgMarketIdentity('));
+ const target={cardName:'Radiant Charizard',set:'Crown Zenith',number:'020/159',language:'English',variant:'Radiant Holo',categoryId:'183454'};
+ const calls=[];let detailCalls=0;
+ const api=vm.runInNewContext(source+'\nexactCardMarketSearch',{
+  ApiError:Error,MIN_MARKET_SAMPLE,medianSummary,validMarketPrice,marketIds:new Set(['EBAY_US']),
+  strictIdentityMissing:x=>['cardName','set','number','language','variant','categoryId'].filter(k=>!x[k]),
+  strictCardIdentity:x=>x.identity,
+  strictIdentityMatches:(a,b)=>['cardName','set','number','language','variant','categoryId'].every(k=>String(a[k]).toLowerCase()===String(b[k]).toLowerCase()),
+  exactNormalize:x=>String(x??'').toLowerCase().replace(/[^a-z0-9]/g,''),
+  searchItems:async({query,limit})=>{
+   calls.push({query,limit});
+   const base=(calls.length-1)*20;
+   return {items:Array.from({length:20},(_,i)=>({id:String(base+i+1),title:'Radiant Charizard 020/159 Crown Zenith PSA 10',identity:{...target,gradingStatus:'Graded',grader:'PSA',grade:'10'},localizedAspects:[{name:'Card name',value:['Radiant Charizard']},{name:'Set',value:['Crown Zenith']},{name:'Card number',value:['020/159']},{name:'Language',value:['English']},{name:'Variant',value:['Radiant Holo']}],price:{value:String(base+i+1),currency:'USD'},buyingOptions:['FIXED_PRICE']}))};
+  },
+  listing:async({id})=>{detailCalls++;return {id,title:'Radiant Charizard 020/159 Crown Zenith PSA 10',identity:{...target,gradingStatus:'Graded',grader:'PSA',grade:'10'},price:{value:String(Number(id)),currency:'USD'},buyingOptions:['FIXED_PRICE']};}
+ });
+ const params=new URLSearchParams({...target,gradeGroup:'graded',grader:'PSA',grade:'10',currency:'USD'});
+ const result=await api(params);
+ assert.equal(calls.length,4);
+ assert.ok(calls.every(call=>call.limit===20));
+ assert.equal(result.active.searchedCandidates,80);
+ assert.equal(result.active.queryCount,4);
+ assert.equal(result.active.items.length,80);
+ assert.equal(result.active.median.sampleSize,80);
+ assert.equal(result.active.median.value,'40.50');
 });

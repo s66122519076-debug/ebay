@@ -68,6 +68,21 @@ export function matchesTcgListing(item, identity, parsed) {
   const nameQuery = parsed.tokens.filter(w=>!metadata.has(w)&&!nameModifiers.has(w)&&!/\d/.test(w));
   // Reject a conflicting structured card name, but allow broad names (Charizard -> Radiant Charizard).
   if (nameWords.length && nameQuery.length && !nameWords.some(w=>nameQuery.includes(w))) return false;
+  // When eBay supplies a complete structured identity, every meaningful search
+  // term must also be supported by that identity. Do not let a conflicting
+  // title override structured Set, Language, or Variant metadata.
+  const hasCompleteIdentity = ['cardName','set','number','language','variant']
+    .every(key => String(identity?.[key] || '').trim());
+  if (hasCompleteIdentity) {
+    const identityWords = new Set(words([
+      identity.cardName, identity.set, identity.number, identity.language,
+      identity.variant, identity.cardCondition,
+    ].filter(Boolean).join(' ')));
+    const unsupported = parsed.tokens.filter(word =>
+      !nameModifiers.has(word) && !/^\d+$/.test(word) && word !== 'hp' && !identityWords.has(word)
+    );
+    if (unsupported.length) return false;
+  }
   if (parsed.grading) {
     if (identity?.gradingStatus === 'Ungraded' || /\b(?:not\s+(?:graded|psa|bgs|cgc|sgc)|ungraded|raw card)\b/i.test(title)) return false;
     const declared = identity?.gradingStatus === 'Graded' && identity?.grader
