@@ -2187,6 +2187,7 @@ function buildCardResearchPanel() {
       tile.append(element('small',group.label));
       tile.append(element('strong',activeMedian?.value?displayMedian(activeMedian):'No reliable active median'));
       tile.append(element('span',group.reason||(activeMedian ? (activeMedian.sampleSize||0)+' exact active matches · '+marketConfidenceLabel(activeMedian.confidence) : 'Identity incomplete')));
+      if(group.active?.searchedCandidates!=null) tile.append(element('span','Checked '+group.active.searchedCandidates+' candidates across '+group.active.queryCount+' query variants'));
       if(activeMedian?.value) tile.append(element('span','Range: '+activeMedian.min+'–'+activeMedian.max+' '+activeMedian.currency));
       comparison.append(tile);
     }
