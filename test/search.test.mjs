@@ -181,7 +181,7 @@ test('exact card market searches all bounded query variants and includes more th
  const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
  const source=server.slice(server.indexOf('async function exactCardMarketSearch('),server.indexOf('function sameTcgMarketIdentity('));
  const target={cardName:'Radiant Charizard',set:'Crown Zenith',number:'020/159',language:'English',variant:'Radiant Holo',categoryId:'183454'};
- const calls=[];
+ const calls=[];let detailCalls=0;
  const api=vm.runInNewContext(source+'\nexactCardMarketSearch',{
   ApiError:Error,MIN_MARKET_SAMPLE,medianSummary,validMarketPrice,marketIds:new Set(['EBAY_US']),
   strictIdentityMissing:x=>['cardName','set','number','language','variant','categoryId'].filter(k=>!x[k]),
@@ -191,9 +191,9 @@ test('exact card market searches all bounded query variants and includes more th
   searchItems:async({query,limit})=>{
    calls.push({query,limit});
    const base=(calls.length-1)*20;
-   return {items:Array.from({length:20},(_,i)=>({id:String(base+i+1),title:'Radiant Charizard 020/159 Crown Zenith PSA 10'}))};
+   return {items:Array.from({length:20},(_,i)=>({id:String(base+i+1),title:'Radiant Charizard 020/159 Crown Zenith PSA 10',identity:{...target,gradingStatus:'Graded',grader:'PSA',grade:'10'},localizedAspects:[{name:'Card name',value:['Radiant Charizard']},{name:'Set',value:['Crown Zenith']},{name:'Card number',value:['020/159']},{name:'Language',value:['English']},{name:'Variant',value:['Radiant Holo']}],price:{value:String(base+i+1),currency:'USD'},buyingOptions:['FIXED_PRICE']}))};
   },
-  listing:async({id})=>({id,title:'Radiant Charizard 020/159 Crown Zenith PSA 10',identity:{...target,gradingStatus:'Graded',grader:'PSA',grade:'10'},price:{value:String(Number(id)),currency:'USD'},buyingOptions:['FIXED_PRICE']})
+  listing:async({id})=>{detailCalls++;return {id,title:'Radiant Charizard 020/159 Crown Zenith PSA 10',identity:{...target,gradingStatus:'Graded',grader:'PSA',grade:'10'},price:{value:String(Number(id)),currency:'USD'},buyingOptions:['FIXED_PRICE']};}
  });
  const params=new URLSearchParams({...target,gradeGroup:'graded',grader:'PSA',grade:'10',currency:'USD'});
  const result=await api(params);
