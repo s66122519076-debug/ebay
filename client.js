@@ -831,11 +831,25 @@ async function showLocalPriceHistory(state,result,stillCurrent) {
     const row=await store?.get(key);
     if(!stillCurrent()||!row?.history?.length)return;
     const details=element('details','','research-note pf-local-price-history');
-    details.append(element('summary','Local price history · '+row.history.length+' observations'));
-    details.append(element('p','Active asking-price samples only · stored in this browser for up to 7 days · not sold prices or a live price chart.'));
+    details.append(element('summary','Price history · '+row.history.length));
+    const caption=element('p','Saved asking-price snapshots · last 7 days','pf-history-caption');
+    details.append(caption);
+    const table=element('div','','pf-history-table');
+    const head=element('div','','pf-history-row pf-history-head');
+    for(const label of ['Date','Card / Set','Median','Samples'])head.append(element('span',label));
+    table.append(head);
     for(const point of row.history.slice(0,12)){
-      details.append(element('p',formatTime(new Date(point.time).toISOString())+' · '+point.label+' · '+(point.indicative?'Indicative median ':'Median ')+point.value.toFixed(2)+' '+point.currency+' · n='+point.n));
+      const line=element('div','','pf-history-row');
+      const date=formatTime(new Date(point.time).toISOString());
+      line.append(
+        element('span',date,'pf-history-date'),
+        element('span',point.label,'pf-history-label'),
+        element('strong',(point.indicative?'~':'')+point.value.toFixed(2)+' '+point.currency,'pf-history-price'),
+        element('span',String(point.n),'pf-history-count')
+      );
+      table.append(line);
     }
+    details.append(table);
     const summary=result.querySelector('.market-summary');
     if(summary)summary.after(details);
   }catch{}
@@ -1867,8 +1881,13 @@ function setupResearch() {
     let comparableIds = null;
     let exactOnly = false;
     if (state.params.get('researchMode') === 'tcg') {
-      summary.append(element('strong', 'ราคากลางประกาศขาย (Active Listings) · Exact Match', 'market-section-heading'));
-      summary.append(element('span','ไม่รวมค่าส่งและรายการประมูล · ไม่มีข้อมูลราคาขายสำเร็จที่ตรวจสอบได้','market-sample'));
+      const marketTitle=element('div','','pf-market-heading');
+      marketTitle.append(
+        element('strong','Market Overview','market-section-heading'),
+        element('span','ACTIVE LISTINGS','pf-market-tag')
+      );
+      summary.append(marketTitle);
+      summary.append(element('span','Asking prices · Excludes shipping and auctions','pf-market-caption'));
       const groups = Array.isArray(marketStats?.groups) ? marketStats.groups : [];
       const active = marketStats?.active || null;
       const activeMedian = active?.median;
@@ -1880,14 +1899,17 @@ function setupResearch() {
       exactOnly = Boolean(marketStats?.ready);
       if (groups.length) {
         const readyCount = groups.filter(g=>g.median?.value).length;
-        if (marketStats?.checkedAt) summary.append(element('span','Checked: '+formatTime(new Date(marketStats.checkedAt).toISOString()),'market-checked'));
-        summary.append(element('span',readyCount + '/' + groups.length + ' กลุ่มมีตัวอย่างเพียงพอ · สะสมจากผลค้นหาที่ตรวจสอบแล้ว','market-sample'));
+        const metrics=element('div','','pf-market-kpis');
+        const kpi=(label,value)=>{const box=element('div','','pf-market-kpi');box.append(element('span',label),element('strong',String(value)));return box;};
+        metrics.append(kpi('LISTINGS',items.length),kpi('MARKET GROUPS',groups.length),kpi('RELIABLE GROUPS',readyCount));
+        summary.append(metrics);
+        if (marketStats?.checkedAt) summary.append(element('span','Updated '+formatTime(new Date(marketStats.checkedAt).toISOString()),'market-checked'));
         const grid=element('div','','pf-market-groups');
         for(const group of groups.slice(0,4))grid.append(renderMarketGroup(group));
         summary.append(grid);
         if(groups.length>4){
           const more=element('details','','pf-market-more');
-          more.append(element('summary','Show all other groups ('+(groups.length-4)+')'));
+          more.append(element('summary','View all '+groups.length+' market groups'));
           const rest=element('div','','pf-market-groups');
           for(const group of groups.slice(4))rest.append(renderMarketGroup(group));
           more.append(rest);summary.append(more);
