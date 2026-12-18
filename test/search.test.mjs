@@ -107,3 +107,24 @@ test('when only one result is needed TCG still scans a full upstream batch',asyn
  const data=await api.search(new URL('http://localhost/api/research?q=Radiant+Charizard&researchMode=tcg&limit=12&take=1&offset=24'));
  assert.equal(data.items.length,12);assert.equal(data.items[1]._researchOffset,25);assert.equal(data.nextOffset,36);
 });
+
+test('complete structured identity rejects a conflicting set even when the title repeats the query set',()=>{
+ const q=parseTcgQuery('Radiant Charizard Crown Zenith 020/159');
+ const item={id:'set-conflict',title:'Radiant Charizard Crown Zenith 020/159'};
+ const identity={...a.identity,set:'Pokemon GO'};
+ assert.equal(matchesTcgListing(item,identity,q),false);
+});
+
+test('complete structured identity rejects a conflicting language even when the title repeats the query language',()=>{
+ const q=parseTcgQuery('Radiant Charizard English 020/159');
+ const item={id:'language-conflict',title:'Radiant Charizard English 020/159'};
+ const identity={...a.identity,language:'Japanese'};
+ assert.equal(matchesTcgListing(item,identity,q),false);
+});
+
+test('complete structured identity rejects a conflicting print variant even when the title repeats the query variant',()=>{
+ const q=parseTcgQuery('Radiant Charizard Reverse Holo 020/159');
+ const item={id:'variant-conflict',title:'Radiant Charizard Reverse Holo 020/159'};
+ const identity={...a.identity,variant:'Holo'};
+ assert.equal(matchesTcgListing(item,identity,q),false);
+});
