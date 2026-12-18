@@ -52,3 +52,8 @@ Production keyset ของ eBay ต้องเปิดใช้งานแ�
 เซิร์ฟเวอร์ใช้ Access Token ซ้ำจนใกล้หมดอายุอยู่แล้ว และเพิ่มการป้องกันคำขอซ้ำด้วย cache ชั่วคราว 30 วินาที, จำกัด 12 API requests ต่อนาทีต่อ client และ 60 requests ต่อนาทีรวมทั้งแอป พร้อม safety budget ของ eBay API แยก Browse 4,500 calls/วัน, Trading 4,500 calls/วัน และ OAuth 900 token requests/วัน ค่าเหล่านี้ปรับได้ด้วย `API_RATE_LIMIT`, `API_RATE_WINDOW_MS`, `API_GLOBAL_RATE_LIMIT`, `EBAY_BROWSE_DAILY_BUDGET`, `EBAY_TRADING_DAILY_BUDGET` และ `EBAY_OAUTH_DAILY_BUDGET` ใน Environment ของ Render โดยให้ตั้ง daily budget ต่ำกว่าโควตาจริงที่แสดงใน Developer Dashboard
 
 ตัวนับและ cache ชุดนี้อยู่ในหน่วยความจำของ Node process จึงเหมาะกับการ deploy แบบ instance เดียว หากเพิ่มหลาย instance หรือจำเป็นต้องรักษายอดโควตาข้ามการ restart ให้ใช้ Redis/shared store สำหรับ rate limit, cache และ daily counter ก่อนขยายระบบ เพื่อไม่ให้แต่ละ instance นับโควตาแยกกัน
+
+
+### Product Finder daily API safety budget
+
+The app's local in-memory Browse API safety budget defaults to 4,500 requests per UTC day (`EBAY_DAILY_REQUEST_LIMIT`). This is a protective app-side ceiling, not the live eBay quota meter. Set it lower if the eBay Developer Dashboard shows a smaller allowance. The counter resets when the Node service restarts and at the next UTC date boundary; restarting does not restore any quota already consumed on eBay's side. The service must be restarted/redeployed for a changed default or environment variable to take effect.
