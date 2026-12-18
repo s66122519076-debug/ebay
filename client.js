@@ -677,11 +677,13 @@ function setupQuotaMonitor() {
     try{localStorage.removeItem(RESEARCH_CACHE_KEY);}catch{}
   });
   storageDetail.append(element('summary','Local search database'),storageStatus,clearData);
+  const healthLink=element('a','System health');healthLink.href='/api/health';healthLink.target='_blank';healthLink.rel='noopener';
+  const healthRow=element('div','','pf-quota-usage');healthRow.append(healthLink);
   void getBrowserDataStore().then(store=>{
     if(store)storageStatus.textContent='Ready · this browser only · results up to 2 hours; active-price samples up to 7 days.';
     else storageStatus.textContent='Browser database unavailable. Recent-result fallback remains in use where supported.';
   });
-  wrap.append(top,track,details,usageDetail,storageDetail);
+  wrap.append(top,track,details,usageDetail,storageDetail,healthRow);
   panel.append(wrap);
   const style = element('style', `
     .pf-quota-monitor{margin-top:16px;padding:12px 14px;border:1px solid #8a939d55;border-radius:8px;background:#23292e55;color:#f0f3f5;font-size:12px}
@@ -702,7 +704,7 @@ function setupQuotaMonitor() {
     refresh.disabled = true;
     pending = (async () => {
       try {
-        const response = await fetch('/api/quota',{cache:'no-store'});
+        const response = await fetchTimed('/api/quota',{cache:'no-store'},15000);
         if (!response.ok) throw Error('Unavailable');
         const quota = await response.json();
         const labels = {'/api/research':'Product search','/api/card-market':'Card research','/api/listing':'Listing details','/api/search':'Search','/api/similar':'Similar listings','/api/tcg-policy':'Card policy','/api/quota':'Quota monitor'};
@@ -996,14 +998,40 @@ function setupSimilarSort() {
 }
 setupSimilarSort();
 
-async function fetchKeywordResults(params, endpoint = '/api/search') {
-  const response = await fetch(endpoint + '?' + params);
+// Keep the timeout signal attached through response body consumption.
+function fetchTimed(url, options={}, timeoutMs=45000) {
+  const timeout=AbortSignal.timeout(timeoutMs);
+  const signal=options?.signal?AbortSignal.any([options.signal,timeout]):timeout;
+  return fetch(url,{...options,signal});
+}
+function searchFailure(error) {
+  if(error?.name==='AbortError')return 'Search cancelled.';
+  if(error?.name==='TimeoutError')return 'Search took too long. Please try again.';
+  return error?.message||'Could not load results. Please try again.';
+}
+let activeSearchTask;
+const cancelSearchButton=element('button','Cancel search','research-button');
+cancelSearchButton.type='button';cancelSearchButton.hidden=true;cancelSearchButton.style.marginTop='6px';
+status.after(cancelSearchButton);
+function beginSearchTask(){
+  activeSearchTask?.abort();
+  const controller=new AbortController();activeSearchTask=controller;
+  cancelSearchButton.hidden=false;return controller;
+}
+function endSearchTask(controller){
+  if(activeSearchTask===controller){activeSearchTask=undefined;cancelSearchButton.hidden=true;}
+}
+cancelSearchButton.addEventListener('click',()=>{
+  activeSearchTask?.abort();cancelSearchButton.hidden=true;status.textContent='Cancelling search…';
+});
+async function fetchKeywordResults(params, endpoint = '/api/search', signal) {
+  const response = await fetchTimed(endpoint + '?' + params,{signal});
   const data = await response.json();
   if (!response.ok) throw new Error(apiErrorMessage(data, response));
   return data;
 }
 
-async function loadSimilar(item) {
+async function loadSimilar(item,signal) {
   similarSection.hidden = false;
   similarResults.replaceChildren();
   similarStatus.textContent = 'Finding similar listings…';
@@ -1011,7 +1039,8 @@ async function loadSimilar(item) {
   try {
     const params = new URLSearchParams({ q: (item.title || '').slice(0, 120), market: item.market || marketplace.value, exclude: item.id || '' });
     if (item.categoryId) params.set('categoryId', item.categoryId);
-    const data = await fetchKeywordResults(params, '/api/similar');
+    const data = await fetchKeywordResults(params, '/api/similar', signal);
+    signal?.throwIfAborted();
     const items = data.items || [];
     similarItems = items;
     similarMedian = null;
@@ -1040,10 +1069,10 @@ function appendMarketFacts(target, median) {
   if (median.checkedAt) target.append(element('span', 'Checked ' + formatTime(median.checkedAt), 'market-checked'));
 }
 
-async function fetchListing(inputValue, market, browseId) {
+async function fetchListing(inputValue, market, browseId, signal) {
   const params = new URLSearchParams({ input: inputValue, market });
   if (/^v1\|\d{9,15}\|\d{1,20}$/.test(browseId || '')) params.set('browseId', browseId);
-  const response = await fetch('/api/listing?' + params);
+  const response = await fetchTimed('/api/listing?' + params,{signal});
   const data = await response.json();
   if (!response.ok) throw new Error(apiErrorMessage(data, response));
   return data;
@@ -1054,21 +1083,24 @@ async function executeSearch(inputValue, requestedMarket = marketplace.value, br
   researchUI.clearImage();
   input.value = inputValue;
   setSearchMode(detectSearchMode(inputValue));
+  const controller=beginSearchTask();
   button.disabled = true; searchButtonLabel.textContent = 'Searching…';
   result.hidden = false; result.replaceChildren(); similarSection.hidden = true; delete status.dataset.error;
   status.textContent = searchMode === 'keyword' ? 'Searching eBay…' : 'Loading eBay listing details…';
   try {
     if (searchMode === 'keyword') {
-      await researchUI.runKeyword(inputValue, requestedMarket);
+      await researchUI.runKeyword(inputValue, requestedMarket,controller.signal);
     } else {
-      const data = await fetchListing(inputValue, requestedMarket, browseId);
+      const data = await fetchListing(inputValue, requestedMarket, browseId,controller.signal);
+      controller.signal.throwIfAborted();
       render(data); status.textContent = data.resolvedVariation ? 'Showing an available eBay variation. Open on eBay to choose another option.' : '';
       await saveHistory(data, inputValue);
-      await loadSimilar(data);
+      await loadSimilar(data,controller.signal);
+      controller.signal.throwIfAborted();
     }
   } catch (error) {
-    status.dataset.error = ''; status.textContent = error.message || 'Could not load listing details. Check the link or item number and try again.';
-  } finally { button.disabled = false; searchButtonLabel.textContent = 'Search'; }
+    status.dataset.error = ''; status.textContent = controller.signal.aborted?'Search cancelled.':searchFailure(error);
+  } finally { endSearchTask(controller);button.disabled = false; searchButtonLabel.textContent = 'Search'; }
 }
 
 // Each search gets its own browser history entry and a shareable URL.
@@ -1506,7 +1538,7 @@ function setupResearch() {
     }
     policyNote.textContent = 'Loading eBay card conditions…';
     try {
-      const response = await fetch('/api/tcg-policy?' + new URLSearchParams({ market: marketplace.value, categoryId: category() }));
+      const response = await fetchTimed('/api/tcg-policy?' + new URLSearchParams({ market: marketplace.value, categoryId: category() }),{},15000);
       const data = await response.json();
       if (!response.ok) throw Error(data.error);
       if (version !== policyVersion) return;
@@ -1646,6 +1678,8 @@ function setupResearch() {
       let last, failures = 0, marketStats = null, marketMedian = null, medianUnavailableReason = null;
       let batchCount = 0, browseCalls = 0, oldestFetchedAt = Infinity;
       const pageCallBudget = 36;
+      const deadline=AbortSignal.timeout(90000);
+      const pageSignal=state.signal?AbortSignal.any([state.signal,deadline]):deadline;
       // Fill the user-facing page using multiple upstream batches, bounded to protect API quota.
       const maxBatches = isTcg ? 6 : Number.POSITIVE_INFINITY;
       do {
@@ -1656,24 +1690,29 @@ function setupResearch() {
         const requestOptions = state.image ? {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: state.image })
         } : undefined;
-        let response, batch;
+        let response, batch, interrupted=false;
         // Render/eBay can briefly return gateway errors during long TCG scans.
         // Retry transient 502/503/504 and network failures with bounded backoff;
         // never retry 429 automatically because it may represent an API quota limit.
         for (let attempt = 0; ; attempt++) {
           try {
-            response = await fetch('/api/research?' + params, requestOptions);
+            state.signal?.throwIfAborted();
+            response = await fetchTimed('/api/research?' + params, {...requestOptions,signal:pageSignal});
             browseCalls += Number(response.headers?.get('X-Browse-Calls') || 0) || 0;
-            batch = await response.json().catch(() => ({}));
-            if (isTcg && [502, 503, 504].includes(response.status) && batch.code !== 'LOCAL_DAILY_BUDGET' && browseCalls < pageCallBudget && attempt < 3) {
+            batch = await response.json().catch(error => {if(response.ok)throw error;return {};});
+            if(response.ok&&!Array.isArray(batch.items))throw Error('Invalid search response from server.');
+            if (isTcg && [502, 503, 504].includes(response.status) && !['LOCAL_DAILY_BUDGET','REQUEST_TIMEOUT','UPSTREAM_TIMEOUT','REQUEST_CANCELLED','SERVER_BUSY'].includes(batch.code) && !pageSignal.aborted && browseCalls < pageCallBudget && attempt < 3) {
               await new Promise(resolve => setTimeout(resolve, 800 * (2 ** attempt)));
               continue;
             }
             break;
           } catch (error) {
-            if (!isTcg || attempt >= 3) {
+            state.signal?.throwIfAborted();
+            if (!isTcg || attempt >= 3 || pageSignal.aborted || error.name==='TimeoutError') {
+              if(last && isTcg){failures++;interrupted=true;break;}
               if (!last && pageIndex === 0 && !state.image) {
                 const cached=await readPersistentResearchSnapshot(state);
+                state.signal?.throwIfAborted();
                 if(cached){state.pages.set(pageIndex,cached);return cached;}
               }
               throw error;
@@ -1681,15 +1720,18 @@ function setupResearch() {
             await new Promise(resolve => setTimeout(resolve, 800 * (2 ** attempt)));
           }
         }
+        if(interrupted)break;
+        state.signal?.throwIfAborted();
         if (!response.ok) {
           if (!last && ([429,502,503,504].includes(response.status) || batch.code === 'LOCAL_DAILY_BUDGET') && pageIndex === 0 && !state.image) {
             const cached = await readPersistentResearchSnapshot(state);
+            state.signal?.throwIfAborted();
             if (cached) {
               state.pages.set(pageIndex, cached);
               return cached;
             }
           }
-          if (last && isTcg && (response.status === 429 || response.status === 503)) {
+          if (last && isTcg && [429,502,503,504].includes(response.status)) {
             failures++;
             break;
           }
@@ -1710,7 +1752,8 @@ function setupResearch() {
         failures += last.detailFailures || 0;
         const next = last.nextOffset;
         cursor = next != null && next > cursor ? next : null;
-      } while (collected.length < target && cursor != null && batchCount < maxBatches && (!isTcg || browseCalls < pageCallBudget));
+      } while (collected.length < target && cursor != null && batchCount < maxBatches && (!isTcg || browseCalls < pageCallBudget) && !pageSignal.aborted);
+      state.signal?.throwIfAborted();
       const result = {
         ...last, items: collected, nextOffset: cursor, detailFailures: failures, browseCalls, dataFetchedAt:Number.isFinite(oldestFetchedAt)?oldestFetchedAt:Date.now(),
         scanBudgetReached: isTcg && browseCalls >= pageCallBudget && cursor != null && collected.length < target,
@@ -1730,7 +1773,7 @@ function setupResearch() {
   }
   async function load(state, pageIndex, version) {
     const data = await getPage(state, pageIndex);
-    if (version !== requestVersion) return;
+    if (version !== requestVersion || state.signal?.aborted) return;
     state.page = pageIndex;
     const items = data.items || [];
     if (data.marketStats?.identity || Array.isArray(data.marketStats?.groups)) {
@@ -1825,8 +1868,7 @@ function setupResearch() {
     else if (state.params.get('researchMode') === 'tcg' && data.nextOffset != null && items.length < state.limit) result.append(element('p', 'More candidates remain. Continue to the next page to scan further; API usage is limited per page.', 'research-note'));
     if (data.detailFailures) result.append(element('p', 'Some listing details could not be checked. Results may be incomplete.', 'research-note'));
     if (!data.cachedAt) result.append(makePagination(state, pageIndex, data, items));
-    if (!data.cachedAt && isSubconditionSearch(state) && state.params.get('researchMode') !== 'tcg')
-      prefetchPages(state, pageIndex, version);
+
     status.textContent = '';
   }
   function makePagination(state, pageIndex, data, items) {
@@ -1904,6 +1946,7 @@ function setupResearch() {
   async function navigate(state, pageIndex, keyboard = false) {
     if (busy || pageIndex < 0 || state.offsets[pageIndex] == null) return;
     if (!state.image) saveNavigationScroll();
+    const controller=beginSearchTask();state.signal=controller.signal;
     busy = true; const version = ++requestVersion; status.textContent = 'Loading results…';
     const nav = result.querySelector('.research-pagination');
     const buttons = [...(nav?.querySelectorAll('.research-button') || [])].map(b => [b, b.disabled]);
@@ -1928,12 +1971,12 @@ function setupResearch() {
     }
     catch (error) {
       if (version === requestVersion) {
-        status.dataset.error = ''; status.textContent = error.message;
+        status.dataset.error = ''; status.textContent = controller.signal.aborted?'Search cancelled.':searchFailure(error);
         if (feedback) { feedback.textContent = 'Could not load page. Try again.'; feedback.classList.add('is-error'); }
       }
     }
     finally {
-      busy = false;
+      endSearchTask(controller);busy = false;
       nav?.classList.remove('is-loading'); nav?.removeAttribute('aria-busy');
       buttons.forEach(([b, disabled]) => { b.disabled = disabled; });
       if (feedback && !feedback.classList.contains('is-error')) feedback.remove();
@@ -1963,14 +2006,14 @@ function setupResearch() {
     const version = ++requestVersion;
     await load(active, index, version);
   }
-  async function start(market, image, query) {
+  async function start(market, image, query, signal) {
     const version = ++requestVersion;
-    active = snapshot(market, image, query);
+    active = snapshot(market, image, query);active.signal=signal;
     delete status.dataset.error;
     const saved = window.history.state?.pfSearchPage;
     if (saved?.median) active.median = saved.median;
     await load(active, 0, version);
-    if (version !== requestVersion || image) return;
+    if (version !== requestVersion || image || signal?.aborted) return;
     const index = Math.max(0, Math.min(Math.ceil(active.cap / active.limit) - 1, (Number.parseInt(new URLSearchParams(location.search).get('p'), 10) || 1) - 1));
     if (index && !active.pages.get(0)?.cachedAt) await restorePage(window.history.state);
     writePageEntry(active, active.page, true);
@@ -1979,11 +2022,12 @@ function setupResearch() {
     if (!imageData) return;
     event.preventDefault(); event.stopImmediatePropagation();
     if (button.disabled) return;
+    const controller=beginSearchTask();
     button.disabled = true; searchButtonLabel.textContent = 'Searching…';
     result.hidden = false; result.replaceChildren(); similarSection.hidden = true; status.textContent = 'Searching eBay by image…';
-    try { await start(marketplace.value, imageData, ''); }
-    catch (error) { status.dataset.error = ''; status.textContent = error.message; }
-    finally { button.disabled = false; searchButtonLabel.textContent = 'Search'; }
+    try { await start(marketplace.value, imageData, '',controller.signal); }
+    catch (error) { status.dataset.error = ''; status.textContent = controller.signal.aborted?'Search cancelled.':searchFailure(error); }
+    finally { endSearchTask(controller);button.disabled = false; searchButtonLabel.textContent = 'Search'; }
   }, true);
   function navigationFilters() {
     const params = new URLSearchParams();
@@ -2023,7 +2067,7 @@ function setupResearch() {
       setSelect(conditionFilter, 'condition'); categoryIdInput.value = params.get('categoryId') || '';
     }
   }
-  return { clearImage, navigationFilters, restoreNavigationFilters, restorePage, runKeyword: (query, market) => start(market, '', query) };
+  return { clearImage, navigationFilters, restoreNavigationFilters, restorePage, runKeyword: (query, market,signal) => start(market, '', query,signal) };
 }
 
 // Listing wording can flag custom cards, but cannot authenticate a physical card.
@@ -2138,16 +2182,17 @@ function buildCardResearchPanel() {
   const lookupActions=element('div','','cr-actions');identity.append(lookupActions);
   const lookupStatus=element('p');lookupStatus.setAttribute('aria-live','polite');identity.append(lookupStatus);
   const overview=element('div','','cr-overview');overview.hidden=true;identity.append(overview);
-  let lookupVersion=0,autoPurchaseValue='',selectedBrowseId='';
+  let lookupVersion=0,autoPurchaseValue='',selectedBrowseId='',lookupController;
   const lookupButton=action(lookupActions,'Analyze card',()=>analyzeListing(),true);
   async function analyzeListing(){
     const inputValue=listingInput.value.trim(),version=++lookupVersion;
     if(!inputValue){lookupStatus.textContent='Enter an eBay URL or Item ID.';return;}
+    lookupController?.abort();const controller=new AbortController();lookupController=controller;
     lookupButton.disabled=true;lookupStatus.textContent='Loading listing details…';
     try{
       const params=new URLSearchParams({input:inputValue,market:marketplace.value});
       if(selectedBrowseId)params.set('browseId',selectedBrowseId);
-      const response=await fetch('/api/listing?'+params);
+      const response=await fetchTimed('/api/listing?'+params,{signal:controller.signal});
       const data=await response.json();if(!response.ok)throw Error(data.error||'Listing lookup failed');
       if(version!==lookupVersion)return;
       overview.replaceChildren();
@@ -2244,7 +2289,7 @@ function buildCardResearchPanel() {
     name.value='';set.value='';number.value='';variant.value='';rawCondition.value='';
     refresh();
     lookupStatus.textContent='';
-    ++lookupVersion;lookupButton.disabled=false;
+    ++lookupVersion;lookupController?.abort();lookupButton.disabled=false;
   });
   const incoming = new URLSearchParams(location.search);
   const incomingId = incoming.get('cardItem'), incomingMarket = incoming.get('market');
@@ -2374,14 +2419,14 @@ function buildCardResearchPanel() {
         if(sourceId)q.set('excludeId',sourceId);
         if(group.group==='raw')q.set('rawCondition',group.rawCondition);
         else{q.set('grader',group.grader);q.set('grade',group.grade);}
-        const response=await fetch('/api/card-market?'+q,{signal:controller.signal});
+        const response=await fetchTimed('/api/card-market?'+q,{signal:controller.signal});
         const data=await response.json();
-        if(!response.ok)throw Object.assign(Error(apiErrorMessage(data,response)),{status:response.status});
+        if(!response.ok)throw Object.assign(Error(apiErrorMessage(data,response)),{status:response.status,code:data.code});
         results.push({...group,...data});
       }catch(error){
         if(controller.signal.aborted)return;
         results.push({...group,ready:false,reason:error.message});
-        if(error.status===429) blockedMarketError=error.message;
+        if(error.status===429||['LOCAL_DAILY_BUDGET','REQUEST_TIMEOUT','UPSTREAM_TIMEOUT','SERVER_BUSY'].includes(error.code)||error.name==='TimeoutError') blockedMarketError=searchFailure(error);
       }
       if(controller.signal.aborted)return;
       if(key()!==requestKey){
@@ -2670,10 +2715,9 @@ function restoreNavigationScroll() {
 function clearPageLoading() {
   const overlay = document.getElementById('pf-page-loading');
   if (overlay) overlay.hidden = true;
-  button.disabled = false;
-  searchButtonLabel.textContent = 'Search';
+  if(!activeSearchTask){button.disabled = false;searchButtonLabel.textContent = 'Search';}
 }
-window.addEventListener('pagehide', saveNavigationScroll);
+window.addEventListener('pagehide',()=>{saveNavigationScroll();activeSearchTask?.abort();});
 window.addEventListener('pageshow', event => {
   clearPageLoading();
   if (event.persisted) requestAnimationFrame(restoreNavigationScroll);

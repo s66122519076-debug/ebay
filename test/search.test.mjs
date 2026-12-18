@@ -59,8 +59,8 @@ const client=readFileSync(new URL('../client.js',import.meta.url),'utf8');
 const code=client.slice(client.indexOf('  async function getPage(state, pageIndex)'),client.indexOf('  async function load(state, pageIndex'));
 function harness(batches,limit=12,cap=48,cached=null) {
  let calls=0;
- const fetch=async url=>{const p=new URL(url,'https://test.invalid').searchParams;const batch=batches[calls++];assert.ok(batch,'unexpected API call');assert.equal(Number(p.get('offset')),batch.offset);if(batch.throw)throw new Error('network unavailable');return {ok:(batch.status??200)>=200&&(batch.status??200)<300,status:batch.status??200,headers:{get:name=>name==='X-Browse-Calls'?String(batch.calls||0):null},json:async()=>({items:(batch.ids||[]).map(id=>({id:String(id)})),nextOffset:batch.next??null,total:null,error:batch.error,code:batch.code})};};
- const getPage=vm.runInNewContext(code+'\ngetPage',{fetch,URLSearchParams,setTimeout:fn=>{fn();return 0;},readPersistentResearchSnapshot:async()=>cached,savePersistentResearchSnapshot:async()=>{},apiErrorMessage:(data,response)=>data?.error||('HTTP '+response.status)});
+ const fetch=async url=>{const p=new URL(url,'https://test.invalid').searchParams;const batch=batches[calls++];assert.ok(batch,'unexpected API call');assert.equal(Number(p.get('offset')),batch.offset);if(batch.throw)throw new Error('network unavailable');return {ok:(batch.status??200)>=200&&(batch.status??200)<300,status:batch.status??200,headers:{get:name=>name==='X-Browse-Calls'?String(batch.calls||0):null},json:async()=>({items:batch.invalid?undefined:(batch.ids||[]).map(id=>({id:String(id)})),nextOffset:batch.next??null,total:null,error:batch.error,code:batch.code})};};
+ const getPage=vm.runInNewContext(code+'\ngetPage',{fetchTimed:fetch,AbortSignal,URLSearchParams,setTimeout:fn=>{fn();return 0;},readPersistentResearchSnapshot:async()=>cached,savePersistentResearchSnapshot:async()=>{},apiErrorMessage:(data,response)=>data?.error||('HTTP '+response.status)});
  return {getPage,state:{params:new URLSearchParams({researchMode:'tcg'}),pages:new Map(),pendingPages:new Map(),offsets:[0],limit,cap},calls:()=>calls};
 }
 test('fills sparse page, skips empty batch and deduplicates listing IDs',async()=>{
@@ -314,4 +314,26 @@ test('network failure after bounded retries can recover matching local snapshot'
  const cached={items:[{id:'old'}],cachedAt:12345,nextOffset:null,total:null};
  const h=harness(Array.from({length:4},()=>({offset:0,throw:true})),12,48,cached);
  const result=await h.getPage(h.state,0);assert.equal(result.cachedAt,12345);assert.equal(h.calls(),4);
+});
+
+
+test('server deadline and full queue are not retried automatically',async()=>{
+ for(const status of [504,503]){
+  const h=harness([{offset:0,status,code:status===504?'REQUEST_TIMEOUT':'SERVER_BUSY',error:'Try again'}]);
+  await assert.rejects(()=>h.getPage(h.state,0),/Try again/);assert.equal(h.calls(),1);
+ }
+});
+test('deadline after a completed batch preserves its results and continuation',async()=>{
+ const h=harness([{offset:0,ids:[1,2],next:24},{offset:24,status:504,code:'REQUEST_TIMEOUT',error:'Try again'}]);
+ const result=await h.getPage(h.state,0);assert.equal(result.items.length,2);assert.equal(result.nextOffset,24);
+ assert.equal(result.detailFailures,1);assert.equal(h.calls(),2);assert.equal(h.state.offsets[1],24);
+});
+test('cancelled page does not start new requests or show old snapshots',async()=>{
+ const h=harness([],12,48,{items:[{id:'old'}],cachedAt:12345});
+ const controller=new AbortController();h.state.signal=controller.signal;controller.abort();
+ await assert.rejects(()=>h.getPage(h.state,0),{name:'AbortError'});assert.equal(h.calls(),0);
+});
+test('invalid success payload never displays false empty results',async()=>{
+ const h=harness(Array.from({length:4},()=>({offset:0,invalid:true})));
+ await assert.rejects(()=>h.getPage(h.state,0),/Invalid search response/);assert.equal(h.state.pages.size,0);
 });

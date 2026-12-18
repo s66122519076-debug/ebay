@@ -5,6 +5,7 @@ import { createBrowseThrottle } from './browse-throttle.mjs';
 import { createEbayQuota } from './ebay-quota.mjs';
 import { createApiUsage } from './api-usage.mjs';
 import { openSnapshotDb } from './snapshot-db.mjs';
+import { createRequestLifecycle, sharedRequest, waitForSignal } from './request-lifecycle.mjs';
 import { MIN_MARKET_SAMPLE, medianSummary, marketIdentityKey, identityField, cardVariantKey, groupPriceStats, validMarketPrice } from './market-intelligence.mjs';
 import { parseTcgQuery, matchesTcgCandidate, matchesTcgListing, listingKey } from './tcg-search.mjs';
 
@@ -34,6 +35,7 @@ const rateWindows = new Map();
 let budgetDay = new Date().toISOString().slice(0, 10);
 let apiCallsToday = 0;
 const apiUsage = createApiUsage();
+const lifecycle = createRequestLifecycle();
 const isBrowseUrl = url => new URL(url).pathname.startsWith('/buy/browse/');
 const ebayQuota = createEbayQuota({
   read: async () => {
@@ -244,7 +246,7 @@ async function listing({ id, market, variation, browseId, includeVehicles = true
     if (response.status === 401) {
       await response.body?.cancel();
       if (cached?.token === bearer) cached = undefined;
-      response = await call(await token());
+      response = await call(await waitForSignal(token(),signal));
     }
     if (response.status === 400 || response.status === 404) {
       if (variation) {
@@ -306,6 +308,7 @@ function xmlText(source, name) {
 async function getCompatibleVehicles(id, market) {
   if (!EBAY_USER_ACCESS_TOKEN || !tradingSiteIds.has(market)) return [];
   try {
+    lifecycle.check();
     consumeEbayRequest();
     apiUsage.record('trading');
     const response = await fetch('https://api.ebay.com/ws/api.dll', {
@@ -318,7 +321,7 @@ async function getCompatibleVehicles(id, market) {
         'X-EBAY-API-IAF-TOKEN': EBAY_USER_ACCESS_TOKEN,
       },
       body: `<?xml version="1.0" encoding="utf-8"?><GetItemRequest xmlns="urn:ebay:apis:eBLBaseComponents"><ItemID>${id}</ItemID><IncludeItemCompatibilityList>true</IncludeItemCompatibilityList><DetailLevel>ReturnAll</DetailLevel></GetItemRequest>`,
-      signal: AbortSignal.timeout(12000),
+      signal: lifecycle.signal()?AbortSignal.any([lifecycle.signal(),AbortSignal.timeout(12000)]):AbortSignal.timeout(12000),
     });
     if (!response.ok) return [];
     const xml = await response.text();
@@ -335,29 +338,37 @@ async function getCompatibleVehicles(id, market) {
 }
 
 async function browseGet(path, market, body) {
+  const signal=lifecycle.signal();
+  signal?.throwIfAborted();
   const isDetail = /^\/buy\/browse\/v1\/item\/v1%7C/i.test(path);
   const isSearch = /^\/buy\/browse\/v1\/item_summary\/search\?/i.test(path);
   const itemKey = !body && (isDetail || isSearch) ? market + ':' + path : null;
   if (itemKey) {
     const entry = browseItemCache.get(itemKey);
-    if (entry && entry.expires > Date.now()) { apiUsage.record('cacheHits'); return entry.promise; }
+    if (entry && entry.expires > Date.now() && !entry.shared.abandoned) {
+      apiUsage.record('cacheHits');
+      return entry.shared.join(signal);
+    }
     browseItemCache.delete(itemKey);
     if (browseItemCache.size >= 500) browseItemCache.delete(browseItemCache.keys().next().value);
-    const promise = browseGetUncached(path, market, body);
-    browseItemCache.set(itemKey, { promise, expires: Date.now() + (isDetail ? 180000 : 60000) });
-    try { return await promise; }
-    catch (error) { if (browseItemCache.get(itemKey)?.promise === promise) browseItemCache.delete(itemKey); throw error; }
+    const shared=sharedRequest(upstreamSignal=>browseGetUncached(path,market,body,upstreamSignal));
+    browseItemCache.set(itemKey,{shared,expires:Date.now()+(isDetail?180000:60000)});
+    shared.promise.catch(()=>{if(browseItemCache.get(itemKey)?.shared===shared)browseItemCache.delete(itemKey);});
+    return shared.join(signal);
   }
-  return browseGetUncached(path, market, body);
+  return browseGetUncached(path,market,body,signal);
 }
 
-async function browseGetUncached(path, market, body) {
+async function browseGetUncached(path, market, body, signal) {
+  signal?.throwIfAborted();
   if (isBrowseUrl(base + path)) ebayQuota.checkKnown();
   const call = bearer => browseThrottle.request(base + path, {
+      signal,
       ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
       headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     });
-  const bearer = await token();
+  const bearer = await waitForSignal(token(),signal);
+  signal?.throwIfAborted();
   let response = await call(bearer);
   if (response.status === 401) {
     await response.body?.cancel();
@@ -365,6 +376,7 @@ async function browseGetUncached(path, market, body) {
     response = await call(await token());
   }
   if (!response.ok) {
+    await response.body?.cancel().catch(()=>{});
     const messages = {
       400: 'เงื่อนไขค้นหาไม่ถูกต้อง ตรวจคำค้น หมวดหมู่ หรือช่วงราคา',
       403: 'eBay ปฏิเสธสิทธิ์ Browse API ตรวจสิทธิ์ของคีย์และ environment',
@@ -680,7 +692,7 @@ async function exactCardMarketSearch(params, options = {}) {
           else if (matchType === 'title') titleMatches++;
           activeMatches.push(detail);
         } catch (error) {
-          if (error.status === 429 || error.status === 503) throw error;
+          if (error.status === 429 || error.status === 503 || ['REQUEST_TIMEOUT','REQUEST_CANCELLED'].includes(error.code)) throw error;
           // A candidate that cannot be verified is excluded, never treated as a match.
         }
       }
@@ -763,7 +775,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
               id: itemId, market, browseId: candidate.browseId, includeVehicles: false,
             });
       } catch (error) {
-        if (error.status === 429 || error.status === 503) throw error;
+        if (error.status === 429 || error.status === 503 || ['REQUEST_TIMEOUT','REQUEST_CANCELLED'].includes(error.code)) throw error;
         detailFailures++;
         continue;
       }
@@ -927,7 +939,7 @@ async function enrichListingMetrics(items, market, concurrency = 4) {
           compatibleVehicles: details.compatibleVehicles?.length ? details.compatibleVehicles : item.compatibleVehicles || [],
         };
       } catch (error) {
-        if (error.status === 429 || error.status === 503) return;
+        if (error.status === 429 || error.status === 503 || ['REQUEST_TIMEOUT','REQUEST_CANCELLED'].includes(error.code)) return;
         // Search summaries are still useful if an individual listing can't be enriched.
       }
     }
@@ -937,6 +949,7 @@ async function enrichListingMetrics(items, market, concurrency = 4) {
 }
 
 function json(res, status, data, cacheKey = null, cacheTtl = 0) {
+  if (res.destroyed || res.writableEnded || lifecycle.signal()?.aborted) return;
   const body = JSON.stringify(data);
   if (status === 200) {
     if (!data.detailFailures) storeResponse(cacheKey, body, cacheTtl);
@@ -957,7 +970,7 @@ if (process.argv.includes('--check-token')) {
     process.exitCode = 1;
   }
 } else {
-  createServer((req,res) => apiUsage.run(new URL(req.url,'http://localhost').pathname, async () => {
+  const server=createServer((req,res) => lifecycle.run(req,res,()=>apiUsage.run(new URL(req.url,'http://localhost').pathname, async () => {
     const researchUrl = new URL(req.url, 'http://localhost');
     if (researchUrl.pathname === '/api/research' && req.method === 'POST') {
       try {
@@ -965,12 +978,13 @@ if (process.argv.includes('--check-token')) {
         const image = await research.readImage(req);
         return json(res, 200, await research.search(researchUrl, image));
       } catch (error) {
-        if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
-        return json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'Image search failed. Please try again.', ...(res.getHeader('Retry-After') ? { retryAfter: Number(res.getHeader('Retry-After')) } : {}), ...(error.code ? {code:error.code,...(error.resetAt ? {resetAt:error.resetAt}: {})} : {}) });
+        if (error.retryAfter && !res.headersSent && !res.destroyed) res.setHeader('Retry-After', String(error.retryAfter));
+        return json(res, error.status ?? 502, { error: (error instanceof ApiError || ['SERVER_BUSY','UPSTREAM_TIMEOUT','REQUEST_CANCELLED','REQUEST_TIMEOUT'].includes(error.code)) ? error.message : 'Image search failed. Please try again.', ...(res.getHeader('Retry-After') ? { retryAfter: Number(res.getHeader('Retry-After')) } : {}), ...(typeof error.code==='string' ? {code:error.code,...(error.resetAt ? {resetAt:error.resetAt}: {})} : {}) });
       }
     }
     if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/api/health') return json(res,200,{status:'ok',service:'Product Finder',scope:'process-only',...lifecycle.summary(),browseQueue:browseThrottle.pending()});
     if (url.pathname === '/search') {
       res.writeHead(302, { Location: '/?mode=keyword#search-panel', 'Cache-Control': 'no-store' });
       return res.end();
@@ -986,7 +1000,7 @@ if (process.argv.includes('--check-token')) {
         '/dashboard.css': [dashboardStyles, 'text/css; charset=utf-8'],
         '/hero-car.webp': [heroCar, 'image/webp'],
       };
-      res.writeHead(200, { 'Content-Type': assets[url.pathname][1] });
+      res.writeHead(200, { 'Content-Type': assets[url.pathname][1], 'Cache-Control':url.pathname === '/hero-car.webp'?'public, max-age=3600':'no-cache' });
       return res.end(assets[url.pathname][0]);
     }
     try {
@@ -1152,9 +1166,12 @@ if (process.argv.includes('--check-token')) {
       const browseId = url.searchParams.get('browseId');
       json(res, 200, await listing({ ...target, browseId }), url.pathname + url.search, 300_000);
     } catch (error) {
-      if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
-      json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'เชื่อมต่อ eBay ไม่สำเร็จ ลองใหม่อีกครั้ง', ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}), ...(error.code ? {code:error.code,...(error.resetAt ? {resetAt:error.resetAt}: {})} : {}) });
+      if (error.retryAfter && !res.headersSent && !res.destroyed) res.setHeader('Retry-After', String(error.retryAfter));
+      json(res, error.status ?? 502, { error: (error instanceof ApiError || ['SERVER_BUSY','UPSTREAM_TIMEOUT','REQUEST_CANCELLED','REQUEST_TIMEOUT'].includes(error.code)) ? error.message : 'เชื่อมต่อ eBay ไม่สำเร็จ ลองใหม่อีกครั้ง', ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}), ...(typeof error.code==='string' ? {code:error.code,...(error.resetAt ? {resetAt:error.resetAt}: {})} : {}) });
     }
-  })).listen(Number(PORT), HOST, () => console.log('Listening on ' + HOST + ':' + PORT));
+  })));
+  server.requestTimeout=45000;
+  server.headersTimeout=15000;
+  server.listen(Number(PORT), HOST, () => console.log('Listening on ' + HOST + ':' + PORT));
 }
 
