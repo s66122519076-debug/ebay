@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createResearch } from './research.mjs';
+import { parseTcgQuery, matchesTcgCandidate, matchesTcgListing, listingKey } from './tcg-search.mjs';
 
 const { EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_USER_ACCESS_TOKEN, EBAY_ENV = 'production', PORT = '3000', HOST = '127.0.0.1' } = process.env;
 if (!['production', 'sandbox'].includes(EBAY_ENV)) throw Error('Set EBAY_ENV to production or sandbox');
@@ -155,13 +156,13 @@ function extractSellerDeclaredGrading(title, aspects, condition) {
   const graderAspect = aspectValue(/professional\s*grader|grading\s*company|grader|grading\s*service/i);
   const gradeAspectRaw = aspectValue(/^(?:grade|card\s*grade|professional\s*grade|grading\s*grade)$/i);
   const certificationNumber = aspectValue(/certification|cert(?:ificate)?\s*(?:number|no\.?|#)|serial\s*(?:number|no\.?|#)/i);
-  const companyPattern = /\b(?:PSA|BGS|CGC|SGC|Beckett|Professional Sports Authenticator|Certified Guaranty Company|Sportscard Guaranty)\b/i;
+  const companyPattern = /\b(?:PSA|BGS|CGC|SGC|Beckett|Professional Sports Authenticator|Certified Guaranty Company|Sportscard Guaranty)(?=\b|\d)/i;
   const titleText = String(title || '');
   const titleCompany = titleText.match(companyPattern)?.[0] || '';
   const gradeCompany = gradeAspectRaw.match(companyPattern)?.[0] || '';
   const company = normalizeGradingCompany(graderAspect || titleCompany || gradeCompany);
   const gradeAspect = gradeAspectRaw.replace(companyPattern, '').replace(/^[\s:#-]+/, '').trim();
-  const gradeFromTitle = titleText.match(/\b(?:PSA|BGS|CGC|SGC|Beckett|Professional Sports Authenticator|Certified Guaranty Company|Sportscard Guaranty)\b[\s:#-]*(?:(?:GEM\s*MINT|GEM\s*MT|MINT|PRISTINE|NEAR\s*MINT|NM-MT)\s*)?(10(?:\.0)?|[1-9](?:\.5)?)\b/i)?.[1] || '';
+  const gradeFromTitle = titleText.match(/\b(?:PSA|BGS|CGC|SGC|Beckett|Professional Sports Authenticator|Certified Guaranty Company|Sportscard Guaranty)(?=\b|\d)[\s:#-]*(?:(?:GEM\s*MINT|GEM\s*MT|MINT|PRISTINE|NEAR\s*MINT|NM-MT)\s*)?(10(?:\.0)?|[1-9](?:\.5)?)\b/i)?.[1] || '';
   const grade = gradeAspect || gradeFromTitle;
   const evidenceText = [condition, titleText, ...fields.map(entry => entry?.value)].filter(Boolean).join(' ');
   const explicitlyUngraded = /\bungraded\b|\braw(?:\s+card)?\b|\bnot\s+graded\b/i.test(evidenceText);
@@ -649,88 +650,6 @@ async function exactCardMarketSearch(params, options = {}) {
   };
 }
 
-// For a TCG keyword search, choose the first verifiable single-card result as
-// the anchor, then calculate an Active-only median from listings that match
-// every structured card identity and condition field.
-function requestedTcgGrading(query) {
-  const match = String(query || '').match(/\b(PSA|BGS|CGC|SGC)\s*(10|9(?:\.5)?|8(?:\.5)?|7(?:\.5)?|6(?:\.5)?|5(?:\.5)?|4(?:\.5)?|3(?:\.5)?|2(?:\.5)?|1(?:\.5)?)?\b/i);
-  return match ? { grader: match[1].toUpperCase(), grade: match[2] || '' } : null;
-}
-
-function tcgGradingMatchesQuery(title, identity, query) {
-  const requested = requestedTcgGrading(query);
-  if (!requested) return true;
-  const declared = identity?.gradingStatus === 'Graded'
-    ? { status: 'Graded', company: identity.grader || '', grade: identity.grade || '' }
-    : extractSellerDeclaredGrading(title, [], identity?.condition || '');
-  if (declared.status !== 'Graded' ||
-      String(declared.company || '').toUpperCase() !== requested.grader) return false;
-  return !requested.grade || exactNormalize(declared.grade) === exactNormalize(requested.grade);
-}
-
-function titleMatchesTcgQuery(title, query, requireGrade = true) {
-  const rawQuery = String(query || '').trim();
-  if (!rawQuery) return true;
-  const normalizeWords = value => String(value || '').normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z0-9]+/g) || [];
-  const titleWords = new Set(normalizeWords(title));
-  const fractions = [...rawQuery.matchAll(/\b(\d{1,4})\s*\/\s*(\d{1,4})\b/g)];
-  for (const match of fractions) {
-    const pattern = new RegExp('(?:^|\\D)0*' + Number(match[1]) + '\\s*\\/\\s*0*' + Number(match[2]) + '(?:\\D|$)', 'i');
-    if (!pattern.test(String(title || ''))) return false;
-  }
-  const withoutFractions = rawQuery.replace(/\b\d{1,4}\s*\/\s*\d{1,4}\b/g, ' ');
-  const tokens = normalizeWords(withoutFractions);
-  const generic = new Set(['pokemon', 'tcg', 'trading', 'card', 'cards', 'the', 'and', 'for', 'with', 'of', 'in', 'on', 'to', 'from', 'by', 'gem', 'mt', 'mint']);
-  const graders = new Set(['psa', 'bgs', 'cgc', 'sgc']);
-  for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i];
-    if (generic.has(token)) continue;
-    const combinedGrade = token.match(/^(psa|bgs|cgc|sgc)\d{1,2}(?:5)?$/);
-    if (combinedGrade || graders.has(token)) continue;
-    if (/^\d+$/.test(token)) {
-      if (i > 0 && graders.has(tokens[i - 1])) continue;
-      if (!titleHasCardNumber(title, token)) return false;
-      continue;
-    }
-    if (!titleWords.has(token)) return false;
-  }
-  return !requireGrade || tcgGradingMatchesQuery(title, null, rawQuery);
-}
-
-function titleCardNumberConsistent(title, number) {
-  const target = String(number || '').match(/^(\d{1,4})\s*\/\s*(\d{1,4})$/);
-  if (!target) return true;
-  const titleNumbers = [...String(title || '').matchAll(/\b(\d{1,4})\s*\/\s*(\d{1,4})\b/g)];
-  if (!titleNumbers.length) return true;
-  const uniqueNumbers = [...new Set(titleNumbers.map(match =>
-    Number(match[1]) + '/' + Number(match[2])))];
-  return uniqueNumbers.length === 1 &&
-    uniqueNumbers[0] === Number(target[1]) + '/' + Number(target[2]);
-}
-
-function listingMatchesTcgQuery(candidate, identity, query) {
-  if (!titleCardNumberConsistent(candidate?.title, identity?.number)) return false;
-  const cardName = String(identity?.cardName || '').trim();
-  const cardNameWords = cardName.toLowerCase().match(/[a-z0-9]+/g) || [];
-  const cardModifiers = new Set(['ex', 'gx', 'v', 'vmax', 'vstar', 'tag', 'team', 'union']);
-  const identityNameWords = cardNameWords.filter(word => !cardModifiers.has(word));
-  const queryWords = new Set(String(query || '').toLowerCase().match(/[a-z0-9]+/g) || []);
-  // Reject multi-character listings when the structured card name contains
-  // another character that the user did not request.
-  if (identityNameWords.some(word => !queryWords.has(word))) return false;
-  const requestedNameWords = identityNameWords.filter(word => queryWords.has(word));
-  if (requestedNameWords.length &&
-      !requestedNameWords.every(word => titleHasWords(candidate?.title, word))) return false;
-  const searchable = [
-    candidate?.title, identity?.cardName, identity?.set, identity?.number,
-    identity?.language, identity?.variant, identity?.grader, identity?.grade,
-    identity?.cardCondition,
-  ].filter(Boolean).join(' ');
-  if (!titleMatchesTcgQuery(searchable, query, false)) return false;
-  return tcgGradingMatchesQuery(candidate?.title, identity, query);
-}
-
 function sameTcgMarketIdentity(target, candidate) {
   if (!target || !candidate || !strictIdentityMatches(target, candidate)) return false;
   if (exactNormalize(target.gradingStatus) !== exactNormalize(candidate.gradingStatus)) return false;
@@ -762,19 +681,12 @@ function parseTcgTargetIdentity(value) {
   }
 }
 
-// TCG search is anchored to one verified card identity. Every displayed listing
-// must match that same card, language, print, grading company and grade.
+// Display all listings matching the requested constraints; group comparisons separately.
 async function exactActiveMedianForTcg(items, market, selectedCategoryId, query = '', suppliedIdentity = '', marketCacheKey = '') {
-  const bundlePattern = /\b(?:lot|bundle|collection|assorted|various|booster|sealed|pack|box|tin|bulk|you pick|choose your card|master set|complete set|set of|multiple cards)\b/i;
-  // Filter by the visible query before requesting individual listing details.
-  // This avoids spending Browse API calls on unrelated Pokémon or wrong card names.
-  const candidates = (items || []).filter(candidate =>
-    candidate?.id && !bundlePattern.test(candidate.title || '') &&
-    titleMatchesTcgQuery(candidate.title, query, false)
-  ).slice(0, 12);
-  const displayItemIds = new Set(candidates
-    .filter(candidate => titleMatchesTcgQuery(candidate.title, query, true))
-    .map(candidate => String(candidate.id)));
+  const parsed = parseTcgQuery(query);
+  const candidates = (items || []).filter(candidate => matchesTcgCandidate(candidate, parsed));
+  const displayItemIds = new Set();
+  let detailFailures = 0;
   const verified = [];
   let detailNext = 0;
   const suppliedTarget = parseTcgTargetIdentity(suppliedIdentity);
@@ -787,31 +699,30 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       let detail;
       try {
         const summaryIdentity = strictCardIdentity(candidate, selectedCategoryId);
-        const missingSummaryCore = strictIdentityMissing(summaryIdentity)
-          .filter(field => !['Language', 'Variant / print'].includes(field));
+        const missingSummaryCore = strictIdentityMissing(summaryIdentity);
         const summaryConditionVerified = summaryIdentity.gradingStatus === 'Graded' ||
           (summaryIdentity.gradingStatus === 'Ungraded' && Boolean(summaryIdentity.cardCondition));
         const summaryHasUsableIdentity = Array.isArray(candidate.localizedAspects) &&
           candidate.localizedAspects.length > 0 && missingSummaryCore.length === 0 &&
-          summaryConditionVerified && tcgGradingMatchesQuery(candidate.title, summaryIdentity, query);
+          summaryConditionVerified && matchesTcgListing(candidate, summaryIdentity, parsed);
         detail = candidate.detailVerified || summaryHasUsableIdentity
           ? candidate
           : await listing({
               id: itemId, market, browseId: candidate.browseId, includeVehicles: false,
             });
       } catch {
+        detailFailures++;
         continue;
       }
       const identity = strictCardIdentity(detail, selectedCategoryId);
       if (!/^\d{1,12}$/.test(identity.categoryId)) continue;
-      if (!listingMatchesTcgQuery(candidate, identity, query)) continue;
+      if (!matchesTcgListing({ ...candidate, title: detail.title || candidate.title }, identity, parsed)) continue;
       if (suppliedTarget && !sameTcgMarketIdentity(suppliedTarget, identity)) continue;
 
       // Incomplete identity may still be displayed when its title matches,
       // but it must never enter a market-price sample.
-      displayItemIds.add(itemId);
-      const missingCoreIdentity = strictIdentityMissing(identity)
-        .filter(field => !['Language', 'Variant / print'].includes(field));
+      displayItemIds.add(listingKey(candidate));
+      const missingCoreIdentity = strictIdentityMissing(identity);
       if (missingCoreIdentity.length) continue;
       if (identity.gradingStatus === 'Graded') {
         if (!['PSA', 'BGS', 'CGC', 'SGC'].includes(String(identity.grader || '').toUpperCase()) ||
@@ -851,7 +762,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       group = { identity, currency: record.currency, records: new Map() };
       cacheEntry.groups.set(key, group);
     }
-    group.records.set(String(record.detail.id || record.candidate.id), record);
+    group.records.set(listingKey(record.candidate), record);
   }
   cacheEntry.expires = Date.now() + 300000;
   if (!tcgMarketCache.has(cacheId) && tcgMarketCache.size >= 100) {
@@ -892,12 +803,12 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
     };
     const itemIds = [];
     for (const record of group.records) {
-      const id = String(record.detail.id || record.candidate.id);
+      const id = listingKey(record.candidate);
       if (!id) continue;
       itemIds.push(id);
       comparisonItemIds.push(id);
       byItem[id] = comparison;
-      displayItemIds.add(id);
+
     }
     groups.push({
       identityLabel, median, sampleSize: median.sampleSize,
@@ -936,6 +847,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
     comparisonItemIds: uniqueComparisonIds,
     matchingItemIds: uniqueComparisonIds,
     displayItemIds: uniqueDisplayIds,
+    detailFailures,
     anchorItemId: uniqueComparisonIds[0] || '',
     byItem,
     reason,
@@ -1030,9 +942,6 @@ if (process.argv.includes('--check-token')) {
         return json(res, 200, await research.policy(url.searchParams.get('market') || 'EBAY_US', url.searchParams.get('categoryId')), url.pathname + url.search, 3600000);
       }
       if (url.pathname === '/api/card-market') {
-        if (!checkRequestRate(req, res, url.pathname)) {
-          return json(res, 429, { error: 'ค้นหาถี่เกินไป กรุณารอสักครู่แล้วลองใหม่', retryAfter: Number(res.getHeader('Retry-After')) });
-        }
         return json(res, 200, await exactCardMarketSearch(url.searchParams), url.pathname + url.search, 60000);
       }
       if (url.pathname === '/api/research') {
@@ -1043,21 +952,22 @@ if (process.argv.includes('--check-token')) {
         if (params.get('researchMode') === 'tcg' &&
             /^\d{1,12}$/.test(params.get('categoryId') || '')) {
           const suppliedIdentity = params.get('tcgIdentity') || '';
-          const exactQuery = params.get('tcgExactQuery') || params.get('q') || '';
+          const exactQuery = params.get('q') || '';
           const candidateItems = data.items || [];
           const marketCacheParams = new URLSearchParams(params);
-          for (const key of ['offset', 'take', 'tcgIdentity']) marketCacheParams.delete(key);
+          for (const key of ['offset', 'take', 'tcgIdentity', 'limit', 'cap']) marketCacheParams.delete(key);
           const cardMarkets = await exactActiveMedianForTcg(
             candidateItems, market, params.get('categoryId'), exactQuery,
             suppliedIdentity, marketCacheParams.toString()
           );
           const displayIds = new Set((cardMarkets.displayItemIds || []).map(String));
-          data.items = candidateItems.filter(item => displayIds.has(String(item.id))).map(item => ({
+          data.items = candidateItems.filter(item => displayIds.has(listingKey(item))).map(item => ({
             ...item,
-            marketComparison: cardMarkets.byItem?.[String(item.id)] ||
+            marketComparison: cardMarkets.byItem?.[listingKey(item)] ||
               { status: 'identity-incomplete' },
           }));
           data.total = null;
+          data.detailFailures = (data.detailFailures || 0) + cardMarkets.detailFailures;
           const {
             byItem, matchingItemIds, displayItemIds, ...primaryMarketStats
           } = cardMarkets;
@@ -1175,3 +1085,4 @@ if (process.argv.includes('--check-token')) {
     }
   }).listen(Number(PORT), HOST, () => console.log('Listening on ' + HOST + ':' + PORT));
 }
+

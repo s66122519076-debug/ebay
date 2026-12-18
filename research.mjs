@@ -1,3 +1,4 @@
+import { upstreamTcgQuery } from './tcg-search.mjs';
 // eBay Browse search and trading-card condition policies.
 export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, marketMedian, ApiError, marketIds }) {
   const policies = new Map();
@@ -58,19 +59,8 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
     const market = p.get('market') || 'EBAY_US';
     if (!marketIds.has(market)) fail('Unsupported marketplace.');
     const rawQuery = (p.get('q') || '').trim();
-    // Remove a copied eBay "Share" label, but preserve the original query for
-    // strict title verification after the broader candidate search.
-    const exactQuery = p.get('researchMode') === 'tcg'
-      ? rawQuery.replace(/^share\s+(?=pok[eé]mon\b)/i, '').trim()
-          .replace(/บิกาจู|ปิกาจู|พิคาชู|ปิกาชู/gi, 'Pikachu')
-      : rawQuery;
-    const query = p.get('researchMode') === 'tcg'
-      ? [...new Set(exactQuery.toLowerCase().match(/[a-z0-9]+/g) || [])]
-          .filter(word => !new Set(['pokemon','holo','holographic','rare','gem','mt','mint','tcg','trading','card','cards']).has(word) &&
-            !/^(?:19|20)\d{2}$/.test(word)).join(' ').slice(0, 100) || exactQuery
-      : exactQuery;
-    if (p.get('researchMode') === 'tcg') p.set('tcgExactQuery', exactQuery);
-    if (query !== rawQuery) p.set('q', query);
+    const isTcg = p.get('researchMode') === 'tcg';
+    const query = isTcg ? upstreamTcgQuery(rawQuery) : rawQuery;
     if (!image && (query.length < 2 || query.length > 120)) fail('Enter a keyword of 2–120 characters.');
     const limit = Number(p.get('limit') || 12);
     const offset = Number(p.get('offset') || 0);
@@ -111,7 +101,8 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
     let cursor = offset, total = null, detailFailures = 0, firstDetailError;
     // Offsets refer to upstream candidates. A bounded scan can return a
     // continuation even when no candidates matched this batch.
-    const upstreamLimit = checks.length ? 16 : limit;
+    const upstreamLimit = checks.length ? 24 : limit;
+    const scanCap = isTcg ? 10000 : cap;
     const start = Math.floor(cursor / upstreamLimit) * upstreamLimit;
     const skip = cursor - start;
     const params = new URLSearchParams({ limit: String(upstreamLimit), offset: String(start) });
@@ -124,7 +115,7 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
     total = Math.min(payload.total ?? start + candidates.length, 10000);
     const shaped = candidates.map(item => shapeSummary(item, market));
     if (!checks.length) {
-      items.push(...shaped.slice(skip, Math.min(skip + take, skip + Math.max(0, cap - offset))));
+      items.push(...shaped.slice(skip, Math.min(skip + take, skip + Math.max(0, scanCap - offset))));
       cursor = start + skip + items.length;
     } else {
       cursor = start + skip;
@@ -158,11 +149,12 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
         }
       }
     }
-    const more = candidates.length > skip && cursor < total && cursor < 10000 && (checks.length > 0 || cursor < cap);
-    return { items, total: checks.length ? null : total, nextOffset: more ? cursor : null,
+    const more = candidates.length > skip && cursor < total && cursor < 10000 && (checks.length > 0 || cursor < scanCap);
+    return { items, total: checks.length || isTcg ? null : total, nextOffset: more ? cursor : null,
       marketMedian: null,
       medianUnavailableReason: 'Broad eBay search candidates are not an exact card identity and are excluded from market median calculations.',
       scanned: checks.length ? cursor - offset : undefined, detailFailures };
   }
   return { policy, readImage, search };
 }
+

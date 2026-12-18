@@ -1434,34 +1434,43 @@ function setupResearch() {
     if (state.pages.has(pageIndex)) return state.pages.get(pageIndex);
     if (state.pendingPages.has(pageIndex)) return state.pendingPages.get(pageIndex);
     const work = (async () => {
-      const filtered = isSubconditionSearch(state);
-      const target = Math.min(state.limit, state.cap - pageIndex * state.limit);
+      const isTcg = state.params.get('researchMode') === 'tcg';
+      const previousCount = isTcg ? Array.from({length:pageIndex},(_,i)=>state.pages.get(i)?.items.length ?? state.limit).reduce((a,b)=>a+b,0) : pageIndex * state.limit;
+      const target = Math.min(state.limit, state.cap - previousCount);
       let cursor = state.offsets[pageIndex];
       if (cursor == null || target <= 0) return { items: [], nextOffset: null };
       const collected = [];
+      const seen = new Set(isTcg ? [...state.pages.entries()].filter(([i])=>i<pageIndex).flatMap(([,p])=>p.items.map(item=>String(item.browseId || item.id))) : []);
       let last, failures = 0, marketStats = null, marketMedian = null, medianUnavailableReason = null;
       let batchCount = 0;
-      const maxBatches = state.params.get('researchMode') === 'tcg' ? 1 : Number.POSITIVE_INFINITY;
+      // Fill the user-facing page using multiple upstream batches, bounded to protect API quota.
+      const maxBatches = isTcg ? 6 : Number.POSITIVE_INFINITY;
       do {
         batchCount++;
         const params = new URLSearchParams(state.params);
-        if (state.tcgIdentity) params.set('tcgIdentity', JSON.stringify(state.tcgIdentity));
         params.set('offset', String(cursor));
         params.set('take', String(target - collected.length));
         const response = await fetch('/api/research?' + params, state.image ? {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: state.image })
         } : undefined);
-        last = await response.json();
-        if (!response.ok) throw Error(apiErrorMessage(last, response));
-        if (state.params.get('researchMode') === 'tcg' && last.marketStats?.identity) {
-          state.tcgIdentity = last.marketStats.identity;
-          state.params.set('tcgIdentity', JSON.stringify(state.tcgIdentity));
+        const batch = await response.json();
+        if (!response.ok) {
+          if (last && isTcg && (response.status === 429 || response.status === 503)) {
+            failures++;
+            break;
+          }
+          throw Error(apiErrorMessage(batch, response));
         }
-        if (last.marketStats?.ready || (!marketStats && last.marketStats) ||
-            (last.marketStats?.identity && !marketStats?.identity)) marketStats = last.marketStats;
+        last = batch;
+        if (last.marketStats?.ready || (!marketStats && last.marketStats)) marketStats = last.marketStats;
         if (!marketMedian && last.marketMedian) marketMedian = last.marketMedian;
         if (!medianUnavailableReason && last.medianUnavailableReason) medianUnavailableReason = last.medianUnavailableReason;
-        collected.push(...(last.items || []));
+        for (const item of last.items || []) {
+          const key = String(item.browseId || item.id);
+          if (isTcg && seen.has(key)) continue;
+          seen.add(key);
+          collected.push(item);
+        }
         failures += last.detailFailures || 0;
         const next = last.nextOffset;
         cursor = next != null && next > cursor ? next : null;
@@ -1474,7 +1483,7 @@ function setupResearch() {
       };
       // Never compare unlike products or card variants against one search median.
       state.pages.set(pageIndex, result);
-      if (cursor != null && (pageIndex+1)*state.limit < state.cap)
+      if (cursor != null && previousCount + collected.length < state.cap)
         state.offsets[pageIndex+1] = cursor;
       return result;
     })();
@@ -1488,7 +1497,14 @@ function setupResearch() {
     const items = data.items || [];
     if (data.marketStats?.identity || Array.isArray(data.marketStats?.groups)) state.marketStats = data.marketStats;
     else if (pageIndex === 0) state.marketStats = data.marketStats || null;
-    const marketStats = state.marketStats || data.marketStats || null;
+    const marketStats = data.marketStats || state.marketStats || null;
+    if (state.params.get('researchMode') === 'tcg' && Array.isArray(marketStats?.groups)) {
+      const groupsById = new Map(marketStats.groups.flatMap(group => (group.itemIds || []).map(id=>[String(id),group])));
+      for (const item of items) {
+        const group = groupsById.get(String(item.browseId || item.id));
+        if (group) item.marketComparison = { status: 'ready', median: group.median, sampleSize: group.sampleSize };
+      }
+    }
     result.replaceChildren(element('div', 'SEARCH RESULTS · ' + items.length + ' ITEMS', 'result-title'));
     const summary = element('div', '', 'market-summary');
     let comparisonMedian = data.marketMedian || null;
@@ -1552,6 +1568,7 @@ function setupResearch() {
         : 'No matching listings found.';
       result.append(element('div', emptyMessage, 'empty-result'));
     }
+    if (state.params.get('researchMode') === 'tcg' && data.nextOffset != null && items.length < state.limit) result.append(element('p', 'More candidates remain. Continue to the next page to scan further; API usage is limited per page.', 'research-note'));
     if (data.detailFailures) result.append(element('p', 'Some listing details could not be checked. Results may be incomplete.', 'research-note'));
     result.append(makePagination(state, pageIndex, data, items));
     if (isSubconditionSearch(state) && state.params.get('researchMode') !== 'tcg')
@@ -1586,7 +1603,7 @@ function setupResearch() {
       }
     }
     const canNext = knownTotal == null
-      ? state.offsets[pageIndex+1] != null && (pageIndex+1)*state.limit < state.cap && (!state.pages.has(pageIndex+1) || state.pages.get(pageIndex+1).items.length > 0)
+      ? state.offsets[pageIndex+1] != null && (state.params.get('researchMode') === 'tcg' || ((pageIndex+1)*state.limit < state.cap && (!state.pages.has(pageIndex+1) || state.pages.get(pageIndex+1).items.length > 0)))
       : data.nextOffset != null && (pageIndex+1)*state.limit < knownTotal;
     addPage('Next →', pageIndex + 1, !canNext);
     const countText = element('div', knownTotal == null ? 'Page ' + (pageIndex + 1) + ' · filtered results' :

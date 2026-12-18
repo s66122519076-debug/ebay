@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { parseTcgQuery, matchesTcgListing, matchesTcgCandidate, upstreamTcgQuery, listingKey } from '../tcg-search.mjs';
+import { createResearch } from '../research.mjs';
+const card=(id,title,number,extra={})=>({item:{id:String(id),title},identity:{cardName:'Radiant Charizard',set:'Crown Zenith',number,language:'English',variant:'Radiant Holo',...extra}});
+const a=card(1,'Radiant Charizard 020/159 Crown Zenith','020/159');
+const b=card(2,'Radiant Charizard 011/078 Pokemon GO','011/078',{set:'Pokemon GO'});
+const c=card(3,'Radiant Blastoise 018/078','018/078',{cardName:'Radiant Blastoise'});
+const d=card(4,'Radiant Charizard 20/159 PSA10','020/159',{gradingStatus:'Graded',grader:'PSA',grade:'10'});
+const e=card(5,'Radiant Charizard 020/159 PSA 9','020/159',{gradingStatus:'Graded',grader:'PSA',grade:'9'});
+const f=card(6,'Radiant Charizard 020/159 CGC 10','020/159',{gradingStatus:'Graded',grader:'CGC',grade:'10'});
+const cases=[a,b,c,d,e,f];
+const find=q=>cases.filter(x=>matchesTcgListing(x.item,x.identity,parseTcgQuery(q))).map(x=>x.item.id);
+test('broad card name matches all prints, not other characters',()=>assert.deepEqual(find('Radiant Charizard'),['1','2','4','5','6']));
+test('exact fraction matches zero padding and all grades',()=>assert.deepEqual(find('Radiant Charizard 020/159'),['1','4','5','6']));
+test('partial name permits multiple prints',()=>assert.deepEqual(find('Charizard'),['1','2','4','5','6']));
+test('grader only and grade-specific constraints',()=>{
+ assert.deepEqual(find('Radiant Charizard 020/159 PSA'),['4','5']);
+ assert.deepEqual(find('Radiant Charizard PSA10'),['4']);
+ assert.deepEqual(find('Radiant Charizard 020/159 PSA 10'),['4']);
+});
+test('set and structured card number can be supplied by details',()=>{
+ assert.deepEqual(find('Radiant Charizard Crown Zenith'),['1','4','5','6']);
+ assert.ok(matchesTcgListing({id:'7',title:'Radiant Charizard'},a.identity,parseTcgQuery('Radiant Charizard 020/159')));
+});
+test('reject conflicting details, lots, wrong denominator and incomplete exact numbers',()=>{
+ const q=parseTcgQuery('Radiant Charizard 020/159');
+ assert.equal(matchesTcgListing(a.item,{...a.identity,number:'011/078'},q),false);
+ assert.equal(matchesTcgListing(a.item,{...a.identity,cardName:'Radiant Blastoise'},q),false);
+ assert.equal(matchesTcgListing({id:'8',title:'Radiant Charizard 020/165'},a.identity,q),false);
+ assert.equal(matchesTcgListing({id:'9',title:'Radiant Charizard card lot 020/159'},a.identity,q),false);
+ assert.equal(matchesTcgListing({id:'10',title:'Radiant Charizard 020'}, {...a.identity,number:'020'},q),false);
+ assert.equal(matchesTcgCandidate(c.item,q),false);
+});
+test('standalone card number and explicit grade conflict',()=>{
+ assert.deepEqual(find('Radiant Charizard 020'),['1','4','5','6']);
+ assert.equal(matchesTcgListing(d.item,{...d.identity,grade:'9'},parseTcgQuery('Radiant Charizard PSA 10')),false);
+});
+test('same card number does not deduplicate separate listings',()=>{
+ assert.notEqual(listingKey({id:'1'}),listingKey({id:'2'}));
+ assert.notEqual(listingKey({id:'1',browseId:'v1|1|1'}),listingKey({id:'1',browseId:'v1|1|2'}));
+});
+test('upstream normalization preserves original URL and separates raw scan cap',async()=>{
+ const api=createResearch({browseGet:async path=>{const p=new URL(path,'https://api.ebay.com').searchParams; assert.equal(p.get('q'),'radiant charizard'); return {total:100, itemSummaries:Array.from({length:Number(p.get('limit'))},(_,i)=>({id:String(Number(p.get('offset'))+i)}))};},shapeSummary:x=>x,ApiError:Error,marketIds:new Set(['EBAY_US'])});
+ const url=new URL('http://localhost/api/research?q=Radiant+Charizard+020%2F159&researchMode=tcg&market=EBAY_US&limit=24&cap=24&offset=24');
+ const before=url.href;const data=await api.search(url);
+ assert.equal(url.href,before);assert.equal(data.items.length,24);assert.equal(data.nextOffset,48);assert.equal(data.total,null);
+});
+test('ordinary products pagination remains unchanged',async()=>{
+ const api=createResearch({browseGet:async path=>{const p=new URL(path,'https://api.ebay.com').searchParams;assert.equal(p.get('q'),'brake pads');return {total:100,itemSummaries:Array.from({length:12},(_,i)=>({id:String(i)}))};},shapeSummary:x=>x,ApiError:Error,marketIds:new Set(['EBAY_US'])});
+ const data=await api.search(new URL('http://localhost/api/research?q=brake+pads&limit=12&cap=12'));
+ assert.equal(data.items.length,12);assert.equal(data.total,100);assert.equal(data.nextOffset,null);
+});
+// Execute the actual browser pagination function using a mocked backend (no live quota).
+const client=readFileSync(new URL('../client.js',import.meta.url),'utf8');
+const code=client.slice(client.indexOf('  async function getPage(state, pageIndex)'),client.indexOf('  async function load(state, pageIndex'));
+function harness(batches,limit=12,cap=48) {
+ let calls=0;
+ const fetch=async url=>{const p=new URL(url,'https://test.invalid').searchParams;const batch=batches[calls++];assert.ok(batch,'unexpected API call');assert.equal(Number(p.get('offset')),batch.offset);return {ok:true,json:async()=>({items:batch.ids.map(id=>({id:String(id)})),nextOffset:batch.next,total:null})};};
+ const getPage=vm.runInNewContext(code+'\ngetPage',{fetch,URLSearchParams});
+ return {getPage,state:{params:new URLSearchParams({researchMode:'tcg'}),pages:new Map(),pendingPages:new Map(),offsets:[0],limit,cap},calls:()=>calls};
+}
+test('fills sparse page, skips empty batch and deduplicates listing IDs',async()=>{
+ const h=harness([{offset:0,ids:[1,2],next:12},{offset:12,ids:[],next:24},{offset:24,ids:[2,3,4,5,6,7,8,9,10,11,12],next:36},{offset:36,ids:[13,14],next:null}]);
+ const first=await h.getPage(h.state,0);assert.equal(first.items.length,12);assert.equal(h.calls(),3);
+ const second=await h.getPage(h.state,1);assert.equal(second.items.length,2);assert.equal(second.nextOffset,null);
+});
+test('empty bounded scan keeps continuation and can resume',async()=>{
+ const batches=Array.from({length:6},(_,i)=>({offset:i*12,ids:[],next:(i+1)*12}));
+ batches.push({offset:72,ids:[1,2],next:null});
+ const h=harness(batches,12,12);const first=await h.getPage(h.state,0);assert.equal(first.items.length,0);assert.equal(h.state.offsets[1],72);
+ const second=await h.getPage(h.state,1);assert.equal(second.items.length,2);
+});
+test('24-item page does not silently truncate to 12',async()=>{
+ const h=harness([{offset:0,ids:Array.from({length:24},(_,i)=>i+1),next:null}],24);
+ const result=await h.getPage(h.state,0);assert.equal(result.items.length,24);
+});
+test('server filters before display, checks all 24 and separates price groups',async()=>{
+ const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+ const uncommented=server.slice(server.indexOf('async function exactActiveMedianForTcg('),server.indexOf('async function enrichListingMetrics('));
+ const normalize=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ const cache=new Map();
+ const entries=Array.from({length:24},(_,i)=>({...a.item,id:String(i+1),browseId:'v1|'+(i+1)+'|0',price:{value:i+1,currency:'USD'},identity:{...a.identity,categoryId:'183454',gradingStatus:'Ungraded',cardCondition:'Near mint'}}));
+ entries[3].identity={...entries[3].identity,number:'011/078'};
+ entries[4].identity={...entries[4].identity,language:''};
+ entries[5].identity={...entries[5].identity,gradingStatus:'Graded',grader:'PSA',grade:'10'};
+ const api=vm.runInNewContext(uncommented+'\nexactActiveMedianForTcg',{
+  parseTcgQuery,matchesTcgCandidate,matchesTcgListing,listingKey,
+  strictCardIdentity:item=>item.identity,strictIdentityMissing:id=>['cardName','set','number','language','variant','categoryId'].filter(k=>!id[k]),
+  parseTcgTargetIdentity:()=>null,listing:async({id})=>entries.find(x=>x.id===id),exactNormalize:normalize,tcgMarketCache:cache,
+  medianSummary:(items,currency)=>({value:'10',currency,sampleSize:items.length})
+ });
+ const result=await api(entries,'EBAY_US','183454','Radiant Charizard 020/159');
+ assert.equal(result.displayItemIds.length,23);assert.equal(result.groups.length,2);
+ assert.ok(!result.displayItemIds.includes(entries[3].browseId));
+ assert.ok(result.displayItemIds.includes(entries[4].browseId));
+ assert.ok(!result.comparisonItemIds.includes(entries[4].browseId));
+ assert.ok(result.displayItemIds.includes(entries[23].browseId));
+});
