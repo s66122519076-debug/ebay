@@ -1574,8 +1574,8 @@ function setupResearch() {
         }
         if (page.nextOffset == null) { reachedEnd = true; break; }
         pageIndex++;
-        // Keep requests sequential and give eBay/Render a small breathing interval.
-        await new Promise(resolve => setTimeout(resolve, 300));
+        // Stay below the server's per-IP search limit (30 requests/minute), leaving room for normal user searches.
+        await new Promise(resolve => setTimeout(resolve, 2500));
       }
       if (pageIndex >= maxPages && state.offsets[pageIndex] != null)
         scan.error = 'ถึงขีดจำกัดความปลอดภัย 150 หน้าแล้ว';
