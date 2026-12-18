@@ -59,7 +59,8 @@ export function matchesTcgListing(item, identity, parsed) {
   if (!matchesTcgCandidate(item, parsed) || !matchesNumber(parsed,title,identity?.number,false)) return false;
   const fields = [title,identity?.cardName,identity?.set,identity?.number,identity?.language,identity?.variant,identity?.cardCondition].filter(Boolean).join(' ');
   // A standalone collector number must match known structured number if available.
-  const bare = parsed.tokens.filter((w,i)=>/^\d{1,4}$/.test(w)&&!/^(?:19|20)\d{2}$/.test(w)&&parsed.tokens[i+1]!=='hp');
+  const setNumbers = new Set(words(identity?.set).filter(w=>/^\d{1,4}$/.test(w)).map(w=>String(Number(w))));
+  const bare = parsed.tokens.filter((w,i)=>/^\d{1,4}$/.test(w)&&!/^(?:19|20)\d{2}$/.test(w)&&parsed.tokens[i+1]!=='hp'&&!setNumbers.has(String(Number(w))));
   const knownNumber = normalize(identity?.number).match(/^[a-z]*(\d{1,5})(?:\s*\/|$)/)?.[1];
   if (bare.length && knownNumber && bare.some(w=>Number(w)!==Number(knownNumber))) return false;
   if (!matchesWords(parsed.tokens,fields)) return false;
