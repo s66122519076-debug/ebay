@@ -4,6 +4,7 @@ import { createResearch } from './research.mjs';
 import { createBrowseThrottle } from './browse-throttle.mjs';
 import { createEbayQuota } from './ebay-quota.mjs';
 import { createApiUsage } from './api-usage.mjs';
+import { openSnapshotDb } from './snapshot-db.mjs';
 import { MIN_MARKET_SAMPLE, medianSummary, marketIdentityKey, identityField, cardVariantKey, groupPriceStats, validMarketPrice } from './market-intelligence.mjs';
 import { parseTcgQuery, matchesTcgCandidate, matchesTcgListing, listingKey } from './tcg-search.mjs';
 
@@ -21,6 +22,12 @@ const tradingSiteIds = new Map([['EBAY_US', '0'], ['EBAY_GB', '3'], ['EBAY_DE', 
 const dailyRequestLimit = Number.parseInt(process.env.EBAY_DAILY_REQUEST_LIMIT ?? '4500', 10);
 if (!Number.isSafeInteger(dailyRequestLimit) || dailyRequestLimit < 1) throw Error('EBAY_DAILY_REQUEST_LIMIT must be a positive integer');
 const responseCache = new Map();
+let snapshotDb;
+if (process.env.PRODUCT_FINDER_DB_PATH) {
+  try { snapshotDb = await openSnapshotDb(process.env.PRODUCT_FINDER_DB_PATH); }
+  catch { console.warn('Persistent search cache unavailable; using memory cache.'); }
+}
+const diskCacheKey = key => typeof key==='string' && /^\/api\/(research|card-market)\?/.test(key);
 const browseItemCache = new Map();
 const tcgMarketCache = new Map();
 const rateWindows = new Map();
@@ -55,6 +62,7 @@ const browseThrottle = createBrowseThrottle({
 });
 const page = (await readFile(new URL('./index.html', import.meta.url), 'utf8')).replace('</head>', '<link rel="stylesheet" href="/dashboard.css"></head>');
 const client = await readFile(new URL('./client.js', import.meta.url));
+const browserDataStore = await readFile(new URL('./data-store.mjs', import.meta.url));
 const searchPage = await readFile(new URL('./search.html', import.meta.url));
 const searchClient = await readFile(new URL('./search.js', import.meta.url));
 const searchStyles = await readFile(new URL('./search.css', import.meta.url));
@@ -106,7 +114,10 @@ function checkRequestRate(req, res, path) {
 
 function cachedResponse(url) {
   const key = url.pathname + url.search;
-  const entry = responseCache.get(key);
+  let entry = responseCache.get(key);
+  if ((!entry || entry.expires <= Date.now()) && snapshotDb && diskCacheKey(key)) {
+    try { entry = snapshotDb.get(key) || entry; } catch { /* Optional disk must not block searching. */ }
+  }
   if (!entry) return null;
   if (entry.expires <= Date.now()) {
     responseCache.delete(key);
@@ -115,13 +126,17 @@ function cachedResponse(url) {
   responseCache.delete(key);
   responseCache.set(key, entry);
   apiUsage.record('cacheHits');
-  return { key, body: entry.body };
+  return { key, body: entry.body, fetchedAt:entry.fetchedAt };
 }
 
 function storeResponse(key, body, ttlMs) {
   if (!key || !ttlMs) return;
   responseCache.delete(key);
-  responseCache.set(key, { body, expires: Date.now() + ttlMs });
+  const fetchedAt=Date.now();
+  responseCache.set(key, { body, fetchedAt, expires: fetchedAt + ttlMs });
+  if(snapshotDb && diskCacheKey(key)){
+    try { snapshotDb.put(key,body,ttlMs); } catch { /* Keep the live memory cache. */ }
+  }
   while (responseCache.size > 300) responseCache.delete(responseCache.keys().next().value);
 }
 
@@ -850,7 +865,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
 
     }
     groups.push({
-      identityLabel, median, sampleSize: median.sampleSize, peerMedians:priceStats.peerMedians, indicativePeerMedians:priceStats.indicativePeerMedians, peerCount:priceStats.peerCount, peerConfidence:priceStats.peerConfidence,
+      identityKey:groupKey, identityLabel, median, sampleSize: median.sampleSize, peerMedians:priceStats.peerMedians, indicativePeerMedians:priceStats.indicativePeerMedians, peerCount:priceStats.peerCount, peerConfidence:priceStats.peerConfidence,
       currency: group.currency, itemIds,
     });
   }
@@ -923,7 +938,10 @@ async function enrichListingMetrics(items, market, concurrency = 4) {
 
 function json(res, status, data, cacheKey = null, cacheTtl = 0) {
   const body = JSON.stringify(data);
-  if (status === 200) storeResponse(cacheKey, body, cacheTtl);
+  if (status === 200) {
+    if (!data.detailFailures) storeResponse(cacheKey, body, cacheTtl);
+    res.setHeader('X-Data-Fetched-At',String(Date.now()));
+  }
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Browse-Calls': String(apiUsage.browseCalls()) });
   res.end(body);
 }
@@ -957,10 +975,11 @@ if (process.argv.includes('--check-token')) {
       res.writeHead(302, { Location: '/?mode=keyword#search-panel', 'Cache-Control': 'no-store' });
       return res.end();
     }
-    if (url.pathname === '/' || url.pathname === '/client.js' || url.pathname === '/search' || url.pathname === '/search.js' || url.pathname === '/search.css' || url.pathname === '/dashboard.css' || url.pathname === '/hero-car.webp') {
+    if (url.pathname === '/' || url.pathname === '/client.js' || url.pathname === '/data-store.mjs' || url.pathname === '/search' || url.pathname === '/search.js' || url.pathname === '/search.css' || url.pathname === '/dashboard.css' || url.pathname === '/hero-car.webp') {
       const assets = {
         '/': [page, 'text/html; charset=utf-8'],
         '/client.js': [client, 'text/javascript; charset=utf-8'],
+        '/data-store.mjs': [browserDataStore, 'text/javascript; charset=utf-8'],
         '/search': [searchPage, 'text/html; charset=utf-8'],
         '/search.js': [searchClient, 'text/javascript; charset=utf-8'],
         '/search.css': [searchStyles, 'text/css; charset=utf-8'],
@@ -974,7 +993,7 @@ if (process.argv.includes('--check-token')) {
       if (url.pathname.startsWith('/api/')) {
         const hit = cachedResponse(url);
         if (hit) {
-          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Response-Cache': 'HIT', 'X-Browse-Calls': '0' });
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Response-Cache': 'HIT', 'X-Browse-Calls': '0', 'X-Data-Fetched-At':String(hit.fetchedAt || Date.now()) });
           return res.end(hit.body);
         }
         if (!checkRequestRate(req, res, url.pathname)) {

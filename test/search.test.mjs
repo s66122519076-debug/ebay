@@ -57,10 +57,10 @@ test('ordinary products pagination remains unchanged',async()=>{
 // Execute the actual browser pagination function using a mocked backend (no live quota).
 const client=readFileSync(new URL('../client.js',import.meta.url),'utf8');
 const code=client.slice(client.indexOf('  async function getPage(state, pageIndex)'),client.indexOf('  async function load(state, pageIndex'));
-function harness(batches,limit=12,cap=48) {
+function harness(batches,limit=12,cap=48,cached=null) {
  let calls=0;
  const fetch=async url=>{const p=new URL(url,'https://test.invalid').searchParams;const batch=batches[calls++];assert.ok(batch,'unexpected API call');assert.equal(Number(p.get('offset')),batch.offset);if(batch.throw)throw new Error('network unavailable');return {ok:(batch.status??200)>=200&&(batch.status??200)<300,status:batch.status??200,headers:{get:name=>name==='X-Browse-Calls'?String(batch.calls||0):null},json:async()=>({items:(batch.ids||[]).map(id=>({id:String(id)})),nextOffset:batch.next??null,total:null,error:batch.error,code:batch.code})};};
- const getPage=vm.runInNewContext(code+'\ngetPage',{fetch,URLSearchParams,setTimeout:fn=>{fn();return 0;},readResearchSnapshot:()=>null,saveResearchSnapshot:()=>{},apiErrorMessage:(data,response)=>data?.error||('HTTP '+response.status)});
+ const getPage=vm.runInNewContext(code+'\ngetPage',{fetch,URLSearchParams,setTimeout:fn=>{fn();return 0;},readPersistentResearchSnapshot:async()=>cached,savePersistentResearchSnapshot:async()=>{},apiErrorMessage:(data,response)=>data?.error||('HTTP '+response.status)});
  return {getPage,state:{params:new URLSearchParams({researchMode:'tcg'}),pages:new Map(),pendingPages:new Map(),offsets:[0],limit,cap},calls:()=>calls};
 }
 test('fills sparse page, skips empty batch and deduplicates listing IDs',async()=>{
@@ -302,4 +302,16 @@ test('exact card market caps incomplete-summary detail checks without mixing unv
  const result=await api(new URLSearchParams({...target,gradeGroup:'graded',grader:'PSA',grade:'10',currency:'USD'}));
  assert.equal(searches,4);assert.equal(details,24);assert.equal(result.active.searchedCandidates,80);
  assert.equal(result.active.uncheckedByBudget,56);assert.equal(result.active.detailChecks,24);assert.equal(result.active.median.sampleSize,24);
+});
+
+
+test('quota exhaustion returns only a timestamped matching browser snapshot, never retries',async()=>{
+ const cached={items:[{id:'old'}],cachedAt:12345,nextOffset:null,total:null};
+ const h=harness([{offset:0,status:429,error:'quota exhausted'}],12,48,cached);
+ const result=await h.getPage(h.state,0);assert.equal(result.cachedAt,12345);assert.equal(result.items[0].id,'old');assert.equal(h.calls(),1);
+});
+test('network failure after bounded retries can recover matching local snapshot',async()=>{
+ const cached={items:[{id:'old'}],cachedAt:12345,nextOffset:null,total:null};
+ const h=harness(Array.from({length:4},()=>({offset:0,throw:true})),12,48,cached);
+ const result=await h.getPage(h.state,0);assert.equal(result.cachedAt,12345);assert.equal(h.calls(),4);
 });

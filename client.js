@@ -661,7 +661,27 @@ function setupQuotaMonitor() {
   const usageDetail = element('details','','pf-quota-usage');
   const usageBody = element('div');
   usageDetail.append(element('summary','API calls by feature'),usageBody);
-  wrap.append(top,track,details,usageDetail);
+  const storageDetail=element('details','','pf-quota-usage');
+  const storageStatus=element('div','Local search database · recent results up to 2 hours; active-price samples up to 7 days.');
+  const clearData=element('button','Clear local search data','pf-quota-refresh');
+  clearData.type='button';
+  clearData.addEventListener('click',async()=>{
+    if(!confirm('Clear cached search results and local price history? Saved items are not affected.'))return;
+    try {
+      const store=await getBrowserDataStore();
+      if(!store)throw Error('Unavailable');
+      await store.clear();
+      document.querySelectorAll('.pf-local-price-history').forEach(node=>node.remove());
+      storageStatus.textContent='Local search results and price history cleared.';
+    }catch{storageStatus.textContent='Browser database unavailable or could not be cleared.';}
+    try{localStorage.removeItem(RESEARCH_CACHE_KEY);}catch{}
+  });
+  storageDetail.append(element('summary','Local search database'),storageStatus,clearData);
+  void getBrowserDataStore().then(store=>{
+    if(store)storageStatus.textContent='Ready · this browser only · results up to 2 hours; active-price samples up to 7 days.';
+    else storageStatus.textContent='Browser database unavailable. Recent-result fallback remains in use where supported.';
+  });
+  wrap.append(top,track,details,usageDetail,storageDetail);
   panel.append(wrap);
   const style = element('style', `
     .pf-quota-monitor{margin-top:16px;padding:12px 14px;border:1px solid #8a939d55;border-radius:8px;background:#23292e55;color:#f0f3f5;font-size:12px}
@@ -742,13 +762,63 @@ function saveResearchSnapshot(state, data) {
       localStorage.setItem(RESEARCH_CACHE_KEY, JSON.stringify(list.filter(e=>e.key !== key)));
       return;
     }
-    const entry = {key,time:Date.now(),data};
+    const entry = {key,time:Math.min(data.dataFetchedAt || Date.now(),Date.now()),data};
+    if(list.some(e=>e.key===key && e.time>entry.time))return;
     if (JSON.stringify(entry).length > 250000) return;
     const next = [entry,...list.filter(e=>e.key !== key && Date.now() - e.time <= RESEARCH_CACHE_MAX_AGE)].slice(0,8);
     localStorage.setItem(RESEARCH_CACHE_KEY, JSON.stringify(next));
   } catch {}
 }
 
+let browserDataStorePromise;
+function getBrowserDataStore() {
+  if (!browserDataStorePromise) browserDataStorePromise=Promise.race([
+    import('/data-store.mjs').then(m=>m.openBrowserStore(window.indexedDB)).catch(()=>null),
+    new Promise(resolve=>setTimeout(()=>resolve(null),2000))
+  ]);
+  return browserDataStorePromise;
+}
+async function readPersistentResearchSnapshot(state) {
+  const key=researchCacheKey(state);
+  if(!key)return null;
+  const legacy=readResearchSnapshot(state);
+  try {
+    const store=await getBrowserDataStore();
+    const row=await store?.get(key);
+    const entry=row?.snapshot;
+    if(entry?.data?.items?.length && (!legacy || entry.time>legacy.cachedAt)) {
+      return {...entry.data,cachedAt:entry.time,cacheSource:'browser-database',nextOffset:null,total:null};
+    }
+  }catch{}
+  return legacy;
+}
+async function savePersistentResearchSnapshot(state,data) {
+  if(data.cachedAt || data.detailFailures)return;
+  saveResearchSnapshot(state,data);
+  const key=researchCacheKey(state);
+  if(!key)return;
+  try{
+    const store=await getBrowserDataStore();
+    await store?.put(key,data,{observedAt:data.dataFetchedAt || Date.now(),recordHistory:data.browseCalls>0});
+  }catch{}
+}
+async function showLocalPriceHistory(state,result,stillCurrent) {
+  const key=researchCacheKey(state);
+  if(!key)return;
+  try {
+    const store=await getBrowserDataStore();
+    const row=await store?.get(key);
+    if(!stillCurrent()||!row?.history?.length)return;
+    const details=element('details','','research-note pf-local-price-history');
+    details.append(element('summary','Local price history · '+row.history.length+' observations'));
+    details.append(element('p','Active asking-price samples only · stored in this browser for up to 7 days · not sold prices or a live price chart.'));
+    for(const point of row.history.slice(0,12)){
+      details.append(element('p',formatTime(new Date(point.time).toISOString())+' · '+point.label+' · '+(point.indicative?'Indicative median ':'Median ')+point.value.toFixed(2)+' '+point.currency+' · n='+point.n));
+    }
+    const summary=result.querySelector('.market-summary');
+    if(summary)summary.after(details);
+  }catch{}
+}
 function apiErrorMessage(data, response) {
   const message = data?.error || 'Request failed. Please try again.';
   if (response.status === 429) {
@@ -1574,7 +1644,7 @@ function setupResearch() {
       const collected = [];
       const seen = new Set(isTcg ? [...state.pages.entries()].filter(([i])=>i<pageIndex).flatMap(([,p])=>p.items.map(item=>String(item.browseId || item.id))) : []);
       let last, failures = 0, marketStats = null, marketMedian = null, medianUnavailableReason = null;
-      let batchCount = 0, browseCalls = 0;
+      let batchCount = 0, browseCalls = 0, oldestFetchedAt = Infinity;
       const pageCallBudget = 36;
       // Fill the user-facing page using multiple upstream batches, bounded to protect API quota.
       const maxBatches = isTcg ? 6 : Number.POSITIVE_INFINITY;
@@ -1601,13 +1671,19 @@ function setupResearch() {
             }
             break;
           } catch (error) {
-            if (!isTcg || attempt >= 3) throw error;
+            if (!isTcg || attempt >= 3) {
+              if (!last && pageIndex === 0 && !state.image) {
+                const cached=await readPersistentResearchSnapshot(state);
+                if(cached){state.pages.set(pageIndex,cached);return cached;}
+              }
+              throw error;
+            }
             await new Promise(resolve => setTimeout(resolve, 800 * (2 ** attempt)));
           }
         }
         if (!response.ok) {
-          if (!last && (response.status === 429 || batch.code === 'LOCAL_DAILY_BUDGET') && pageIndex === 0 && !state.image) {
-            const cached = readResearchSnapshot(state);
+          if (!last && ([429,502,503,504].includes(response.status) || batch.code === 'LOCAL_DAILY_BUDGET') && pageIndex === 0 && !state.image) {
+            const cached = await readPersistentResearchSnapshot(state);
             if (cached) {
               state.pages.set(pageIndex, cached);
               return cached;
@@ -1620,6 +1696,8 @@ function setupResearch() {
           throw Error(apiErrorMessage(batch, response));
         }
         last = batch;
+        const fetchedAt=Number(response.headers?.get('X-Data-Fetched-At')||0);
+        oldestFetchedAt=Math.min(oldestFetchedAt,fetchedAt>0&&fetchedAt<=Date.now()?fetchedAt:Date.now());
         if (last.marketStats) marketStats = last.marketStats;
         if (!marketMedian && last.marketMedian) marketMedian = last.marketMedian;
         if (!medianUnavailableReason && last.medianUnavailableReason) medianUnavailableReason = last.medianUnavailableReason;
@@ -1634,7 +1712,7 @@ function setupResearch() {
         cursor = next != null && next > cursor ? next : null;
       } while (collected.length < target && cursor != null && batchCount < maxBatches && (!isTcg || browseCalls < pageCallBudget));
       const result = {
-        ...last, items: collected, nextOffset: cursor, detailFailures: failures, browseCalls,
+        ...last, items: collected, nextOffset: cursor, detailFailures: failures, browseCalls, dataFetchedAt:Number.isFinite(oldestFetchedAt)?oldestFetchedAt:Date.now(),
         scanBudgetReached: isTcg && browseCalls >= pageCallBudget && cursor != null && collected.length < target,
         marketStats: marketStats || last.marketStats || null,
         marketMedian: marketMedian || last.marketMedian || null,
@@ -1642,7 +1720,7 @@ function setupResearch() {
       };
       // Never compare unlike products or card variants against one search median.
       state.pages.set(pageIndex, result);
-      if (pageIndex === 0 && !state.image) saveResearchSnapshot(state, result);
+      if (pageIndex === 0 && !state.image) await savePersistentResearchSnapshot(state, result);
       if (cursor != null && previousCount + collected.length < state.cap)
         state.offsets[pageIndex+1] = cursor;
       return result;
@@ -1730,6 +1808,7 @@ function setupResearch() {
       }
     }
     if (summary.childElementCount) result.append(summary);
+    if (!state.image) void showLocalPriceHistory(state,result,()=>version===requestVersion);
     if (items.length) {
       const grid = element('div', '', 'similar-grid');
       renderDiscoveryCards(grid, items, 'View details', comparisonMedian, comparableIds, exactOnly);
