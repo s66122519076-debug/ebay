@@ -159,3 +159,20 @@ test('does not automatically retry TCG 429 quota responses',async()=>{
  await assert.rejects(()=>h.getPage(h.state,0),/rate limited|Request failed/);
  assert.equal(h.calls(),1);
 });
+
+test('vehicle and auto-parts searches keep their original query and filters outside TCG normalization',async()=>{
+ let captured;
+ const api=createResearch({
+  browseGet:async path=>{captured=new URL(path,'https://api.ebay.com');return {total:1,itemSummaries:[{id:'vehicle-1'}]};},
+  shapeSummary:x=>x,ApiError:Error,marketIds:new Set(['EBAY_US'])
+ });
+ const url=new URL('http://localhost/api/research?q=Kawasaki+Z125+Pro+2017+brake+lever&market=EBAY_US&categoryId=33559&limit=12&cap=100&offset=0&sort=price&minPrice=10&maxPrice=80&condition=NEW');
+ const data=await api.search(url);
+ assert.equal(captured.searchParams.get('q'),'Kawasaki Z125 Pro 2017 brake lever');
+ assert.equal(captured.searchParams.get('category_ids'),'33559');
+ assert.equal(captured.searchParams.get('sort'),'price');
+ assert.equal(captured.searchParams.get('filter'),'price:[10..80],conditions:{NEW}');
+ assert.equal(captured.searchParams.has('tcg'),false);
+ assert.equal(data.items.length,1);
+ assert.equal(data.total,1);
+});
