@@ -226,3 +226,43 @@ test('browser snapshot persists across reload, matches full filters, expires and
  cache().save(state,{items:[]});
  assert.equal(cache().read(state),null);
 });
+
+test('mixed Radiant Charizard mock data: separate exact groups, report exclusions and indicative peer prices',async()=>{
+ const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+ const code=server.slice(server.indexOf('async function exactActiveMedianForTcg('),server.indexOf('async function enrichListingMetrics('));
+ const base={cardName:'Radiant Charizard',set:'Crown Zenith',number:'020/159',language:'English',variant:'Radiant Holo',categoryId:'183454',gradingStatus:'Graded',grader:'PSA',grade:'10'};
+ const create=(id,price,patch={},extra={})=>({id:String(id),browseId:'v1|'+id+'|0',title:'Radiant Charizard 020/159',price:{value:price,currency:'USD'},identity:{...base,...patch},detailVerified:true,...extra});
+ const entries=[
+   create(1,100),create(2,120),create(3,140),
+   create(4,60,{grade:'9'}),create(5,80,{grade:'9'}),
+   create(6,30,{gradingStatus:'Ungraded',cardCondition:'Near mint'}),
+   create(7,9,{gradingStatus:'Ungraded',cardCondition:'Lightly played'}),
+   create(8,200,{language:'Japanese'}),create(9,500,{set:'Pokemon GO',number:'011/078'}),
+   create(10,1000,{language:''}),create(11,1,{}, {buyingOptions:['AUCTION']}),
+   create(12,0),create(13,50,{variant:'Reverse Holo'})
+ ];
+ const cache=new Map();
+ const run=vm.runInNewContext(code+'\nexactActiveMedianForTcg',{
+  parseTcgQuery,matchesTcgCandidate,matchesTcgListing,listingKey,
+  strictCardIdentity:item=>item.identity,strictIdentityMissing:x=>['cardName','set','number','language','variant','categoryId'].filter(k=>!x[k]),
+  parseTcgTargetIdentity:()=>null,listing:async({id})=>entries.find(x=>x.id===id),
+  exactNormalize:x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,''),tcgMarketCache:cache,
+  MIN_MARKET_SAMPLE,groupPriceStats,marketIdentityKey,validMarketPrice
+ });
+ const result=await run(entries,'EBAY_US','183454','Radiant Charizard 020/159');
+ assert.equal(result.byItem['v1|1|0'].median.indicativeValue,'120.00');
+ assert.equal(result.byItem['v1|1|0'].indicativePeerMedian,'130.00');
+ assert.equal(result.byItem['v1|4|0'].median.indicativeValue,'70.00');
+ assert.equal(result.byItem['v1|6|0'].median.indicativeValue,'30.00');
+ assert.equal(result.byItem['v1|7|0'].median.indicativeValue,'9.00');
+ assert.equal(result.byItem['v1|8|0'].median.indicativeValue,'200.00');
+ assert.equal(result.byItem['v1|13|0'].median.indicativeValue,'50.00');
+ assert.ok(!result.displayItemIds.includes('v1|9|0'));
+ assert.equal(result.byItem['v1|10|0'].status,'identity-incomplete');
+ assert.ok(result.byItem['v1|10|0'].missing.includes('language'));
+ assert.equal(result.byItem['v1|11|0'].reason,'Auction excluded');
+ assert.equal(result.byItem['v1|12|0'].reason,'Invalid price or currency');
+ assert.equal(result.active.sampleSize,9);
+ assert.equal(result.sold.available,false);
+ assert.equal(result.ready,false);
+});

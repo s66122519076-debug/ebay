@@ -573,7 +573,7 @@ async function exactCardMarketSearch(params, options = {}) {
   const grader = group === 'graded' ? (params.get('grader') || 'PSA').trim().toUpperCase() : '';
   const grade = group === 'graded' ? (params.get('grade') || '').trim() : '';
   const rawCondition = group === 'raw' ? (params.get('rawCondition') || '').trim() : '';
-  if (group === 'graded' && (!['PSA','BGS','CGC','SGC'].includes(grader) || !/^(?:10|9|8|7|6|5|4|3|2|1)(?:\.5)?$/.test(grade))) {
+  if (group === 'graded' && (!['PSA','BGS','CGC','SGC'].includes(grader) || !/^(?:10|[1-9](?:\.5)?)$/.test(grade))) {
     return { ready: false, missing: ['Grading company and grade'], reason: 'The source listing does not provide a verified grading company and grade.' };
   }
   if (group === 'raw' && !rawCondition) {
@@ -660,6 +660,7 @@ async function exactCardMarketSearch(params, options = {}) {
     ready: active.status === 'ready',
     matchingMethod: 'structured-exact-match',
     marketSource: 'active-listings',
+    sold: {available:false, reason:'Verified sold transaction data unavailable from Browse API'},
     minimumSampleSize: MIN_MARKET_SAMPLE,
     identity, gradeGroup: group, grader, grade, rawCondition,
     active: { available: true, items: activeMatches, median: active,
@@ -704,6 +705,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
   const parsed = parseTcgQuery(query);
   const candidates = (items || []).filter(candidate => matchesTcgCandidate(candidate, parsed));
   const displayItemIds = new Set();
+  const exclusions = Object.create(null);
   let detailFailures = 0;
   const verified = [];
   let detailNext = 0;
@@ -742,15 +744,19 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       // but it must never enter a market-price sample.
       displayItemIds.add(listingKey(candidate));
       const missingCoreIdentity = strictIdentityMissing(identity);
-      if (missingCoreIdentity.length) continue;
+      const displayKey = listingKey(candidate);
+      if (missingCoreIdentity.length) { exclusions[displayKey] = {status:'identity-incomplete',missing:missingCoreIdentity}; continue; }
       if (identity.gradingStatus === 'Graded') {
         if (!['PSA', 'BGS', 'CGC', 'SGC'].includes(String(identity.grader || '').toUpperCase()) ||
-            !/^(?:10|9|8|7|6|5|4|3|2|1)(?:\.5)?$/.test(String(identity.grade || ''))) continue;
+            !/^(?:10|[1-9](?:\.5)?)$/.test(String(identity.grade || ''))) { exclusions[displayKey] = {status:'identity-incomplete',missing:['Verified grading company / grade']}; continue; }
       } else if (identity.gradingStatus === 'Ungraded') {
-        if (!identity.cardCondition) continue;
-      } else continue;
+        if (!identity.cardCondition) { exclusions[displayKey] = {status:'identity-incomplete',missing:['Raw card condition']}; continue; }
+      } else { exclusions[displayKey] = {status:'identity-incomplete',missing:['Grading status']}; continue; }
       const currency = String(detail.price?.currency || '').toUpperCase();
-      if (!currency || !validMarketPrice(detail,currency)) continue;
+      if (!currency || !validMarketPrice(detail,currency)) {
+        exclusions[displayKey] = {status:'excluded',reason:(detail.buyingOptions||[]).includes('AUCTION')?'Auction excluded':'Invalid price or currency'};
+        continue;
+      }
       verified.push({ candidate, detail, identity, currency });
     }
   });
@@ -760,7 +766,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
   // prints. Group by the complete identity so card numbers, sets, languages,
   // variants, grading companies and grades are never pooled together.
   const cacheId = marketCacheKey || JSON.stringify([
-    market, selectedCategoryId, exactNormalize(query),
+    market, selectedCategoryId, exactNormalize(query), suppliedIdentity,
   ]);
   let cacheEntry = tcgMarketCache.get(cacheId);
   if (!cacheEntry || cacheEntry.expires <= Date.now()) {
@@ -784,7 +790,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
   }
   tcgMarketCache.set(cacheId, cacheEntry);
 
-  const byItem = Object.create(null);
+  const byItem = Object.assign(Object.create(null), exclusions);
   const groups = [];
   const comparisonItemIds = [];
   for (const [groupKey,cachedGroup] of cacheEntry.groups) {
@@ -823,11 +829,11 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
       if (!id) continue;
       itemIds.push(id);
       comparisonItemIds.push(id);
-      byItem[id] = {...comparison, peerMedian:priceStats.peerMedians[id] || null, peerCount:priceStats.peerCount, peerConfidence:priceStats.peerConfidence};
+      byItem[id] = {...comparison, peerMedian:priceStats.peerMedians[id] || null, indicativePeerMedian:priceStats.indicativePeerMedians[id] || null, peerCount:priceStats.peerCount, peerConfidence:priceStats.peerConfidence};
 
     }
     groups.push({
-      identityLabel, median, sampleSize: median.sampleSize, peerMedians:priceStats.peerMedians, peerCount:priceStats.peerCount, peerConfidence:priceStats.peerConfidence,
+      identityLabel, median, sampleSize: median.sampleSize, peerMedians:priceStats.peerMedians, indicativePeerMedians:priceStats.indicativePeerMedians, peerCount:priceStats.peerCount, peerConfidence:priceStats.peerConfidence,
       currency: group.currency, itemIds,
     });
   }
@@ -837,9 +843,9 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
   const singleGroup = groups.length === 1 ? groups[0] : null;
   const totalSample = groups.reduce((sum, group) => sum + group.sampleSize, 0);
   const reason = groups.length
-    ? (groups.some(group=>group.median.status==='ready') ? null : 'ข้อมูลราคาประกาศขายที่ตรงรุ่นยังไม่ถึง 5 รายการต่อกลุ่ม')
+    ? (groups.some(group=>group.median.status==='ready') ? null : 'มีราคากลางเบื้องต้นจากตัวอย่างที่ตรงรุ่น แต่ยังไม่ถึง 5 รายการต่อกลุ่ม จึงมีความน่าเชื่อถือต่ำมาก')
     : uniqueDisplayIds.length
-      ? 'พบรายการที่ตรงชื่อและเกรด แต่ข้อมูลชื่อการ์ด ชุด หรือหมายเลขการ์ดยังไม่ครบ จึงไม่รวมราคาเพื่อป้องกันราคากลางผิดรุ่น'
+      ? 'พบรายการที่ตรงคำค้น แต่ข้อมูลระบุตัวตน สภาพ เกรด หรือราคาไม่ผ่านเกณฑ์ จึงไม่รวมราคาเพื่อป้องกันราคากลางผิดรุ่น'
       : 'ไม่พบรายการที่ตรงกับชื่อการ์ดและเกรดที่ค้นหา';
 
   return {
@@ -847,6 +853,7 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
     ready: groups.some(group=>group.median.status==='ready'),
     matchingMethod: 'exact-query-and-card-identity-groups',
     marketSource: 'active-listings',
+    sold: {available:false, reason:'Verified sold transaction data unavailable from Browse API'},
     minimumSampleSize: MIN_MARKET_SAMPLE,
     identity: suppliedTarget && singleGroup ? suppliedTarget : null,
     identityLabel: singleGroup?.identityLabel || null,
@@ -975,7 +982,7 @@ if (process.argv.includes('--check-token')) {
           const exactQuery = params.get('q') || '';
           const candidateItems = data.items || [];
           const marketCacheParams = new URLSearchParams(params);
-          for (const key of ['offset', 'take', 'tcgIdentity', 'limit', 'cap']) marketCacheParams.delete(key);
+          for (const key of ['offset', 'take', 'limit', 'cap']) marketCacheParams.delete(key);
           const cardMarkets = await exactActiveMedianForTcg(
             candidateItems, market, params.get('categoryId'), exactQuery,
             suppliedIdentity, marketCacheParams.toString()

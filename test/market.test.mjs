@@ -49,3 +49,34 @@ test('set series prefixes do not split an identical expansion',()=>{
  assert.notEqual(marketIdentityKey(base,'USD'),marketIdentityKey({...alias,set:'Pokemon GO'},'USD'));
  assert.notEqual(marketIdentityKey(base,'USD'),marketIdentityKey({...alias,variant:'Holo, Asia Gym'},'USD'));
 });
+
+test('one through four exact listings have an indicative median, never reliable readiness',()=>{
+ for(const [values,expected] of [[[120],'120.00'],[[100,140],'120.00'],[[90,120,200],'120.00'],[[80,100,140,200],'120.00']]){
+  const m=medianSummary(sample(values),'USD');
+  assert.equal(m.value,null);assert.equal(m.indicativeValue,expected);
+  assert.equal(m.sampleSize,values.length);assert.equal(m.status,'insufficient-sample');
+ }
+ assert.equal(medianSummary([],'USD').indicativeValue,null);
+ assert.equal(medianSummary(sample([80,100,120,140,200]),'USD').indicativeValue,null);
+});
+test('indicative peers exclude the item itself and are unavailable when alone',()=>{
+ const one=groupPriceStats(sample([120]),'USD');
+ assert.equal(one.peerCount,0);assert.equal(Object.keys(one.indicativePeerMedians).length,0);
+ const three=groupPriceStats(sample([100,120,200]),'USD');
+ assert.equal(three.peerCount,2);
+ assert.deepEqual({...three.indicativePeerMedians},{1:'160.00',2:'150.00',3:'110.00'});
+ assert.equal(Object.keys(three.peerMedians).length,0);
+});
+test('base sets and generic promos do not collide across different series',()=>{
+ assert.equal(identityField('set','SWSH'),identityField('set','Sword & Shield Base Set'));
+ assert.equal(identityField('set','SM: Base Set'),identityField('set','Sun & Moon'));
+ assert.notEqual(identityField('set','SM Base Set'),identityField('set','SWSH Base Set'));
+ assert.notEqual(identityField('set','SM Promos'),identityField('set','XY Promos'));
+ assert.equal(identityField('set','XY: Evolutions'),'evolutions');
+ assert.equal(identityField('set','SMash'),'smash');
+});
+test('price data must be decimal amounts with matching currency',()=>{
+ const entries=[item(1,'120.00'),item(2,true),item(3,'0x20'),item(4,'1e3'),item(5,[]),item(6,0),item(7,'120.00','EUR')];
+ const result=medianSummary(entries,'USD');
+ assert.equal(result.sampleSize,1);assert.equal(result.indicativeValue,'120.00');
+});

@@ -765,7 +765,7 @@ function listingDetailsLink(item, content, className = '') {
 }
 
 function marketConfidenceLabel(level) {
-  return ({insufficient:'Insufficient',low:'Low sample confidence',medium:'Medium sample confidence',higher:'Higher sample confidence'})[level] || 'Unrated';
+  return ({insufficient:'Very low sample confidence',low:'Low sample confidence',medium:'Medium sample confidence',higher:'Higher sample confidence'})[level] || 'Unrated';
 }
 
 function renderDiscoveryCards(container, items, actionLabel = 'View details', marketMedian = null, comparableIds = null, exactOnly = false) {
@@ -798,29 +798,34 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
       const activeCount = Number(groupMedian?.sampleSize ?? comparison.sampleSize ?? 0);
       const peerCount = Number(comparison.peerCount || 0);
       const itemPrice = Number(item.price?.value);
-      const peerPrice = Number(comparison.peerMedian);
+      const provisionalPeer = !comparison.peerMedian && Boolean(comparison.indicativePeerMedian);
+      const peerValue = comparison.peerMedian || comparison.indicativePeerMedian;
+      const peerPrice = Number(peerValue);
       if (groupMedian?.value) {
         metrics.append(iconText('chart', 'Active median: ' + groupMedian.value + ' ' + groupMedian.currency, 'market-card-median'));
         metrics.append(iconText('info', 'n=' + activeCount + ' · ' + marketConfidenceLabel(groupMedian.confidence), 'market-sample'));
+      } else if (groupMedian?.indicativeValue) {
+        metrics.append(iconText('chart', 'Observed median: ' + groupMedian.indicativeValue + ' ' + groupMedian.currency, 'market-card-median'));
+        metrics.append(iconText('info', 'n=' + activeCount + ' · very low confidence', 'market-sample'));
       } else if (groupMedian) {
-        metrics.append(iconText('info', 'Insufficient sample · ' + activeCount + '/' + (groupMedian.minimumSampleSize || 5) + ' listings', 'market-delta unavailable'));
+        metrics.append(iconText('info', 'No valid price samples', 'market-delta unavailable'));
       } else {
         const label = comparison.status === 'identity-incomplete' ? 'Card details incomplete · no median' :
           comparison.status === 'excluded' ? 'Not comparable · no median' : 'Market data unavailable';
-        metrics.append(iconText('info', label, 'market-delta unavailable'));
+        metrics.append(iconText('info', comparison.missing?.length ? 'Missing: '+comparison.missing.join(', ') : comparison.reason || label, 'market-delta unavailable'));
       }
-      if (comparison.peerMedian && Number.isFinite(itemPrice) && itemPrice > 0 &&
+      if (peerValue && Number.isFinite(itemPrice) && itemPrice > 0 &&
           item.price?.currency === groupMedian?.currency && peerPrice > 0) {
-        metrics.append(iconText('chart', 'Peer median: ' + comparison.peerMedian + ' ' + groupMedian.currency + ' (n=' + peerCount + ' · ' + marketConfidenceLabel(comparison.peerConfidence) + ')', 'market-card-median'));
+        metrics.append(iconText('chart', (provisionalPeer ? 'Observed peer median: ' : 'Peer median: ') + peerValue + ' ' + groupMedian.currency + ' (n=' + peerCount + ' · ' + marketConfidenceLabel(comparison.peerConfidence) + ')', 'market-card-median'));
         const delta = itemPrice - peerPrice;
         const pct = Math.abs(delta / peerPrice * 100);
         const label = Math.abs(delta)<0.005 ? 'At peer median' :
           Math.abs(delta).toFixed(2) + ' ' + item.price.currency + ' (' + pct.toFixed(1) + '%) ' +
           (delta > 0 ? 'above peer median' : 'below peer median');
-        metrics.append(iconText(delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', label,
-          'market-delta ' + (delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
-      } else if (groupMedian?.value) {
-        metrics.append(iconText('info','Peer comparison needs 5 other listings (n=' + peerCount + ')','market-delta unavailable'));
+        metrics.append(iconText(provisionalPeer ? 'info' : delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', (provisionalPeer?'Indicative · ':'')+label,
+          'market-delta ' + (provisionalPeer?'unavailable':delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
+      } else if (groupMedian?.value || groupMedian?.indicativeValue) {
+        metrics.append(iconText('info','No other verified listing for comparison (n=' + peerCount + ')','market-delta unavailable'));
       }
     } else {
       const itemPrice = Number(item.price?.value), medianPrice = Number(marketMedian?.value);
@@ -1646,7 +1651,7 @@ function setupResearch() {
       const groupsById = new Map(marketStats.groups.flatMap(group => (group.itemIds || []).map(id=>[String(id),group])));
       for (const item of items) {
         const group = groupsById.get(String(item.browseId || item.id));
-        if (group) item.marketComparison = { status: group.median.status, median: group.median, sampleSize: group.sampleSize, peerMedian: group.peerMedians?.[String(item.browseId || item.id)] || null, peerCount: group.peerCount, peerConfidence: group.peerConfidence };
+        if (group) item.marketComparison = { status: group.median.status, median: group.median, sampleSize: group.sampleSize, peerMedian: group.peerMedians?.[String(item.browseId || item.id)] || null, indicativePeerMedian: group.indicativePeerMedians?.[String(item.browseId || item.id)] || null, peerCount: group.peerCount, peerConfidence: group.peerConfidence };
       }
     }
     result.replaceChildren(element('div', (data.cachedAt ? 'CACHED RESULTS' : 'SEARCH RESULTS') + ' · ' + items.length + ' ITEMS', 'result-title'));
@@ -1661,7 +1666,8 @@ function setupResearch() {
     let exactOnly = false;
     if (state.params.get('researchMode') === 'tcg') {
       summary.append(element('strong', 'ราคากลางประกาศขาย (Active Listings) · Exact Match', 'market-section-heading'));
-      summary.append(element('span','ขั้นต่ำ 5 รายการต่อรุ่น · ระดับความเชื่อมั่นตามจำนวนตัวอย่าง · ไม่รวมค่าส่ง/ประมูลที่ระบุประเภท · ไม่ใช่ราคาขายสำเร็จ','market-sample'));
+      summary.append(element('span','ใช้ทุกตัวอย่างที่ตรงรุ่น · 1–4 รายการแสดงค่ากลางเบื้องต้น (ความน่าเชื่อถือต่ำมาก) · ไม่รวมค่าส่ง/ประมูลที่ระบุประเภท','market-sample'));
+      summary.append(element('span','Sold Listings: ไม่มีข้อมูลราคาขายสำเร็จที่ตรวจสอบได้จาก Browse API','market-sample'));
       const groups = Array.isArray(marketStats?.groups) ? marketStats.groups : [];
       const active = marketStats?.active || null;
       const activeMedian = active?.median;
@@ -1679,7 +1685,9 @@ function setupResearch() {
           const median = group.median;
           const label = median?.value
             ? 'ราคากลาง ' + median.value + ' ' + median.currency + ' · n=' + group.sampleSize + ' · ' + marketConfidenceLabel(median.confidence)
-            : 'ข้อมูลไม่เพียงพอ (' + group.sampleSize + '/5 รายการ)';
+            : median?.indicativeValue
+              ? 'ค่ากลางเบื้องต้น ' + median.indicativeValue + ' ' + median.currency + ' · n=' + group.sampleSize + ' · ความน่าเชื่อถือต่ำมาก'
+              : 'ไม่มีตัวอย่างราคาที่ผ่านเกณฑ์';
           summary.append(element('span',group.identityLabel + ' — ' + label,'market-identity'));
         }
         if (groups.length > 1) {
@@ -2261,7 +2269,9 @@ function buildCardResearchPanel() {
     const identity={cardName:name.value.trim(),set:set.value.trim(),number:number.value.trim(),language:language.value.trim(),variant:variant.value.trim()};
     const groups=[{label:'Raw',group:'raw',rawCondition:rawCondition.value.trim()},{label:'PSA 9',group:'graded',grader:'PSA',grade:'9'},{label:'PSA 10',group:'graded',grader:'PSA',grade:'10'}];
     const results=[];
+    let blockedMarketError='';
     for(const group of groups){
+      if(blockedMarketError){results.push({...group,ready:false,reason:blockedMarketError});continue;}
       try{
         if(group.group==='raw'&&!group.rawCondition){
           results.push({...group,ready:false,reason:'Enter the exact raw-card condition to compare Raw listings.'});
@@ -2277,11 +2287,12 @@ function buildCardResearchPanel() {
         else{q.set('grader',group.grader);q.set('grade',group.grade);}
         const response=await fetch('/api/card-market?'+q,{signal:controller.signal});
         const data=await response.json();
-        if(!response.ok)throw Error(data.error||'Market search failed');
+        if(!response.ok)throw Object.assign(Error(apiErrorMessage(data,response)),{status:response.status});
         results.push({...group,...data});
       }catch(error){
         if(controller.signal.aborted)return;
         results.push({...group,ready:false,reason:error.message});
+        if(error.status===429) blockedMarketError=error.message;
       }
       if(controller.signal.aborted)return;
       if(key()!==requestKey){
@@ -2290,7 +2301,7 @@ function buildCardResearchPanel() {
       }
     }
     gradeOut.replaceChildren();
-    gradeOut.append(element('p','Exact Match Only · Sampled active asking prices (excluding shipping and identified auctions). Minimum 5 verified listings per group; not sold prices. Grade, language, variant and condition are kept separate.','cr-warning'));
+    gradeOut.append(element('p','Exact Match Only · Sampled active asking prices (excluding shipping and identified auctions). 1–4 exact listings show an indicative median only (very low confidence); verified sold prices are unavailable. Grade, language, variant and condition are kept separate.','cr-warning'));
     const comparison=element('div','','cr-grade-grid');
     const displayAmount=item=>{
       const value=Number(item?.price?.value),code=item?.price?.currency||'';
@@ -2298,18 +2309,18 @@ function buildCardResearchPanel() {
       return Number.isFinite(value)&&rate!=null?money(value*rate):item?.price?.value+' '+code;
     };
     const displayMedian=median=>{
-      if(!median?.value)return 'No reliable median';
+      const value=median?.value||median?.indicativeValue;
+      if(!value)return 'No verified sample';
       const rate=exchangeRate(median.currency,selectedCurrency);
-      return rate!=null?money(Number(median.value)*rate):median.value+' '+median.currency;
+      return (median.value?'':'Indicative · ')+(rate!=null?money(Number(value)*rate):value+' '+median.currency);
     };
     for(const group of results){
       const tile=element('article','','cr-grade-tile');
       const activeMedian=group.active?.median;
       tile.append(element('small',group.label));
-      tile.append(element('strong',activeMedian?.value?displayMedian(activeMedian):'No reliable active median'));
+      tile.append(element('strong',displayMedian(activeMedian)));
       tile.append(element('span',group.reason||(activeMedian ? (activeMedian.sampleSize||0)+' exact active matches · '+marketConfidenceLabel(activeMedian.confidence) : 'Identity incomplete')));
       if(group.active?.searchedCandidates!=null) tile.append(element('span','Checked '+group.active.searchedCandidates+' candidates across '+group.active.queryCount+' query variants'));
-      if(activeMedian?.value) tile.append(element('span','Range: '+activeMedian.min+'–'+activeMedian.max+' '+activeMedian.currency));
       comparison.append(tile);
     }
     gradeOut.append(comparison);
