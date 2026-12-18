@@ -1970,7 +1970,7 @@ function setupResearch() {
     return nav;
   }
   async function prefetchPages(state, pageIndex, version) {
-    // Scan the next two TCG result pages in the background so the market
+    // Scan only the immediately following TCG page in the background so the market
     // accumulator includes later-page listings without requiring manual clicks.
     if (state.params.get('researchMode') !== 'tcg' || state.prefetchingPages) return;
     state.prefetchingPages = true;
@@ -1980,7 +1980,7 @@ function setupResearch() {
     if (state.offsets[pageIndex+1] != null) currentNav?.append(note);
     let marketUpdated = false;
     try {
-      for (let i = pageIndex + 1; i <= pageIndex + 2; i++) {
+      for (let i = pageIndex + 1; i <= pageIndex + 1; i++) {
         if (version !== requestVersion || state.offsets[i] == null || i*state.limit >= state.cap) break;
         try {
           const next = await getPage(state, i);
