@@ -120,10 +120,41 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
       cursor = start + skip + items.length;
     } else {
       cursor = start + skip;
-      // Fetch small groups so a full page stops further detail requests.
-      for (let i = skip; i < candidates.length && items.length < scanTake; i += 8) {
-        const end = Math.min(i + 8, candidates.length);
-        const details = await Promise.all(candidates.slice(i, end).map(async candidate => {
+      // Browse search summaries may already contain the structured condition
+      // descriptors needed for grader/grade filtering. Reuse them first and
+      // request item details only when that evidence is absent or incomplete.
+      const summaryConditionMatches = candidate => {
+        const descriptors = candidate.conditionDescriptors || [];
+        if (!descriptors.length) return null;
+        const matches = checks.every(check => descriptors.some(d => {
+          const name = d.name || d.conditionDescriptorName || '';
+          const values = d.values || d.conditionDescriptorValues || [];
+          return descriptorKind(name) === check.kind &&
+            values.some(v => canonical(v.content ?? v.name ?? v.conditionDescriptorValueName) === canonical(check.name));
+        }));
+        return { matches, descriptors };
+      };
+      const needsDetails = [];
+      for (let j = skip; j < candidates.length && items.length < scanTake; j++) {
+        const candidate = candidates[j];
+        const summary = summaryConditionMatches(candidate);
+        if (summary) {
+          cursor = start + j + 1;
+          if (summary.matches) items.push({
+            ...shaped[j],
+            conditionDescriptors: summary.descriptors,
+            localizedAspects: candidate.localizedAspects || [],
+            soldQuantity: shaped[j].soldQuantity,
+          });
+        } else {
+          needsDetails.push(j);
+        }
+      }
+      // Only unresolved candidates need the more expensive item-detail call.
+      for (let i = 0; i < needsDetails.length && items.length < scanTake; i += 8) {
+        const indexes = needsDetails.slice(i, i + 8);
+        const details = await Promise.all(indexes.map(async index => {
+          const candidate = candidates[index];
           try {
             return candidate.itemId ? await browseGet('/buy/browse/v1/item/' + encodeURIComponent(candidate.itemId), market) : null;
           } catch (error) {
@@ -133,13 +164,14 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
           }
         }));
         if (details.every(detail => !detail) && firstDetailError) throw firstDetailError;
-        for (let j = i; j < end && items.length < scanTake; j++) {
-          cursor = start + j + 1;
-          const detail = details[j - i];
+        for (let k = 0; k < indexes.length && items.length < scanTake; k++) {
+          const j = indexes[k];
+          cursor = Math.max(cursor, start + j + 1);
+          const detail = details[k];
           if (!detail) continue;
           const ds = detail.conditionDescriptors || [];
-          const matches = checks.every(check => ds.some(d => descriptorKind(d.name) === check.kind &&
-            (d.values || []).some(v => canonical(v.content) === canonical(check.name))));
+          const matches = checks.every(check => ds.some(d => descriptorKind(d.name || d.conditionDescriptorName) === check.kind &&
+            (d.values || d.conditionDescriptorValues || []).some(v => canonical(v.content ?? v.name ?? v.conditionDescriptorValueName) === canonical(check.name))));
           if (matches) items.push({
             ...shaped[j],
             conditionDescriptors: ds,
