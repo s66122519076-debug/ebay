@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createResearch } from './research.mjs';
 import { createBrowseThrottle } from './browse-throttle.mjs';
 import { createEbayQuota } from './ebay-quota.mjs';
+import { createApiUsage } from './api-usage.mjs';
 import { MIN_MARKET_SAMPLE, medianSummary, marketIdentityKey, identityField, cardVariantKey, groupPriceStats, validMarketPrice } from './market-intelligence.mjs';
 import { parseTcgQuery, matchesTcgCandidate, matchesTcgListing, listingKey } from './tcg-search.mjs';
 
@@ -25,14 +26,17 @@ const tcgMarketCache = new Map();
 const rateWindows = new Map();
 let budgetDay = new Date().toISOString().slice(0, 10);
 let apiCallsToday = 0;
+const apiUsage = createApiUsage();
 const isBrowseUrl = url => new URL(url).pathname.startsWith('/buy/browse/');
 const ebayQuota = createEbayQuota({
   read: async () => {
     const url = new URL(base + '/developer/analytics/v1_beta/rate_limit/');
     url.searchParams.set('api_name', 'Browse');
     url.searchParams.set('api_context', 'Buy');
+    const bearer = await token();
+    apiUsage.record('analytics');
     const response = await fetch(url, {
-      headers: { Authorization: 'Bearer ' + await token() },
+      headers: { Authorization: 'Bearer ' + bearer },
       signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) throw Error('eBay Analytics unavailable');
@@ -45,7 +49,7 @@ const browseThrottle = createBrowseThrottle({
   consume: consumeEbayRequest,
   checkKnown: url => { if (isBrowseUrl(url)) ebayQuota.checkKnown(); },
   beforeRequest: url => isBrowseUrl(url) ? ebayQuota.beforeRequest() : undefined,
-  noteRequest: url => { if (isBrowseUrl(url)) ebayQuota.noteRequest(); },
+  noteRequest: url => { if (isBrowseUrl(url)) { ebayQuota.noteRequest(); apiUsage.record('browse'); } else apiUsage.record('metadata'); },
   on429: url => isBrowseUrl(url) ? ebayQuota.on429() : null,
   makeError: (status, message, retryAfter) => new ApiError(status, message, retryAfter),
 });
@@ -66,7 +70,9 @@ function consumeEbayRequest() {
     apiCallsToday = 0;
   }
   if (apiCallsToday >= dailyRequestLimit) {
-    throw new ApiError(503, 'ถึงงบเรียก eBay API ประจำวันแล้ว ระบบจะเปิดให้ค้นหาอีกครั้งในวันถัดไป');
+    const error = new ApiError(503, 'ถึงงบเรียก eBay API ของระบบประจำวันแล้ว');
+    error.code = 'LOCAL_DAILY_BUDGET';
+    throw error;
   }
   apiCallsToday += 1;
 }
@@ -108,6 +114,7 @@ function cachedResponse(url) {
   }
   responseCache.delete(key);
   responseCache.set(key, entry);
+  apiUsage.record('cacheHits');
   return { key, body: entry.body };
 }
 
@@ -145,6 +152,7 @@ function parseListing(value, idMarket = 'EBAY_US') {
 async function mintToken() {
   const credentials = Buffer.from(EBAY_CLIENT_ID + ':' + EBAY_CLIENT_SECRET).toString('base64');
   consumeEbayRequest();
+  apiUsage.record('oauth');
   const response = await fetch(base + '/identity/v1/oauth2/token', {
     method: 'POST',
     headers: { Authorization: 'Basic ' + credentials, 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -252,7 +260,8 @@ async function listing({ id, market, variation, browseId, includeVehicles = true
   const fitmentFields = [...(item.compatibilityProperties || []), ...(item.localizedAspects || [])];
   const vehicleFitment = fitmentFields.filter(field => /compatible\s*(vehicle|make|model|year)|vehicle\s*(fitment|application)|fitment/i.test(field.name || ''))
     .map(field => ({ name: field.name, value: field.value })).filter(field => field.value);
-  const compatibleVehicles = includeVehicles ? await getCompatibleVehicles(id, market) : [];
+  const isCard = ['183454','261328','183050'].includes(String(item.leafCategoryIds?.[0]||''));
+  const compatibleVehicles = includeVehicles && !isCard ? await getCompatibleVehicles(id, market) : [];
   return {
     id, browseId: item.itemId || '', market, title: item.title, image: item.image?.imageUrl,
     price: item.currentBidPrice ?? item.price, buyingOptions: item.buyingOptions || [], condition: item.condition,
@@ -283,6 +292,7 @@ async function getCompatibleVehicles(id, market) {
   if (!EBAY_USER_ACCESS_TOKEN || !tradingSiteIds.has(market)) return [];
   try {
     consumeEbayRequest();
+    apiUsage.record('trading');
     const response = await fetch('https://api.ebay.com/ws/api.dll', {
       method: 'POST',
       headers: {
@@ -315,13 +325,13 @@ async function browseGet(path, market, body) {
   const itemKey = !body && (isDetail || isSearch) ? market + ':' + path : null;
   if (itemKey) {
     const entry = browseItemCache.get(itemKey);
-    if (entry && entry.expires > Date.now()) return entry.promise;
+    if (entry && entry.expires > Date.now()) { apiUsage.record('cacheHits'); return entry.promise; }
     browseItemCache.delete(itemKey);
     if (browseItemCache.size >= 500) browseItemCache.delete(browseItemCache.keys().next().value);
     const promise = browseGetUncached(path, market, body);
     browseItemCache.set(itemKey, { promise, expires: Date.now() + (isDetail ? 180000 : 60000) });
     try { return await promise; }
-    catch (error) { browseItemCache.delete(itemKey); throw error; }
+    catch (error) { if (browseItemCache.get(itemKey)?.promise === promise) browseItemCache.delete(itemKey); throw error; }
   }
   return browseGetUncached(path, market, body);
 }
@@ -601,6 +611,10 @@ async function exactCardMarketSearch(params, options = {}) {
   const bundlePattern = /\b(?:lot|bundle|collection|assorted|various|booster|sealed|pack|box|tin|bulk|you pick|choose your card|master set|complete set|set of|multiple cards)\b/i;
   const activeMatches = [];
   let structuredMatches = 0, titleMatches = 0, searchedCandidates = 0;
+  // Scan all query summaries; bound only additional detail lookups. Unchecked
+  // identities are disclosed, never assumed to match or included in prices.
+  const maxDetailChecks = 24;
+  let detailChecks = 0, uncheckedByBudget = 0;
   for (const searchQuery of queryVariants) {
     const normalizedQuery = searchQuery.toLowerCase().replace(/\s+/g, ' ').trim();
     if (!normalizedQuery || seenQueries.has(normalizedQuery)) continue;
@@ -627,9 +641,12 @@ async function exactCardMarketSearch(params, options = {}) {
             candidate.localizedAspects.length > 0 &&
             strictIdentityMissing(summaryIdentity).length === 0 &&
             summaryConditionVerified;
-          const detail = summaryHasUsableIdentity
-            ? candidate
-            : await listing({ id: candidate.id, market, browseId: candidate.browseId, includeVehicles: false });
+          let detail = candidate;
+          if (!summaryHasUsableIdentity) {
+            if (detailChecks >= maxDetailChecks) { uncheckedByBudget++; continue; }
+            detailChecks++;
+            detail = await listing({ id: candidate.id, market, browseId: candidate.browseId, includeVehicles: false });
+          }
           const candidateIdentity = strictCardIdentity(detail, categoryId);
           let matchType = '';
           if (group === 'graded') {
@@ -664,7 +681,7 @@ async function exactCardMarketSearch(params, options = {}) {
     minimumSampleSize: MIN_MARKET_SAMPLE,
     identity, gradeGroup: group, grader, grade, rawCondition,
     active: { available: true, items: activeMatches, median: active,
-      structuredMatches, titleMatches, searchedCandidates, candidateLimit,
+      structuredMatches, titleMatches, searchedCandidates, candidateLimit, detailChecks, maxDetailChecks, uncheckedByBudget,
       queryCount: seenQueries.size },
   };
 }
@@ -907,7 +924,7 @@ async function enrichListingMetrics(items, market, concurrency = 4) {
 function json(res, status, data, cacheKey = null, cacheTtl = 0) {
   const body = JSON.stringify(data);
   if (status === 200) storeResponse(cacheKey, body, cacheTtl);
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Browse-Calls': String(apiUsage.browseCalls()) });
   res.end(body);
 }
 
@@ -922,7 +939,7 @@ if (process.argv.includes('--check-token')) {
     process.exitCode = 1;
   }
 } else {
-  createServer(async (req, res) => {
+  createServer((req,res) => apiUsage.run(new URL(req.url,'http://localhost').pathname, async () => {
     const researchUrl = new URL(req.url, 'http://localhost');
     if (researchUrl.pathname === '/api/research' && req.method === 'POST') {
       try {
@@ -931,7 +948,7 @@ if (process.argv.includes('--check-token')) {
         return json(res, 200, await research.search(researchUrl, image));
       } catch (error) {
         if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
-        return json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'Image search failed. Please try again.', ...(res.getHeader('Retry-After') ? { retryAfter: Number(res.getHeader('Retry-After')) } : {}), ...(error.code === 'EBAY_DAILY_QUOTA' ? {code:error.code,resetAt:error.resetAt} : {}) });
+        return json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'Image search failed. Please try again.', ...(res.getHeader('Retry-After') ? { retryAfter: Number(res.getHeader('Retry-After')) } : {}), ...(error.code ? {code:error.code,...(error.resetAt ? {resetAt:error.resetAt}: {})} : {}) });
       }
     }
     if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
@@ -957,14 +974,14 @@ if (process.argv.includes('--check-token')) {
       if (url.pathname.startsWith('/api/')) {
         const hit = cachedResponse(url);
         if (hit) {
-          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Response-Cache': 'HIT' });
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Response-Cache': 'HIT', 'X-Browse-Calls': '0' });
           return res.end(hit.body);
         }
         if (!checkRequestRate(req, res, url.pathname)) {
           return json(res, 429, { error: 'ค้นหาถี่เกินไป กรุณารอสักครู่แล้วลองใหม่', retryAfter: Number(res.getHeader('Retry-After')) });
         }
       }
-      if (url.pathname === '/api/quota') return json(res, 200, await ebayQuota.status());
+      if (url.pathname === '/api/quota') return json(res, 200, { ...await ebayQuota.status(), usage:apiUsage.summary() });
       if (url.pathname === '/api/tcg-policy') {
         return json(res, 200, await research.policy(url.searchParams.get('market') || 'EBAY_US', url.searchParams.get('categoryId')), url.pathname + url.search, 3600000);
       }
@@ -1117,8 +1134,8 @@ if (process.argv.includes('--check-token')) {
       json(res, 200, await listing({ ...target, browseId }), url.pathname + url.search, 300_000);
     } catch (error) {
       if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
-      json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'เชื่อมต่อ eBay ไม่สำเร็จ ลองใหม่อีกครั้ง', ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}), ...(error.code === 'EBAY_DAILY_QUOTA' ? {code:error.code,resetAt:error.resetAt} : {}) });
+      json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'เชื่อมต่อ eBay ไม่สำเร็จ ลองใหม่อีกครั้ง', ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}), ...(error.code ? {code:error.code,...(error.resetAt ? {resetAt:error.resetAt}: {})} : {}) });
     }
-  }).listen(Number(PORT), HOST, () => console.log('Listening on ' + HOST + ':' + PORT));
+  })).listen(Number(PORT), HOST, () => console.log('Listening on ' + HOST + ':' + PORT));
 }
 

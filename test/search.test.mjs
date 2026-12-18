@@ -59,7 +59,7 @@ const client=readFileSync(new URL('../client.js',import.meta.url),'utf8');
 const code=client.slice(client.indexOf('  async function getPage(state, pageIndex)'),client.indexOf('  async function load(state, pageIndex'));
 function harness(batches,limit=12,cap=48) {
  let calls=0;
- const fetch=async url=>{const p=new URL(url,'https://test.invalid').searchParams;const batch=batches[calls++];assert.ok(batch,'unexpected API call');assert.equal(Number(p.get('offset')),batch.offset);if(batch.throw)throw new Error('network unavailable');return {ok:(batch.status??200)>=200&&(batch.status??200)<300,status:batch.status??200,json:async()=>({items:(batch.ids||[]).map(id=>({id:String(id)})),nextOffset:batch.next??null,total:null,error:batch.error})};};
+ const fetch=async url=>{const p=new URL(url,'https://test.invalid').searchParams;const batch=batches[calls++];assert.ok(batch,'unexpected API call');assert.equal(Number(p.get('offset')),batch.offset);if(batch.throw)throw new Error('network unavailable');return {ok:(batch.status??200)>=200&&(batch.status??200)<300,status:batch.status??200,headers:{get:name=>name==='X-Browse-Calls'?String(batch.calls||0):null},json:async()=>({items:(batch.ids||[]).map(id=>({id:String(id)})),nextOffset:batch.next??null,total:null,error:batch.error,code:batch.code})};};
  const getPage=vm.runInNewContext(code+'\ngetPage',{fetch,URLSearchParams,setTimeout:fn=>{fn();return 0;},readResearchSnapshot:()=>null,saveResearchSnapshot:()=>{},apiErrorMessage:(data,response)=>data?.error||('HTTP '+response.status)});
  return {getPage,state:{params:new URLSearchParams({researchMode:'tcg'}),pages:new Map(),pendingPages:new Map(),offsets:[0],limit,cap},calls:()=>calls};
 }
@@ -265,4 +265,41 @@ test('mixed Radiant Charizard mock data: separate exact groups, report exclusion
  assert.equal(result.active.sampleSize,9);
  assert.equal(result.sold.available,false);
  assert.equal(result.ready,false);
+});
+
+
+test('actual Browse-call budget pauses sparse scans and preserves continuation',async()=>{
+ const h=harness([{offset:0,ids:[1],next:24,calls:25},{offset:24,ids:[2],next:48,calls:25},{offset:48,ids:[3],next:null,calls:5}]);
+ const first=await h.getPage(h.state,0);
+ assert.equal(h.calls(),2);assert.equal(first.browseCalls,50);assert.equal(first.scanBudgetReached,true);
+ assert.equal(h.state.offsets[1],48);
+ const second=await h.getPage(h.state,1);assert.equal(second.items.length,1);assert.equal(second.items[0].id,'3');
+});
+test('local daily budget response is not automatically retried',async()=>{
+ const h=harness([{offset:0,status:503,code:'LOCAL_DAILY_BUDGET',error:'Daily budget reached'}]);
+ await assert.rejects(()=>h.getPage(h.state,0),/Daily budget reached/);assert.equal(h.calls(),1);
+});
+test('typing suggestions stays local and shows relevant search history',()=>{
+ const code=client.slice(client.indexOf('  function renderSuggestions()'),client.indexOf("  input.addEventListener('input',renderSuggestions)"));
+ let shown;const input={value:'Radiant'};
+ const render=vm.runInNewContext(code+'\nrenderSuggestions',{input,normalize:v=>v.toLowerCase(),close:()=>{},wrap:{classList:{contains:()=>false}},valid:()=>true,recent:[{value:'Radiant Charizard 020/159'},{value:'Pikachu'}],show:items=>{shown=items;},fetch:()=>{throw Error('Unexpected API request');}});
+ render();assert.equal(shown.length,2);assert.equal(shown[0].value,'Radiant Charizard 020/159');assert.equal(shown[1].value,'Radiant');
+ input.value='';render();assert.equal(shown.length,2);
+});
+test('exact card market caps incomplete-summary detail checks without mixing unverified identities',async()=>{
+ const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+ const source=server.slice(server.indexOf('async function exactCardMarketSearch('),server.indexOf('function sameTcgMarketIdentity('));
+ const target={cardName:'Radiant Charizard',set:'Crown Zenith',number:'020/159',language:'English',variant:'Radiant Holo',categoryId:'183454'};
+ const confirmed={...target,gradingStatus:'Graded',grader:'PSA',grade:'10'};
+ let searches=0,details=0;
+ const api=vm.runInNewContext(source+'\nexactCardMarketSearch',{
+ ApiError:Error,MIN_MARKET_SAMPLE,medianSummary,validMarketPrice,marketIds:new Set(['EBAY_US']),
+ strictIdentityMissing:x=>Object.keys(target).filter(k=>!x[k]),strictCardIdentity:x=>x.identity,
+ strictIdentityMatches:(a,b)=>Object.keys(target).every(k=>a[k]===b[k]),exactNormalize:x=>String(x??'').toLowerCase().replace(/[^a-z0-9]/g,''),
+ searchItems:async()=>{const base=searches++*20;return {items:Array.from({length:20},(_,i)=>({id:String(base+i+1),title:'Radiant Charizard 020/159 PSA 10',identity:{},price:{value:'10',currency:'USD'}}))};},
+ listing:async({id})=>{details++;return {id,identity:confirmed,price:{value:'10',currency:'USD'},buyingOptions:['FIXED_PRICE']};}
+ });
+ const result=await api(new URLSearchParams({...target,gradeGroup:'graded',grader:'PSA',grade:'10',currency:'USD'}));
+ assert.equal(searches,4);assert.equal(details,24);assert.equal(result.active.searchedCandidates,80);
+ assert.equal(result.active.uncheckedByBudget,56);assert.equal(result.active.detailChecks,24);assert.equal(result.active.median.sampleSize,24);
 });

@@ -658,7 +658,10 @@ function setupQuotaMonitor() {
   const details = element('div','','pf-quota-details');
   details.setAttribute('aria-live','polite');
   top.append(heading,value,refresh);
-  wrap.append(top,track,details);
+  const usageDetail = element('details','','pf-quota-usage');
+  const usageBody = element('div');
+  usageDetail.append(element('summary','API calls by feature'),usageBody);
+  wrap.append(top,track,details,usageDetail);
   panel.append(wrap);
   const style = element('style', `
     .pf-quota-monitor{margin-top:16px;padding:12px 14px;border:1px solid #8a939d55;border-radius:8px;background:#23292e55;color:#f0f3f5;font-size:12px}
@@ -668,6 +671,7 @@ function setupQuotaMonitor() {
     .pf-quota-track{height:5px;background:#919aa544;border-radius:6px;overflow:hidden;margin:9px 0}
     .pf-quota-bar{height:100%;width:0;background:#a4d143;border-radius:6px}.pf-quota-monitor[data-level=warning] .pf-quota-bar{background:#f1b54c}
     .pf-quota-monitor[data-level=exhausted] .pf-quota-bar{background:#f16b70}
+    .pf-quota-usage{margin-top:8px;line-height:1.6}.pf-quota-usage summary{cursor:pointer}.pf-quota-usage div{padding-top:4px}
     .pf-quota-details{line-height:1.5;color:#e0e5eb;overflow-wrap:anywhere}
     @media(max-width:480px){.pf-quota-monitor{padding:10px}.pf-quota-value{margin-left:0}.pf-quota-top strong{flex-basis:100%}}
   `);
@@ -681,6 +685,12 @@ function setupQuotaMonitor() {
         const response = await fetch('/api/quota',{cache:'no-store'});
         if (!response.ok) throw Error('Unavailable');
         const quota = await response.json();
+        const labels = {'/api/research':'Product search','/api/card-market':'Card research','/api/listing':'Listing details','/api/search':'Search','/api/similar':'Similar listings','/api/tcg-policy':'Card policy','/api/quota':'Quota monitor'};
+        usageBody.replaceChildren(element('div','Current server process only · resets on restart'));
+        for (const row of quota.usage?.routes || []) {
+          const other = row.metadata + row.trading + row.oauth + row.analytics;
+          usageBody.append(element('div',(labels[row.route] || row.route)+' · Browse '+row.browse+' · Cache hits '+row.cacheHits+' · Other API '+other));
+        }
         if (quota.source !== 'ebay-analytics' || !(quota.limit > 0)) throw Error('Unavailable');
         const level = quota.remaining === 0 ? 'exhausted' : quota.remaining <= quota.limit * .2 ? 'warning' : 'normal';
         wrap.dataset.level = level;
@@ -1564,7 +1574,8 @@ function setupResearch() {
       const collected = [];
       const seen = new Set(isTcg ? [...state.pages.entries()].filter(([i])=>i<pageIndex).flatMap(([,p])=>p.items.map(item=>String(item.browseId || item.id))) : []);
       let last, failures = 0, marketStats = null, marketMedian = null, medianUnavailableReason = null;
-      let batchCount = 0;
+      let batchCount = 0, browseCalls = 0;
+      const pageCallBudget = 36;
       // Fill the user-facing page using multiple upstream batches, bounded to protect API quota.
       const maxBatches = isTcg ? 6 : Number.POSITIVE_INFINITY;
       do {
@@ -1582,11 +1593,12 @@ function setupResearch() {
         for (let attempt = 0; ; attempt++) {
           try {
             response = await fetch('/api/research?' + params, requestOptions);
-            if (isTcg && [502, 503, 504].includes(response.status) && attempt < 3) {
+            browseCalls += Number(response.headers?.get('X-Browse-Calls') || 0) || 0;
+            batch = await response.json().catch(() => ({}));
+            if (isTcg && [502, 503, 504].includes(response.status) && batch.code !== 'LOCAL_DAILY_BUDGET' && browseCalls < pageCallBudget && attempt < 3) {
               await new Promise(resolve => setTimeout(resolve, 800 * (2 ** attempt)));
               continue;
             }
-            batch = await response.json().catch(() => ({}));
             break;
           } catch (error) {
             if (!isTcg || attempt >= 3) throw error;
@@ -1594,7 +1606,7 @@ function setupResearch() {
           }
         }
         if (!response.ok) {
-          if (!last && response.status === 429 && pageIndex === 0 && !state.image) {
+          if (!last && (response.status === 429 || batch.code === 'LOCAL_DAILY_BUDGET') && pageIndex === 0 && !state.image) {
             const cached = readResearchSnapshot(state);
             if (cached) {
               state.pages.set(pageIndex, cached);
@@ -1620,9 +1632,10 @@ function setupResearch() {
         failures += last.detailFailures || 0;
         const next = last.nextOffset;
         cursor = next != null && next > cursor ? next : null;
-      } while (collected.length < target && cursor != null && batchCount < maxBatches);
+      } while (collected.length < target && cursor != null && batchCount < maxBatches && (!isTcg || browseCalls < pageCallBudget));
       const result = {
-        ...last, items: collected, nextOffset: cursor, detailFailures: failures,
+        ...last, items: collected, nextOffset: cursor, detailFailures: failures, browseCalls,
+        scanBudgetReached: isTcg && browseCalls >= pageCallBudget && cursor != null && collected.length < target,
         marketStats: marketStats || last.marketStats || null,
         marketMedian: marketMedian || last.marketMedian || null,
         medianUnavailableReason: marketStats?.reason || medianUnavailableReason || last.medianUnavailableReason,
@@ -1729,7 +1742,8 @@ function setupResearch() {
         : 'No matching listings found.';
       result.append(element('div', emptyMessage, 'empty-result'));
     }
-    if (state.params.get('researchMode') === 'tcg' && data.nextOffset != null && items.length < state.limit) result.append(element('p', 'More candidates remain. Continue to the next page to scan further; API usage is limited per page.', 'research-note'));
+    if (data.scanBudgetReached && data.nextOffset != null) result.append(element('p','API scan paused to save quota. Continue to the next page for more exact matches.','research-note'));
+    else if (state.params.get('researchMode') === 'tcg' && data.nextOffset != null && items.length < state.limit) result.append(element('p', 'More candidates remain. Continue to the next page to scan further; API usage is limited per page.', 'research-note'));
     if (data.detailFailures) result.append(element('p', 'Some listing details could not be checked. Results may be incomplete.', 'research-note'));
     if (!data.cachedAt) result.append(makePagination(state, pageIndex, data, items));
     if (!data.cachedAt && isSubconditionSearch(state) && state.params.get('researchMode') !== 'tcg')
@@ -2045,7 +2059,7 @@ function buildCardResearchPanel() {
   const lookupActions=element('div','','cr-actions');identity.append(lookupActions);
   const lookupStatus=element('p');lookupStatus.setAttribute('aria-live','polite');identity.append(lookupStatus);
   const overview=element('div','','cr-overview');overview.hidden=true;identity.append(overview);
-  let lookupVersion=0,lookupTimer,autoPurchaseValue='',selectedBrowseId='';
+  let lookupVersion=0,autoPurchaseValue='',selectedBrowseId='';
   const lookupButton=action(lookupActions,'Analyze card',()=>analyzeListing(),true);
   async function analyzeListing(){
     const inputValue=listingInput.value.trim(),version=++lookupVersion;
@@ -2136,8 +2150,8 @@ function buildCardResearchPanel() {
         ?'Multiple-card listing detected. Choose one exact card and enter its card number to compare grades.'
         :detected?'Detected grade: '+detected[1].toUpperCase()+' '+detected[2]:'';
       refresh();
-      if(valid()&&listingClassification==='review'&&!multiCardListing&&!marketButton.disabled)marketButton.click();
-      else if(multiCardListing)gradeOut.replaceChildren(element('p','This listing contains multiple cards. Choose one card and complete its exact card name, set/expansion, and card number. Grade comparison will run automatically when all three are available.','cr-warning'));
+      if(valid()&&listingClassification==='review'&&!multiCardListing)gradeOut.replaceChildren(element('p','Card identified. Select Search grade prices to compare exact listings.'));
+      else if(multiCardListing)gradeOut.replaceChildren(element('p','This listing contains multiple cards. Choose one card and complete its exact card name, set/expansion, and card number. Complete the remaining identity fields, then select Search grade prices.','cr-warning'));
       else if(listingClassification!=='custom')gradeOut.replaceChildren(element('p','Exact-match comparison requires Card name, Set / expansion, Card number, Language, Variant / print and Card category. Complete any missing fields before searching.'));
     }catch(error){if(version===lookupVersion)lookupStatus.textContent=error.message;}
     finally{if(version===lookupVersion)lookupButton.disabled=false;}
@@ -2149,13 +2163,9 @@ function buildCardResearchPanel() {
     lotCardPicker.hidden=true;lotCardSelect.replaceChildren();
     updateIdentityNotice();
     name.value='';set.value='';number.value='';variant.value='';rawCondition.value='';
-    gradeOut.replaceChildren();
+    refresh();
     lookupStatus.textContent='';
-    ++lookupVersion;clearTimeout(lookupTimer);lookupButton.disabled=false;
-    const value=listingInput.value.trim();
-    if(/^\d{9,15}$/.test(value)||/^https?:\/\/(?:[a-z0-9-]+\.)?ebay\.[a-z.]+\/itm\//i.test(value)){
-      lookupTimer=setTimeout(analyzeListing,450);
-    }
+    ++lookupVersion;lookupButton.disabled=false;
   });
   const incoming = new URLSearchParams(location.search);
   const incomingId = incoming.get('cardItem'), incomingMarket = incoming.get('market');
@@ -2320,7 +2330,8 @@ function buildCardResearchPanel() {
       tile.append(element('small',group.label));
       tile.append(element('strong',displayMedian(activeMedian)));
       tile.append(element('span',group.reason||(activeMedian ? (activeMedian.sampleSize||0)+' exact active matches · '+marketConfidenceLabel(activeMedian.confidence) : 'Identity incomplete')));
-      if(group.active?.searchedCandidates!=null) tile.append(element('span','Checked '+group.active.searchedCandidates+' candidates across '+group.active.queryCount+' query variants'));
+      if(group.active?.searchedCandidates!=null) tile.append(element('span','Screened '+group.active.searchedCandidates+' candidates across '+group.active.queryCount+' query variants'));
+      if(group.active?.uncheckedByBudget>0) tile.append(element('span',group.active.uncheckedByBudget+' candidates not verified due to API budget; sample is incomplete.'));
       comparison.append(tile);
     }
     gradeOut.append(comparison);
@@ -2374,7 +2385,7 @@ function buildCardResearchPanel() {
     name.value=lotCardSelect.value;
     lotSelectionConfirmed=true;
     refresh();
-    if(valid())marketButton.click();
+    if(valid())gradeOut.replaceChildren(element('p','Select Search grade prices to compare exact listings.'));
   });
   identity.addEventListener('input',event=>{
     if(multiCardListing&&(event.target===name||event.target===number))lotSelectionConfirmed=true;
@@ -2382,7 +2393,7 @@ function buildCardResearchPanel() {
   });
   identity.addEventListener('change',event=>{
     refresh();
-    if(valid()&&(!multiCardListing||lotSelectionConfirmed))marketButton.click();
+    if(valid()&&(!multiCardListing||lotSelectionConfirmed))gradeOut.replaceChildren(element('p','Select Search grade prices to compare exact listings.'));
   });
   calculate();
   return panel;
@@ -2439,8 +2450,7 @@ function buildCardResearchPanel() {
   input.setAttribute('autocomplete','off'); form.setAttribute('autocomplete','off');
   input.setAttribute('role','combobox'); input.setAttribute('aria-autocomplete','list');
   input.setAttribute('aria-controls',list.id); input.setAttribute('aria-expanded','false');
-  const cache = new Map();
-  let options = [], active = -1, timer, controller, revision = 0;
+  let options = [], active = -1;
   function positionPopup() {
     if (popup.hidden) return;
     const rect = input.getBoundingClientRect(), gap = 5, margin = 8;
@@ -2455,7 +2465,6 @@ function buildCardResearchPanel() {
   window.addEventListener('resize',positionPopup);
   window.addEventListener('scroll',positionPopup,true);
   function close() {
-    clearTimeout(timer); controller?.abort(); ++revision;
     popup.hidden = true; active = -1;
     input.setAttribute('aria-expanded','false'); input.removeAttribute('aria-activedescendant');
   }
@@ -2501,7 +2510,7 @@ function buildCardResearchPanel() {
   }
   function renderSuggestions() {
     close();
-    const query = input.value.trim(), normalized = normalize(query), version = revision;
+    const query = input.value.trim(), normalized = normalize(query);
     if (wrap.classList.contains('has-search-image')) return;
     if (!query) {
       show(recent.map(item => ({value:item.value,category:'Recent search',recent:true}))); return;
@@ -2509,33 +2518,8 @@ function buildCardResearchPanel() {
     if (!valid(query)) return;
     const historyMatches = recent.filter(item => normalize(item.value).includes(normalized))
       .map(item => ({value:item.value,category:'Recent search',recent:true}));
-    const fallback = {value:query,category:'Use this search'};
-    const market = marketplace.value;
-    const cardCategory = researchMode === 'tcg' ? document.querySelector('.research-tcg select')?.value : '';
-    const cacheKey = JSON.stringify([market,cardCategory || '',normalized]);
-    const saved = cache.get(cacheKey);
-    if (saved && Date.now() - saved.time < 300000) {
-      show([...historyMatches,...saved.items,fallback]); return;
-    }
-    show([...historyMatches,fallback]);
-    if (normalized.length < 4) return;
-    timer = setTimeout(async () => {
-      if (version !== revision) return;
-      controller = new AbortController();
-      try {
-        const params = new URLSearchParams({q:query,market,limit:'4',cap:'4'});
-        if (cardCategory && /^\d{1,12}$/.test(cardCategory)) params.set('categoryId',cardCategory);
-        const response = await fetch('/api/research?' + params, {signal:controller.signal});
-        if (!response.ok) return;
-        const data = await response.json();
-        if (version !== revision || document.activeElement !== input) return;
-        const items = (data.items || []).filter(item => typeof item.title === 'string' && item.title.trim())
-          .map(item => ({value:item.title.trim().slice(0,120),category:(item.categoryPath || 'eBay listing').split('|').filter(Boolean).at(-1) || 'eBay listing'}));
-        cache.set(cacheKey,{time:Date.now(),items});
-        if (cache.size > 100) cache.delete(cache.keys().next().value);
-        show([...historyMatches,...items,fallback]);
-      } catch { /* Keep the search action available if eBay is unavailable. */ }
-    },1600);
+    // Suggestions are local only; typing must never consume a Browse API call.
+    show([...historyMatches,{value:query,category:'Use this search'}]);
   }
   input.addEventListener('input',renderSuggestions);
   input.addEventListener('focus',renderSuggestions);

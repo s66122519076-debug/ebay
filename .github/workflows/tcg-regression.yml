@@ -3,9 +3,16 @@ name: TCG Regression Tests
 on:
   push:
     branches:
+      - main
       - audit/tcg-search-identity-guard
       - fix/ebay-429-backoff
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   test:
