@@ -60,7 +60,7 @@ const code=client.slice(client.indexOf('  async function getPage(state, pageInde
 function harness(batches,limit=12,cap=48) {
  let calls=0;
  const fetch=async url=>{const p=new URL(url,'https://test.invalid').searchParams;const batch=batches[calls++];assert.ok(batch,'unexpected API call');assert.equal(Number(p.get('offset')),batch.offset);if(batch.throw)throw new Error('network unavailable');return {ok:(batch.status??200)>=200&&(batch.status??200)<300,status:batch.status??200,json:async()=>({items:(batch.ids||[]).map(id=>({id:String(id)})),nextOffset:batch.next??null,total:null,error:batch.error})};};
- const getPage=vm.runInNewContext(code+'\ngetPage',{fetch,URLSearchParams,setTimeout:fn=>{fn();return 0;}});
+ const getPage=vm.runInNewContext(code+'\ngetPage',{fetch,URLSearchParams,setTimeout:fn=>{fn();return 0;},apiErrorMessage:(data,response)=>data?.error||('HTTP '+response.status)});
  return {getPage,state:{params:new URLSearchParams({researchMode:'tcg'}),pages:new Map(),pendingPages:new Map(),offsets:[0],limit,cap},calls:()=>calls};
 }
 test('fills sparse page, skips empty batch and deduplicates listing IDs',async()=>{
@@ -150,7 +150,7 @@ test('retries transient TCG gateway 503 and succeeds without restarting offset',
  const h=harness([{offset:0,status:503},{offset:0,status:503},{offset:0,ids:[1,2],next:null}],12,12);
  const result=await h.getPage(h.state,0);
  assert.equal(h.calls(),3);
- assert.deepEqual(result.items.map(x=>x.id),['1','2']);
+ assert.deepEqual(Array.from(result.items,x=>x.id),['1','2']);
  assert.equal(result.nextOffset,null);
 });
 
