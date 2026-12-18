@@ -1901,7 +1901,7 @@ function setupResearch() {
         const readyCount = groups.filter(g=>g.median?.value).length;
         const metrics=element('div','','pf-market-kpis');
         const kpi=(label,value)=>{const box=element('div','','pf-market-kpi');box.append(element('span',label),element('strong',String(value)));return box;};
-        metrics.append(kpi('PAGE ITEMS',items.length),kpi('MARKET GROUPS',groups.length),kpi('RELIABLE GROUPS',readyCount));
+        metrics.append(kpi('MARKET GROUPS',groups.length),kpi('RELIABLE GROUPS',readyCount));
         summary.append(metrics);
         const grid=element('div','','pf-market-groups');
         for(const group of groups.slice(0,4))grid.append(renderMarketGroup(group));
