@@ -1434,7 +1434,7 @@ function setupResearch() {
     }
     if (minPriceInput.value) params.set('minPrice', minPriceInput.value);
     if (maxPriceInput.value) params.set('maxPrice', maxPriceInput.value);
-    return { params, image, offsets: [0], pages: new Map(), pendingPages: new Map(), page: 0, cap: Number(maxResults.select.value), limit: Number(perPage.select.value) };
+    return { params, image, offsets: [0], pages: new Map(), pendingPages: new Map(), page: 0, cap: Number(maxResults.select.value), limit: Number(perPage.select.value), autoScan: { running: false, cancelled: false, pagesScanned: 0, itemsFound: 0, error: '' } };
   }
   function isSubconditionSearch(state) {
     return ['grader','grade','cardCondition'].some(kind => state.params.has(kind));
@@ -1468,6 +1468,9 @@ function setupResearch() {
         // never retry 429 automatically because it may represent an API quota limit.
         for (let attempt = 0; ; attempt++) {
           try {
+            // Auto Scan must pace every API request (not merely every page),
+            // because a single TCG page can require up to six upstream batches.
+            if (state.autoScan?.running) await new Promise(resolve => setTimeout(resolve, 2500));
             response = await fetch('/api/research?' + params, requestOptions);
             if (isTcg && [502, 503, 504].includes(response.status) && attempt < 3) {
               await new Promise(resolve => setTimeout(resolve, 800 * (2 ** attempt)));
@@ -1517,6 +1520,78 @@ function setupResearch() {
     try { return await work; } finally { state.pendingPages.delete(pageIndex); }
   }
   async function load(state, pageIndex, version) {
+  function renderAutoScanControls(state, pageIndex, data, version) {
+    const scan = state.autoScan || (state.autoScan = { running:false, cancelled:false, pagesScanned:0, itemsFound:0, error:'' });
+    if (scan.completed || (data.nextOffset == null && !scan.running && !scan.error)) return;
+    const wrap = element('div', '', 'research-note tcg-auto-scan');
+    const statusText = scan.running
+      ? 'กำลังสแกนหน้าถัดไปอัตโนมัติ · ตรวจแล้ว ' + scan.pagesScanned + ' หน้า · พบเพิ่ม ' + scan.itemsFound + ' รายการ'
+      : scan.cancelled
+        ? 'หยุดการสแกนอัตโนมัติแล้ว · ตรวจแล้ว ' + scan.pagesScanned + ' หน้า'
+        : scan.error
+          ? 'การสแกนอัตโนมัติหยุด: ' + scan.error
+          : 'ยังมีหน้าผลค้นหาที่ยังไม่ได้ตรวจสอบ';
+    const status = element('span', statusText, 'research-loading-label');
+    scan.statusElement = status;
+    wrap.append(status);
+    if (scan.running) {
+      const cancel = element('button', 'หยุดสแกน', 'research-button');
+      cancel.type = 'button';
+      cancel.addEventListener('click', () => {
+        scan.cancelled = true;
+        cancel.disabled = true;
+        cancel.textContent = 'กำลังหยุด…';
+      });
+      wrap.append(cancel);
+    } else if (data.nextOffset != null || scan.cancelled || scan.error) {
+      const start = element('button', scan.cancelled || scan.error ? 'สแกนต่อจากหน้าที่ค้าง' : 'สแกนหน้าที่เหลืออัตโนมัติ', 'research-button');
+      start.type = 'button';
+      start.addEventListener('click', () => scanAllTcgPages(state, version));
+      wrap.append(start);
+    }
+    result.append(wrap);
+  }
+  async function scanAllTcgPages(state, version) {
+    if (state.autoScan?.running || version !== requestVersion) return;
+    const scan = state.autoScan || (state.autoScan = {});
+    scan.running = true;
+    scan.cancelled = false;
+    scan.error = '';
+    scan.pagesScanned = scan.pagesScanned || 0;
+    scan.itemsFound = scan.itemsFound || 0;
+    let pageIndex = 0, reachedEnd = false;
+    while (state.pages.has(pageIndex)) pageIndex++;
+    const maxPages = 150; // Browse offsets are capped at 10,000; this bounds worst-case scanning.
+    const collectedCount = () => [...state.pages.values()].reduce((sum, page) => sum + (page.items || []).length, 0);
+    try {
+      while (!scan.cancelled && version === requestVersion && pageIndex < maxPages &&
+             state.offsets[pageIndex] != null && collectedCount() < state.cap) {
+        const page = await getPage(state, pageIndex);
+        if (version !== requestVersion) break;
+        scan.pagesScanned++;
+        scan.itemsFound += (page.items || []).length;
+        if (scan.statusElement) scan.statusElement.textContent = 'กำลังสแกนหน้าถัดไปอัตโนมัติ · ตรวจแล้ว ' + scan.pagesScanned + ' หน้า · พบเพิ่ม ' + scan.itemsFound + ' รายการ';
+        if (page.marketStats?.identity || Array.isArray(page.marketStats?.groups)) {
+          if (!state.marketStats || (page.marketStats.checkedAt || 0) >= (state.marketStats.checkedAt || 0))
+            state.marketStats = page.marketStats;
+        }
+        if (page.nextOffset == null) { reachedEnd = true; break; }
+        pageIndex++;
+        // Each API request is paced inside getPage; do not add a second page-level delay.
+      }
+      if (pageIndex >= maxPages && state.offsets[pageIndex] != null)
+        scan.error = 'ถึงขีดจำกัดความปลอดภัย 150 หน้าแล้ว';
+    } catch (error) {
+      scan.error = error?.message || 'ไม่สามารถโหลดหน้าถัดไปได้';
+    } finally {
+      scan.running = false;
+      if (version === requestVersion) {
+        if (!scan.cancelled && !scan.error) scan.completed = reachedEnd || state.offsets[pageIndex] == null || collectedCount() >= state.cap;
+        await load(state, state.page, version);
+      }
+    }
+  }
+
     const data = await getPage(state, pageIndex);
     if (version !== requestVersion) return;
     state.page = pageIndex;
@@ -1603,6 +1678,7 @@ function setupResearch() {
     if (state.params.get('researchMode') === 'tcg' && data.nextOffset != null && items.length < state.limit) result.append(element('p', 'More candidates remain. Continue to the next page to scan further; API usage is limited per page.', 'research-note'));
     if (data.detailFailures) result.append(element('p', 'Some listing details could not be checked. Results may be incomplete.', 'research-note'));
     result.append(makePagination(state, pageIndex, data, items));
+    if (state.params.get('researchMode') === 'tcg') renderAutoScanControls(state, pageIndex, data, version);
     if (isSubconditionSearch(state) && state.params.get('researchMode') !== 'tcg')
       prefetchPages(state, pageIndex, version);
     status.textContent = '';
