@@ -750,3 +750,77 @@ body.feature-mode .feature-search-link:focus-visible{outline-color:#fff!importan
 
 .market-summary .market-active-secondary{display:inline-flex;align-items:center;gap:6px;color:#a9e6ef!important;font-size:14px!important;font-weight:750!important;line-height:1.45}
 .discovery-metrics .market-active-secondary{display:inline-flex;align-items:center;gap:5px;color:#a9e6ef;font-size:10px;font-weight:650;line-height:1.4}
+
+/* Phase 6 – usability refinements, preserving the graphite/lime theme. */
+#search-panel .unified-text-clear{
+  position:absolute;top:50%;right:42px;transform:translateY(-50%);
+  width:34px;height:34px;display:grid;place-items:center;
+  border:0;border-radius:6px;background:transparent;color:#e6eaed;
+  font-size:24px;line-height:1;cursor:pointer
+}
+#search-panel .unified-text-clear[hidden]{display:none!important}
+#search-panel .unified-text-clear:hover{background:#ffffff24}
+#search-panel .unified-search.has-search-text:not(.has-search-image) input:not([type=file]){padding-right:82px!important}
+#search-panel :is(button,a,input,select,summary):focus-visible,
+#result :is(button,a,input,select,summary):focus-visible{
+  outline:3px solid #d4f500!important;outline-offset:2px!important
+}
+.pf-search-feedback{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pf-search-feedback:has(#status:empty):not([data-loading]){display:none}
+#search-panel .pf-search-feedback #status{flex:1 1 230px;margin:0!important;min-width:0;overflow-wrap:anywhere}
+#search-panel .pf-search-feedback[data-loading] #status:not([data-error]){
+  display:flex;align-items:center;gap:9px;background:#30383f!important;color:#f1f4f6!important;border:1px solid #737e87!important;padding:10px 12px!important
+}
+.pf-search-feedback[data-loading] #status:not([data-error])::before{
+  content:"";display:block;flex:0 0 15px;width:15px;height:15px;border:2px solid #737e87;border-top-color:#d4f500;border-radius:50%;animation:pf-search-spin .85s linear infinite
+}
+@keyframes pf-search-spin{to{transform:rotate(360deg)}}
+#search-panel .pf-search-feedback .research-button{
+  margin:0!important;background:transparent!important;color:#f1f4f6!important;border:1px solid #939ba3!important;
+  min-height:38px;white-space:nowrap
+}
+#search-panel .pf-search-feedback .research-button:hover:not(:disabled){background:#505861!important}
+#search-panel .pf-search-feedback .research-button[hidden]{display:none!important}
+#search-panel .pf-filter-actions{display:flex;justify-content:flex-end;margin-top:12px}
+#search-panel .pf-filter-reset{
+  background:transparent!important;color:#e0f95b!important;border:1px solid #87925d!important;border-radius:6px;padding:8px 12px;cursor:pointer;font-size:13px;font-weight:650
+}
+#search-panel .pf-filter-reset:disabled{opacity:.45;cursor:default}
+#search-panel .research-advanced>.research-settings{margin-top:12px}
+#result .pf-result-heading{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 14px;margin-bottom:8px}
+#result .pf-result-heading .result-title{margin:0!important}
+#result .pf-result-context{margin:0;color:#5a6671;font-size:13px!important;line-height:1.5;overflow-wrap:anywhere;min-width:0}
+#result .pf-market-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:8px;width:100%;min-width:0}
+#result .pf-market-group{display:grid;gap:5px;min-width:0;padding:11px 13px;background:#2c333a;border:1px solid #66717b;border-radius:7px}
+#result .pf-market-group-name{display:block;font-size:13px!important;font-weight:650;color:#ecf0f3;line-height:1.4;overflow-wrap:anywhere}
+#result .pf-market-group-price{font-size:21px!important;color:#e0f95b;font-weight:800;line-height:1.25;overflow-wrap:anywhere}
+#result .pf-market-group[data-indicative=true] .pf-market-group-price{color:#f5d49b}
+#result .pf-market-group-meta{color:#d8dfe5;font-size:12px!important;line-height:1.4}
+#result .pf-market-more{width:100%;color:#f2f4f6}
+#result .pf-market-more>summary{padding:6px 0;color:#e0f95b;cursor:pointer;font-weight:650}
+#result .pf-market-more[open]>.pf-market-groups{margin-top:8px}
+#result .pf-local-price-history{margin:0 0 14px;padding:10px 13px;border:1px solid #c9d0d6;border-radius:7px;background:#f7f8f9;color:#29323b;line-height:1.5}
+#result .pf-local-price-history summary{font-weight:700;cursor:pointer}
+#result .pf-local-price-history p{margin:8px 0;color:#38434d;overflow-wrap:anywhere}
+#result .research-note[role=status]{margin:7px 0;padding:10px 12px;border:1px solid #c4a361;border-radius:6px;background:#fff6df;color:#5b4317!important;opacity:1}
+#result .discovery-title{overflow-wrap:anywhere}
+#result .discovery-metrics,#result .discovery-copy{min-width:0}
+@media(max-width:700px){
+  #search-panel .research-mode-switch{width:100%!important}
+  #search-panel .research-mode-switch button{flex:1;min-height:44px;padding:9px 8px;font-size:13px}
+  #search-panel .research-settings,.research-pagination .research-settings{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;width:100%;gap:10px}
+  #search-panel .research-field,#search-panel .research-field select,#search-panel .keyword-filters label,#search-panel .keyword-filters input,#search-panel .keyword-filters select{min-width:0;width:100%}
+  #search-panel .research-field select,#search-panel .keyword-filters input,#search-panel .keyword-filters select,#search-panel .pf-filter-reset{min-height:44px;font-size:14px}
+  #search-panel .pf-search-feedback .research-button{min-height:44px}
+  #result .research-pagination .research-page-buttons{display:flex;flex-wrap:wrap;gap:6px;width:100%}
+  #result .research-pagination .research-button{min-height:44px!important;min-width:44px;padding:7px 9px}
+  #result .pf-market-group-price{font-size:19px!important}
+  #result .pf-result-context{width:100%}
+  body.search-mode .feature-tabs{grid-template-columns:none!important;grid-auto-flow:column;grid-auto-columns:minmax(106px,1fr);overflow-x:auto;overscroll-behavior-x:contain}
+  body.search-mode .feature-tab{min-height:68px!important;gap:4px;padding:5px 7px;white-space:nowrap}
+  body.search-mode .feature-tab>span{width:32px;height:32px;font-size:19px}
+  body.search-mode .feature-tab strong{font-size:12px}
+  body.search-mode .feature-tab:focus-visible{outline-offset:-3px!important}
+}
+@media(max-width:360px){#search-panel .research-settings,.research-pagination .research-settings{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.pf-search-feedback[data-loading] #status::before{animation:none}}

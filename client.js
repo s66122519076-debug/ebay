@@ -1,6 +1,7 @@
 const form = document.querySelector('form[role="search"]');
 const status = document.querySelector('#status');
 const result = document.querySelector('#result');
+const initialResultPlaceholder = result.querySelector('.empty-result');
 const button = form.querySelector('button');
 const input = form.querySelector('input[name="input"]');
 const marketplace = document.querySelector('#marketplace');
@@ -617,12 +618,21 @@ function setSearchMode(mode) {
   searchInputLabel.textContent = 'eBay keyword, link, or Item ID';
   input.placeholder = 'Keyword, eBay link, or Item ID';
   input.setAttribute('aria-label', 'eBay keyword, link, or Item ID');
-  searchButtonLabel.textContent = 'Search';
+  if(!button.disabled)searchButtonLabel.textContent = 'Search';
+  updateSearchPlaceholder();
   searchHint.textContent = 'Type a keyword or link, or paste, drop, or choose an image in the search field.';
   marketNote.textContent = keyword ? 'Choose a marketplace for your keyword search.' : 'The marketplace is selected from the eBay link.';
-  keywordFilters.hidden = !keyword || (!input.value.trim() && researchMode !== 'tcg');
+  keywordFilters.hidden = !keyword;
 }
 
+function updateSearchPlaceholder() {
+  if (!initialResultPlaceholder?.isConnected) return;
+  const listing=searchMode==='listing';
+  result.setAttribute('aria-label',listing?'Listing details':'Search results');
+  initialResultPlaceholder.querySelector('strong').textContent=listing?'Listing details will appear here':'Search results will appear here';
+  initialResultPlaceholder.querySelector('p').textContent=listing?'Paste an eBay link or enter an Item ID.':
+    researchMode==='tcg'?'Search a card name or specify its number, e.g. Radiant Charizard 020/159.':'Search by product name, model, or part number.';
+}
 function isTradingCardListing(item) {
   return /trading cards?|collectible card games?|ccg individual cards|\b(?:pokemon|pokémon)\s+(?:tcg|card)|\b(?:tcg|sports? card|non.sport card)\b/i
     .test([item.categoryPath, item.title].filter(Boolean).join(' '));
@@ -679,11 +689,13 @@ function setupQuotaMonitor() {
   storageDetail.append(element('summary','Local search database'),storageStatus,clearData);
   const healthLink=element('a','System health');healthLink.href='/api/health';healthLink.target='_blank';healthLink.rel='noopener';
   const healthRow=element('div','','pf-quota-usage');healthRow.append(healthLink);
+  const technical=element('details','','pf-quota-technical');
+  technical.append(element('summary','System details'),usageDetail,storageDetail,healthRow);
   void getBrowserDataStore().then(store=>{
     if(store)storageStatus.textContent='Ready · this browser only · results up to 2 hours; active-price samples up to 7 days.';
     else storageStatus.textContent='Browser database unavailable. Recent-result fallback remains in use where supported.';
   });
-  wrap.append(top,track,details,usageDetail,storageDetail,healthRow);
+  wrap.append(top,track,details,technical);
   panel.append(wrap);
   const style = element('style', `
     .pf-quota-monitor{margin-top:16px;padding:12px 14px;border:1px solid #8a939d55;border-radius:8px;background:#23292e55;color:#f0f3f5;font-size:12px}
@@ -693,7 +705,14 @@ function setupQuotaMonitor() {
     .pf-quota-track{height:5px;background:#919aa544;border-radius:6px;overflow:hidden;margin:9px 0}
     .pf-quota-bar{height:100%;width:0;background:#a4d143;border-radius:6px}.pf-quota-monitor[data-level=warning] .pf-quota-bar{background:#f1b54c}
     .pf-quota-monitor[data-level=exhausted] .pf-quota-bar{background:#f16b70}
-    .pf-quota-usage{margin-top:8px;line-height:1.6}.pf-quota-usage summary{cursor:pointer}.pf-quota-usage div{padding-top:4px}
+    .pf-quota-technical{margin-top:8px;line-height:1.5}
+    .pf-quota-technical>summary{cursor:pointer;color:#e3e9ef;font-weight:650;padding:3px 0}
+    .pf-quota-technical[open]>summary{margin-bottom:6px}
+    .pf-quota-usage{margin:0;padding:5px 0;line-height:1.6}.pf-quota-usage summary{cursor:pointer}.pf-quota-usage div{padding-top:4px}
+    .pf-quota-usage a{color:#e0f95b!important;text-underline-offset:3px}
+    .pf-quota-technical:focus-within summary:focus-visible,.pf-quota-usage a:focus-visible{outline:2px solid #d4f500;outline-offset:2px}
+    .pf-quota-monitor[data-level=exhausted] .pf-quota-details{color:#ffd2d5}
+
     .pf-quota-details{line-height:1.5;color:#e0e5eb;overflow-wrap:anywhere}
     @media(max-width:480px){.pf-quota-monitor{padding:10px}.pf-quota-value{margin-left:0}.pf-quota-top strong{flex-basis:100%}}
   `);
@@ -848,6 +867,22 @@ function listingDetailsLink(item, content, className = '') {
 
 function marketConfidenceLabel(level) {
   return ({insufficient:'Very low sample confidence',low:'Low sample confidence',medium:'Medium sample confidence',higher:'Higher sample confidence'})[level] || 'Unrated';
+}
+
+function marketGroupText(group) {
+  const median=group?.median || {};
+  const name=group?.identityLabel || 'Card identity unavailable';
+  const count=Number.isFinite(Number(group?.sampleSize ?? median.sampleSize))?Number(group?.sampleSize ?? median.sampleSize):0;
+  if(median.value)return {name,price:median.value+' '+median.currency,meta:'n='+count+' · '+marketConfidenceLabel(median.confidence),indicative:false};
+  if(median.indicativeValue)return {name,price:median.indicativeValue+' '+median.currency,meta:'Indicative · n='+count+' · Very low sample confidence',indicative:true};
+  return {name,price:'—',meta:'No valid price samples',indicative:true};
+}
+function renderMarketGroup(group) {
+  const row=element('div','','pf-market-group');
+  const display=marketGroupText(group);
+  row.append(element('span',display.name,'pf-market-group-name'),element('strong',display.price,'pf-market-group-price'),element('small',display.meta,'pf-market-group-meta'));
+  if(display.indicative)row.dataset.indicative='true';
+  return row;
 }
 
 function renderDiscoveryCards(container, items, actionLabel = 'View details', marketMedian = null, comparableIds = null, exactOnly = false) {
@@ -1012,14 +1047,16 @@ function searchFailure(error) {
 let activeSearchTask;
 const cancelSearchButton=element('button','Cancel search','research-button');
 cancelSearchButton.type='button';cancelSearchButton.hidden=true;cancelSearchButton.style.marginTop='6px';
-status.after(cancelSearchButton);
+const feedbackRow=element('div','','pf-search-feedback');
+status.before(feedbackRow);feedbackRow.append(status,cancelSearchButton);
+status.setAttribute('role','status');status.setAttribute('aria-live','polite');
 function beginSearchTask(){
   activeSearchTask?.abort();
   const controller=new AbortController();activeSearchTask=controller;
-  cancelSearchButton.hidden=false;return controller;
+  cancelSearchButton.hidden=false;feedbackRow.dataset.loading='true';button.setAttribute('aria-busy','true');result.setAttribute('aria-busy','true');return controller;
 }
 function endSearchTask(controller){
-  if(activeSearchTask===controller){activeSearchTask=undefined;cancelSearchButton.hidden=true;}
+  if(activeSearchTask===controller){activeSearchTask=undefined;cancelSearchButton.hidden=true;delete feedbackRow.dataset.loading;button.removeAttribute('aria-busy');result.removeAttribute('aria-busy');}
 }
 cancelSearchButton.addEventListener('click',()=>{
   activeSearchTask?.abort();cancelSearchButton.hidden=true;status.textContent='Cancelling search…';
@@ -1081,7 +1118,9 @@ async function fetchListing(inputValue, market, browseId, signal) {
 async function executeSearch(inputValue, requestedMarket = marketplace.value, browseId) {
   if (!inputValue || button.disabled) return;
   researchUI.clearImage();
+  researchUI.prepareSearch();
   input.value = inputValue;
+  input.dispatchEvent(new Event('pf-input-value'));
   setSearchMode(detectSearchMode(inputValue));
   const controller=beginSearchTask();
   button.disabled = true; searchButtonLabel.textContent = 'Searching…';
@@ -1099,7 +1138,8 @@ async function executeSearch(inputValue, requestedMarket = marketplace.value, br
       controller.signal.throwIfAborted();
     }
   } catch (error) {
-    status.dataset.error = ''; status.textContent = controller.signal.aborted?'Search cancelled.':searchFailure(error);
+    if(controller.signal.aborted)delete status.dataset.error;else status.dataset.error='';
+    status.textContent = controller.signal.aborted?'Search cancelled.':searchFailure(error);
   } finally { endSearchTask(controller);button.disabled = false; searchButtonLabel.textContent = 'Search'; }
 }
 
@@ -1475,7 +1515,12 @@ function setupResearch() {
   clear.setAttribute('aria-label', 'Remove selected image'); clear.title = 'Remove image';
   const preview = element('img'); preview.className = 'unified-image-preview'; preview.alt = 'Selected image'; preview.hidden = true;
   const imageNote = element('span', '', 'unified-image-status'); imageNote.setAttribute('role','status');
-  inputWrap.append(file, choose, clear, preview, imageNote);
+  const clearText=element('button','×','unified-text-clear');clearText.type='button';clearText.hidden=true;
+  clearText.setAttribute('aria-label','Clear search text');clearText.title='Clear search text';
+  function updateClearText(){clearText.hidden=!input.value || inputWrap.classList.contains('has-search-image');inputWrap.classList.toggle('has-search-text',!clearText.hidden);}
+  clearText.addEventListener('click',()=>{input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();});
+  input.addEventListener('input',updateClearText);input.addEventListener('pf-input-value',updateClearText);
+  inputWrap.append(file, choose, clear, clearText, preview, imageNote);updateClearText();
   const options = element('div', '', 'research-settings');
   function selectField(label, entries) {
     const wrap = element('label', label + ' ', 'research-field');
@@ -1505,10 +1550,27 @@ function setupResearch() {
   tcg.append(heading, tcgFields, descriptorFields, explanation, policyNote);
   tcg.hidden = true;
   form.insertBefore(advanced, form.querySelector('.search-footer'));
-  advanced.append(keywordFilters, tcg);
+  const resetFilters=element('button','Reset filters','pf-filter-reset');resetFilters.type='button';
+  const filterActions=element('div','','pf-filter-actions');filterActions.append(resetFilters);
+  advanced.append(keywordFilters, tcg, options, filterActions);
   let imageData = '', imageVersion = 0, policyVersion = 0, requestVersion = 0;
   let descriptors = {}, descriptorSelects = {}, active = null, busy = false;
   const category = () => cardCategory.select.value === 'custom' ? custom.value.trim() : cardCategory.select.value;
+  function updateFilterSummary(){
+    const cards=researchMode==='tcg';
+    const count=[cards?(cardCategory.select.value!=='183454'?cardCategory.select.value:''):categoryIdInput.value,
+      cards?cardType.select.value:conditionFilter.value,minPriceInput.value,maxPriceInput.value,
+      sortOrder.value!=='BEST_MATCH'?sortOrder.value:'',...(cards?Object.values(descriptorSelects).map(v=>v.value):[])].filter(Boolean).length;
+    advanced.querySelector('summary').textContent='Advanced filters'+(cards?' · Trading cards':'')+(count?' ('+count+')':'');
+    resetFilters.disabled=!count;
+  }
+  resetFilters.addEventListener('click',()=>{
+    categoryIdInput.value='';conditionFilter.value='';minPriceInput.value='';maxPriceInput.value='';sortOrder.value='BEST_MATCH';
+    cardCategory.select.value='183454';custom.value='';cardType.select.value='';
+    void loadPolicy();updateFilterSummary();
+  });
+  advanced.addEventListener('input',updateFilterSummary);
+  advanced.addEventListener('change',updateFilterSummary);
   function explainCondition() {
     const type = cardType.select.value;
     explanation.hidden = false;
@@ -1530,10 +1592,10 @@ function setupResearch() {
   async function loadPolicy() {
     const version = ++policyVersion;
     descriptorFields.replaceChildren(); descriptorSelects = {}; descriptors = {};
-    explainCondition();
+    explainCondition();updateFilterSummary();
     custom.hidden = cardCategory.select.value !== 'custom';
     if (researchMode !== 'tcg' || !cardType.select.value || cardType.select.value === '3000' || !/^\d{1,12}$/.test(category())) {
-      policyNote.textContent = 'Subconditions are available when eBay provides a policy for this category.';
+      policyNote.textContent = '';
       return;
     }
     policyNote.textContent = 'Loading eBay card conditions…';
@@ -1562,14 +1624,14 @@ function setupResearch() {
       try { sessionStorage.setItem('pf-research-context', cards ? 'tcg' : 'all'); } catch {}
       document.dispatchEvent(new CustomEvent('pf-research-context', { detail: cards ? 'tcg' : 'all' }));
     }
-    advanced.querySelector('summary').textContent = cards ? 'Advanced filters · Trading cards' : 'Advanced filters';
+    updateFilterSummary();updateSearchPlaceholder();
     allMode.setAttribute('aria-pressed', String(!cards));
     cardMode.setAttribute('aria-pressed', String(cards));
     tcg.hidden = !cards;
     categoryIdInput.closest('label').hidden = cards;
     conditionFilter.closest('label').hidden = cards;
-    keywordFilters.hidden = !cards && !input.value.trim();
-    loadPolicy();
+    keywordFilters.hidden = detectSearchMode(input.value)==='listing';
+    return loadPolicy();
   }
   allMode.addEventListener('click', () => switchMode('all'));
   cardMode.addEventListener('click', () => switchMode('tcg'));
@@ -1585,7 +1647,7 @@ function setupResearch() {
     imageData = ''; file.value = ''; preview.hidden = true; preview.removeAttribute('src'); clear.hidden = true;
     inputWrap.classList.remove('has-search-image', 'image-dragging');
     input.required = true; input.placeholder = 'Keyword, eBay link, or Item ID';
-    imageNote.textContent = ''; choose.disabled = false;
+    imageNote.textContent = ''; choose.disabled = false;updateClearText();
   }
   async function selectImage(selected) {
     clearImage();
@@ -1594,7 +1656,7 @@ function setupResearch() {
     if (!['image/jpeg','image/png','image/webp'].includes(selected.type) || selected.size > 8 * 1024 * 1024) {
       imageNote.textContent = 'Choose a JPEG, PNG or WebP under 8 MB.'; return;
     }
-    input.value = ''; input.required = false; input.placeholder = 'Loading image…';
+    input.value = ''; updateClearText();input.required = false; input.placeholder = 'Loading image…';
     choose.disabled = true;
     const url = URL.createObjectURL(selected);
     try {
@@ -1609,7 +1671,7 @@ function setupResearch() {
       imageData = data.split(',')[1]; preview.src = data; preview.hidden = false; clear.hidden = false;
       inputWrap.classList.add('has-search-image');
       input.placeholder = 'Image selected — click Search';
-      imageNote.textContent = 'Image selected. Ready to search.';
+      imageNote.textContent = 'Image selected. Ready to search.';updateClearText();
       keywordFilters.hidden = false;
     } catch {
       if (version === imageVersion) { clearImage(); imageNote.textContent = 'Could not read this image.'; }
@@ -1642,10 +1704,11 @@ function setupResearch() {
   function normalizeTcgKeywordQuery(value) {
     return String(value || '').replace(/^share\s+(?=pok[eé]mon\b)/i, '').trim();
   }
+  function prepareSearch(){if(!advanced.contains(options))advanced.insertBefore(options,filterActions);}
   function snapshot(market, image, query) {
     const params = new URLSearchParams({ market, sort: sortOrder.value, limit: perPage.select.value, cap: maxResults.select.value });
     const searchQuery = researchMode === 'tcg' ? normalizeTcgKeywordQuery(query) : query;
-    if (searchQuery !== query) input.value = searchQuery;
+    if (searchQuery !== query) {input.value = searchQuery;updateClearText();}
     if (!image) params.set('q', searchQuery);
     if (researchMode === 'tcg') {
       if (!/^\d{1,12}$/.test(category())) throw Error('Enter a valid card category ID.');
@@ -1788,7 +1851,12 @@ function setupResearch() {
         if (group) item.marketComparison = { status: group.median.status, median: group.median, sampleSize: group.sampleSize, peerMedian: group.peerMedians?.[String(item.browseId || item.id)] || null, indicativePeerMedian: group.indicativePeerMedians?.[String(item.browseId || item.id)] || null, peerCount: group.peerCount, peerConfidence: group.peerConfidence };
       }
     }
-    result.replaceChildren(element('div', (data.cachedAt ? 'CACHED RESULTS' : 'SEARCH RESULTS') + ' · ' + items.length + ' ITEMS', 'result-title'));
+    const resultHeader=element('div','','pf-result-heading');
+    resultHeader.append(element('div',(data.cachedAt?'CACHED RESULTS':'SEARCH RESULTS')+' · '+items.length+' ITEMS','result-title'));
+    const contextParts=[state.image?'Image search':state.params.get('q'),MARKET_OPTIONS.find(([id])=>id===state.params.get('market'))?.[1]||state.params.get('market'),state.params.get('researchMode')==='tcg'?'Trading Cards':'All products'].filter(Boolean);
+    resultHeader.append(element('p',contextParts.join(' · '),'pf-result-context'));
+    result.setAttribute('aria-label','Search results');
+    result.replaceChildren(resultHeader);
     if (data.cachedAt) {
       const note = element('p', 'ข้อมูลย้อนหลังจากการค้นหาเดิม · ' + quotaResetTime(data.cachedAt) + ' · ราคาและสถานะสินค้าอาจเปลี่ยนไปแล้ว ไม่ใช่ข้อมูลตลาดปัจจุบัน', 'research-note');
       note.setAttribute('role','status');
@@ -1800,8 +1868,7 @@ function setupResearch() {
     let exactOnly = false;
     if (state.params.get('researchMode') === 'tcg') {
       summary.append(element('strong', 'ราคากลางประกาศขาย (Active Listings) · Exact Match', 'market-section-heading'));
-      summary.append(element('span','ใช้ทุกตัวอย่างที่ตรงรุ่น · 1–4 รายการแสดงค่ากลางเบื้องต้น (ความน่าเชื่อถือต่ำมาก) · ไม่รวมค่าส่ง/ประมูลที่ระบุประเภท','market-sample'));
-      summary.append(element('span','Sold Listings: ไม่มีข้อมูลราคาขายสำเร็จที่ตรวจสอบได้จาก Browse API','market-sample'));
+      summary.append(element('span','ไม่รวมค่าส่งและรายการประมูล · ไม่มีข้อมูลราคาขายสำเร็จที่ตรวจสอบได้','market-sample'));
       const groups = Array.isArray(marketStats?.groups) ? marketStats.groups : [];
       const active = marketStats?.active || null;
       const activeMedian = active?.median;
@@ -1815,23 +1882,17 @@ function setupResearch() {
         const readyCount = groups.filter(g=>g.median?.value).length;
         if (marketStats?.checkedAt) summary.append(element('span','Checked: '+formatTime(new Date(marketStats.checkedAt).toISOString()),'market-checked'));
         summary.append(element('span',readyCount + '/' + groups.length + ' กลุ่มมีตัวอย่างเพียงพอ · สะสมจากผลค้นหาที่ตรวจสอบแล้ว','market-sample'));
-        for (const group of groups.slice(0, 8)) {
-          const median = group.median;
-          const label = median?.value
-            ? 'ราคากลาง ' + median.value + ' ' + median.currency + ' · n=' + group.sampleSize + ' · ' + marketConfidenceLabel(median.confidence)
-            : median?.indicativeValue
-              ? 'ค่ากลางเบื้องต้น ' + median.indicativeValue + ' ' + median.currency + ' · n=' + group.sampleSize + ' · ความน่าเชื่อถือต่ำมาก'
-              : 'ไม่มีตัวอย่างราคาที่ผ่านเกณฑ์';
-          summary.append(element('span',group.identityLabel + ' — ' + label,'market-identity'));
+        const grid=element('div','','pf-market-groups');
+        for(const group of groups.slice(0,4))grid.append(renderMarketGroup(group));
+        summary.append(grid);
+        if(groups.length>4){
+          const more=element('details','','pf-market-more');
+          more.append(element('summary','Show all other groups ('+(groups.length-4)+')'));
+          const rest=element('div','','pf-market-groups');
+          for(const group of groups.slice(4))rest.append(renderMarketGroup(group));
+          more.append(rest);summary.append(more);
         }
-        if (groups.length > 1) {
-          summary.append(element('span',
-            'คำนวณแยกตามชุด เลขการ์ด ภาษา ลายพิมพ์ และเกรด ไม่รวมราคาคนละรุ่นเข้าด้วยกัน',
-            'market-sample'));
-        }
-        if (groups.length > 8) {
-          summary.append(element('span', 'และอีก ' + (groups.length - 8) + ' รุ่น', 'note'));
-        }
+
       } else {
         summary.append(element('span', marketStats?.reason || data.medianUnavailableReason ||
           'ไม่พบข้อมูลระบุตัวตนการ์ดที่ครบถ้วน จึงยังคำนวณราคากลางไม่ได้', 'note'));
@@ -1868,6 +1929,7 @@ function setupResearch() {
     else if (state.params.get('researchMode') === 'tcg' && data.nextOffset != null && items.length < state.limit) result.append(element('p', 'More candidates remain. Continue to the next page to scan further; API usage is limited per page.', 'research-note'));
     if (data.detailFailures) result.append(element('p', 'Some listing details could not be checked. Results may be incomplete.', 'research-note'));
     if (!data.cachedAt) result.append(makePagination(state, pageIndex, data, items));
+    else prepareSearch();
 
     status.textContent = '';
   }
@@ -1971,7 +2033,7 @@ function setupResearch() {
     }
     catch (error) {
       if (version === requestVersion) {
-        status.dataset.error = ''; status.textContent = controller.signal.aborted?'Search cancelled.':searchFailure(error);
+        if(controller.signal.aborted)delete status.dataset.error;else status.dataset.error=''; status.textContent = controller.signal.aborted?'Search cancelled.':searchFailure(error);
         if (feedback) { feedback.textContent = 'Could not load page. Try again.'; feedback.classList.add('is-error'); }
       }
     }
@@ -2022,11 +2084,12 @@ function setupResearch() {
     if (!imageData) return;
     event.preventDefault(); event.stopImmediatePropagation();
     if (button.disabled) return;
+    prepareSearch();
     const controller=beginSearchTask();
     button.disabled = true; searchButtonLabel.textContent = 'Searching…';
     result.hidden = false; result.replaceChildren(); similarSection.hidden = true; status.textContent = 'Searching eBay by image…';
     try { await start(marketplace.value, imageData, '',controller.signal); }
-    catch (error) { status.dataset.error = ''; status.textContent = controller.signal.aborted?'Search cancelled.':searchFailure(error); }
+    catch (error) { if(controller.signal.aborted)delete status.dataset.error;else status.dataset.error=''; status.textContent = controller.signal.aborted?'Search cancelled.':searchFailure(error); }
     finally { endSearchTask(controller);button.disabled = false; searchButtonLabel.textContent = 'Search'; }
   }, true);
   function navigationFilters() {
@@ -2038,6 +2101,7 @@ function setupResearch() {
       if (cardType.select.value) params.set('type', cardType.select.value);
       for (const [kind, select] of Object.entries(descriptorSelects)) if (select.value) params.set('d_' + kind, select.value);
     } else {
+      params.set('mode','all');
       if (categoryIdInput.value) params.set('categoryId', categoryIdInput.value);
       if (conditionFilter.value) params.set('condition', conditionFilter.value);
     }
@@ -2059,15 +2123,15 @@ function setupResearch() {
     minPriceInput.value = params.get('minPrice') || ''; maxPriceInput.value = params.get('maxPrice') || '';
     if (params.get('mode') === 'tcg') {
       setSelect(cardCategory.select, 'category'); custom.value = params.get('custom') || '';
-      setSelect(cardType.select, 'type'); switchMode('tcg');
-      await loadPolicy();
+      setSelect(cardType.select, 'type'); await switchMode('tcg');
       for (const [kind, select] of Object.entries(descriptorSelects)) setSelect(select, 'd_' + kind);
-      explainCondition();
+      explainCondition();updateFilterSummary();
     } else {
-      setSelect(conditionFilter, 'condition'); categoryIdInput.value = params.get('categoryId') || '';
+      if(params.get('mode')==='all')switchMode('all');
+      setSelect(conditionFilter, 'condition'); categoryIdInput.value = params.get('categoryId') || '';updateFilterSummary();
     }
   }
-  return { clearImage, navigationFilters, restoreNavigationFilters, restorePage, runKeyword: (query, market,signal) => start(market, '', query,signal) };
+  return { clearImage, prepareSearch, navigationFilters, restoreNavigationFilters, restorePage, runKeyword: (query, market,signal) => start(market, '', query,signal) };
 }
 
 // Listing wording can flag custom cards, but cannot authenticate a physical card.
