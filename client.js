@@ -1059,7 +1059,7 @@ renderCompareTable = function renderCompareTableWithDifferences(items) {
   soldRow.append(soldTerm);
   for (const item of items) {
     const sold = Number(item.soldQuantity);
-    soldRow.append(element('td', item.soldQuantity == null || !Number.isFinite(sold) ? 'Not provided' : sold.toLocaleString() + ' sold'));
+    soldRow.append(element('td', item.soldQuantity == null || !Number.isFinite(sold) ? 'Not provided' : sold.toLocaleString() + ' estimated sold'));
   }
   const locationRow = itemRows.find(row => rowLabel(row) === 'item location');
   if (locationRow) body.insertBefore(soldRow, locationRow); else body.append(soldRow);
