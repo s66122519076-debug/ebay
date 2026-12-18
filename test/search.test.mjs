@@ -128,3 +128,20 @@ test('complete structured identity rejects a conflicting print variant even when
  const identity={...a.identity,variant:'Holo'};
  assert.equal(matchesTcgListing(item,identity,q),false);
 });
+
+test('equivalent Pokemon TCG set era prefixes share one market identity',()=>{
+ const base={cardName:'Radiant Charizard',number:'020/159',language:'English',variant:'Radiant Holo',categoryId:'183454',gradingStatus:'Graded',grader:'PSA',grade:'10'};
+ const abbreviated={...base,set:'SWSH: Crown Zenith'};
+ const expanded={...base,set:'Sword & Shield Crown Zenith'};
+ const withPokemonPrefix={...base,set:'Pokemon Sword and Shield Crown Zenith'};
+ assert.equal(marketIdentityKey(abbreviated,'USD'),marketIdentityKey(expanded,'USD'));
+ assert.equal(marketIdentityKey(expanded,'USD'),marketIdentityKey(withPokemonPrefix,'USD'));
+});
+
+test('different Pokemon TCG expansions remain separate market identities',()=>{
+ const base={cardName:'Radiant Charizard',number:'020/159',language:'English',variant:'Radiant Holo',categoryId:'183454',gradingStatus:'Graded',grader:'PSA',grade:'10'};
+ assert.notEqual(
+  marketIdentityKey({...base,set:'Crown Zenith'},'USD'),
+  marketIdentityKey({...base,set:'Pokemon GO'},'USD')
+ );
+});
