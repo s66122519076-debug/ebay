@@ -1970,27 +1970,41 @@ function setupResearch() {
     return nav;
   }
   async function prefetchPages(state, pageIndex, version) {
-    // Discover two following pages without blocking the first visible page.
+    // Scan only the immediately following TCG page in the background so the market
+    // accumulator includes later-page listings without requiring manual clicks.
+    if (state.params.get('researchMode') !== 'tcg' || state.prefetchingPages) return;
+    state.prefetchingPages = true;
     const currentNav = result.querySelector('.research-pagination');
-    const note = element('span', 'Checking for more pages…', 'research-loading-label');
+    const note = element('span', 'กำลังรวมตัวอย่างราคาจากหน้าถัดไป…', 'research-loading-label');
     note.setAttribute('role','status');
     if (state.offsets[pageIndex+1] != null) currentNav?.append(note);
+    let marketUpdated = false;
     try {
-    for (let i = pageIndex + 1; i <= pageIndex + 2; i++) {
-      if (version !== requestVersion || state.offsets[i] == null || i*state.limit >= state.cap) return;
-      try {
-        const next = await getPage(state, i);
-        if (version !== requestVersion) return;
-        const current = state.pages.get(pageIndex);
-        const nav = result.querySelector('.research-pagination');
-        if (nav && current) nav.replaceWith(makePagination(state, pageIndex, current, current.items));
-        if (!next.items.length) return;
-      } catch {
-        // Navigation can retry if background discovery hits an API limit.
-        return;
+      for (let i = pageIndex + 1; i <= pageIndex + 1; i++) {
+        if (version !== requestVersion || state.offsets[i] == null || i*state.limit >= state.cap) break;
+        try {
+          const next = await getPage(state, i);
+          if (version !== requestVersion) break;
+          if (next.marketStats?.checkedAt &&
+              next.marketStats.checkedAt >= (state.marketStats?.checkedAt || 0)) {
+            state.marketStats = next.marketStats;
+            marketUpdated = true;
+          }
+          const current = state.pages.get(pageIndex);
+          const nav = result.querySelector('.research-pagination');
+          if (nav && current) nav.replaceWith(makePagination(state, pageIndex, current, current.items));
+          if (!next.items.length) break;
+        } catch {
+          // Keep current results usable; the user can still navigate and retry.
+          break;
+        }
       }
+      // Re-render the visible page with the newest cross-page market groups.
+      if (marketUpdated && version === requestVersion) await load(state, pageIndex, version);
+    } finally {
+      note.remove();
+      state.prefetchingPages = false;
     }
-    } finally { note.remove(); }
   }
   function updatePageSize() {
     if (!active || busy || !options.isConnected) return;
@@ -2023,6 +2037,7 @@ function setupResearch() {
       await load(state, pageIndex, version);
       if (version === requestVersion) {
         if (!state.image) writePageEntry(state, pageIndex);
+        if (state.params.get('researchMode') === 'tcg') void prefetchPages(state, pageIndex, version);
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         result.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
         if (keyboard) {
@@ -2079,6 +2094,7 @@ function setupResearch() {
     const index = Math.max(0, Math.min(Math.ceil(active.cap / active.limit) - 1, (Number.parseInt(new URLSearchParams(location.search).get('p'), 10) || 1) - 1));
     if (index && !active.pages.get(0)?.cachedAt) await restorePage(window.history.state);
     writePageEntry(active, active.page, true);
+    if (active.params.get('researchMode') === 'tcg') void prefetchPages(active, active.page, version);
   }
   form.addEventListener('submit', async event => {
     if (!imageData) return;
