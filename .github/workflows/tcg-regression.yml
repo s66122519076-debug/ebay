@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - audit/tcg-search-identity-guard
+      - perf/tcg-summary-condition-cache
   workflow_dispatch:
 
 jobs:
