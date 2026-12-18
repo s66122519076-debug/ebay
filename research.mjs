@@ -97,6 +97,7 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
     if (min || max) filters.push('price:[' + (min || '*') + '..' + (max || '*') + ']');
     const take = Number(p.get('take') || limit);
     if (!Number.isInteger(take) || take < 1 || take > limit) fail('Invalid page size.');
+    const scanTake = isTcg && !image ? limit : take;
     const items = [];
     let cursor = offset, total = null, detailFailures = 0, firstDetailError;
     // Offsets refer to upstream candidates. A bounded scan can return a
@@ -113,14 +114,14 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
     const payload = await browseGet('/buy/browse/v1/item_summary/' + (image ? 'search_by_image' : 'search') + '?' + params, market, image ? { image } : undefined);
     const candidates = payload.itemSummaries || [];
     total = Math.min(payload.total ?? start + candidates.length, 10000);
-    const shaped = candidates.map(item => shapeSummary(item, market));
+    const shaped = candidates.map((item,index) => ({ ...shapeSummary(item, market), ...(isTcg && !image ? { _researchOffset: start+index } : {}) }));
     if (!checks.length) {
-      items.push(...shaped.slice(skip, Math.min(skip + take, skip + Math.max(0, scanCap - offset))));
+      items.push(...shaped.slice(skip, Math.min(skip + scanTake, skip + Math.max(0, scanCap - offset))));
       cursor = start + skip + items.length;
     } else {
       cursor = start + skip;
       // Fetch small groups so a full page stops further detail requests.
-      for (let i = skip; i < candidates.length && items.length < take; i += 8) {
+      for (let i = skip; i < candidates.length && items.length < scanTake; i += 8) {
         const end = Math.min(i + 8, candidates.length);
         const details = await Promise.all(candidates.slice(i, end).map(async candidate => {
           try {
@@ -132,7 +133,7 @@ export function createResearch({ browseGet, shapeSummary, enrichListingMetrics, 
           }
         }));
         if (details.every(detail => !detail) && firstDetailError) throw firstDetailError;
-        for (let j = i; j < end && items.length < take; j++) {
+        for (let j = i; j < end && items.length < scanTake; j++) {
           cursor = start + j + 1;
           const detail = details[j - i];
           if (!detail) continue;

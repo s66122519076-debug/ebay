@@ -966,6 +966,14 @@ if (process.argv.includes('--check-token')) {
             marketComparison: cardMarkets.byItem?.[listingKey(item)] ||
               { status: 'identity-incomplete' },
           }));
+          // Scan full candidate batches even when the visible page needs only one more hit.
+          // Resume at the first matching item not returned, so no listing is skipped.
+          const take = Number(params.get('take') || params.get('limit') || 12);
+          if (data.items.length > take) {
+            data.nextOffset = data.items[take]._researchOffset;
+            data.items = data.items.slice(0, take);
+          }
+          data.items = data.items.map(({ _researchOffset, ...item }) => item);
           data.total = null;
           data.detailFailures = (data.detailFailures || 0) + cardMarkets.detailFailures;
           const {

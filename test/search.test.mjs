@@ -99,3 +99,8 @@ test('server filters before display, checks all 24 and separates price groups',a
  assert.ok(!result.comparisonItemIds.includes(entries[4].browseId));
  assert.ok(result.displayItemIds.includes(entries[23].browseId));
 });
+test('when only one result is needed TCG still scans a full upstream batch',async()=>{
+ const api=createResearch({browseGet:async path=>{const p=new URL(path,'https://api.ebay.com').searchParams;return {total:100,itemSummaries:Array.from({length:12},(_,i)=>({id:String(Number(p.get('offset'))+i)}))};},shapeSummary:x=>x,ApiError:Error,marketIds:new Set(['EBAY_US'])});
+ const data=await api.search(new URL('http://localhost/api/research?q=Radiant+Charizard&researchMode=tcg&limit=12&take=1&offset=24'));
+ assert.equal(data.items.length,12);assert.equal(data.items[1]._researchOffset,25);assert.equal(data.nextOffset,36);
+});
