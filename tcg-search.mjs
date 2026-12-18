@@ -54,9 +54,35 @@ export function matchesTcgCandidate(item, parsed) {
   const summary = [title,...(item.localizedAspects || []).map(a=>a.value)].join(' ');
   return !clues.length || clues.some(word=>words(summary).includes(word));
 }
+function languageCue(value) {
+  const text = normalize(value);
+  if (/\b(?:jpn|japanese)\b/.test(text)) return 'japanese';
+  if (/\b(?:eng|english)\b/.test(text)) return 'english';
+  return '';
+}
+function hasConflictingLabeledCardNumber(title, parsed) {
+  if (!parsed.fractions.length) return false;
+  const target = parsed.fractions[0].split('/')[0];
+  const labeled = [...String(title || '').matchAll(/(?:#|\bno\.?\s*)([a-z]*\d{1,5})(?![\w/])/gi)];
+  return labeled.some(match => part(match[1]) !== target);
+}
 export function matchesTcgListing(item, identity, parsed) {
   const title = item?.title || '';
   if (!matchesTcgCandidate(item, parsed) || !matchesNumber(parsed,title,identity?.number,false)) return false;
+  // Explicit language in a query must not be overridden by conflicting title
+  // or structured metadata (e.g. JPN listing returned for an English search).
+  const requestedLanguage = parsed.tokens.includes('english') || parsed.tokens.includes('eng')
+    ? 'english'
+    : parsed.tokens.includes('japanese') || parsed.tokens.includes('jpn') ? 'japanese' : '';
+  const declaredLanguage = languageCue(identity?.language);
+  const titleLanguage = languageCue(title);
+  if (requestedLanguage && (
+    (declaredLanguage && declaredLanguage !== requestedLanguage) ||
+    (titleLanguage && titleLanguage !== requestedLanguage)
+  )) return false;
+  // If a title explicitly labels a different collector number (#143), do not
+  // let an incomplete or conflicting structured aspect make it pass 020/159.
+  if (hasConflictingLabeledCardNumber(title, parsed)) return false;
   const fields = [title,identity?.cardName,identity?.set,identity?.number,identity?.language,identity?.variant,identity?.cardCondition].filter(Boolean).join(' ');
   // A standalone collector number must match known structured number if available.
   const bare = parsed.tokens.filter((w,i)=>/^\d{1,4}$/.test(w)&&!/^(?:19|20)\d{2}$/.test(w)&&parsed.tokens[i+1]!=='hp');
