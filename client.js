@@ -1055,7 +1055,7 @@ renderCompareTable = function renderCompareTableWithDifferences(items) {
   const rowLabel = row => row.querySelector('th')?.textContent.replace(/\s+/g, ' ').trim().toLowerCase() || '';
   const soldRow = element('tr');
   const soldTerm = element('th');
-  soldTerm.append(iconText('package', 'Sold', 'compare-field-label'));
+  soldTerm.append(iconText('package', 'Estimated sold', 'compare-field-label'));
   soldRow.append(soldTerm);
   for (const item of items) {
     const sold = Number(item.soldQuantity);
@@ -1087,7 +1087,7 @@ renderCompareTable = function renderCompareTableWithDifferences(items) {
     if (label === 'shipping') return numericDiff(items.map(item => moneyEntry(item.shipping)), (value, currency) => value.toFixed(2) + (currency ? ' ' + currency : ''), index => productName(index) + ' shipping is higher');
     if (label === 'price + shipping') return numericDiff(items.map(totalEntry), (value, currency) => value.toFixed(2) + (currency ? ' ' + currency : ''), index => productName(index) + ' total is higher');
     if (label === 'seller feedback') return numericDiff(items.map(item => item.feedback == null || !Number.isFinite(Number(item.feedback)) ? null : { value: Number(item.feedback), currency: '%' }), (value) => value.toFixed(1) + ' pp', index => productName(index) + ' feedback is higher');
-    if (label === 'sold') return numericDiff(items.map(item => item.soldQuantity == null || !Number.isFinite(Number(item.soldQuantity)) ? null : { value: Number(item.soldQuantity), currency: 'sold' }), value => Math.round(value).toLocaleString() + ' sold', index => productName(index) + ' has more sold');
+    if (label === 'estimated sold') return numericDiff(items.map(item => item.soldQuantity == null || !Number.isFinite(Number(item.soldQuantity)) ? null : { value: Number(item.soldQuantity), currency: 'estimated sold' }), value => Math.round(value).toLocaleString() + ' estimated sold', index => productName(index) + ' has a higher estimated sold quantity');
     const values = items.map(item => {
       if (label === 'condition') return item.condition || '';
       if (label === 'seller') return item.seller || '';
