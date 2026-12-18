@@ -39,6 +39,29 @@ test('standalone card number and explicit grade conflict',()=>{
  assert.deepEqual(find('Radiant Charizard 020'),['1','4','5','6']);
  assert.equal(matchesTcgListing(d.item,{...d.identity,grade:'9'},parseTcgQuery('Radiant Charizard PSA 10')),false);
 });
+test('generic TCG queries preserve explicit print forms without cross-matching',()=>{
+ const fixtures=[
+  {id:'m1',title:'Mewtwo EX 151 205/165',identity:{cardName:'Mewtwo EX',set:'151',number:'205/165',language:'English',variant:'Double Rare'}},
+  {id:'m2',title:'Mewtwo VSTAR Crown Zenith 086/159',identity:{cardName:'Mewtwo VSTAR',set:'Crown Zenith',number:'086/159',language:'English',variant:'VSTAR'}},
+  {id:'p1',title:'Pikachu EX 151  Pikachu 063/165',identity:{cardName:'Pikachu EX',set:'151',number:'063/165',language:'English',variant:'Double Rare'}},
+ ];
+ const matches=q=>fixtures.filter(x=>matchesTcgListing(x,x.identity,parseTcgQuery(q))).map(x=>x.id);
+ assert.deepEqual(matches('Mewtwo'),['m1','m2']);
+ assert.deepEqual(matches('Mewtwo EX'),['m1']);
+ assert.deepEqual(matches('Mewtwo VSTAR'),['m2']);
+ assert.deepEqual(matches('Mewtwo EX 151'),['m1']);
+ assert.deepEqual(matches('Mewtwo EX 151 PSA 10'),[]);
+});
+test('broad card identity market keys keep every grading group separate',()=>{
+ const base={cardName:'Mewtwo EX',set:'151',number:'205/165',language:'English',variant:'Double Rare',categoryId:'183454'};
+ const keys=[
+  marketIdentityKey({...base,gradingStatus:'Ungraded',cardCondition:'Near mint'},'USD'),
+  marketIdentityKey({...base,gradingStatus:'Graded',grader:'PSA',grade:'10'},'USD'),
+  marketIdentityKey({...base,gradingStatus:'Graded',grader:'PSA',grade:'9'},'USD'),
+  marketIdentityKey({...base,gradingStatus:'Graded',grader:'CGC',grade:'10'},'USD'),
+ ];
+ assert.equal(new Set(keys).size,4);
+});
 test('same card number does not deduplicate separate listings',()=>{
  assert.notEqual(listingKey({id:'1'}),listingKey({id:'2'}));
  assert.notEqual(listingKey({id:'1',browseId:'v1|1|1'}),listingKey({id:'1',browseId:'v1|1|2'}));
