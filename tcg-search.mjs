@@ -79,7 +79,7 @@ export function matchesTcgListing(item, identity, parsed) {
       identity.variant, identity.cardCondition,
     ].filter(Boolean).join(' ')));
     const unsupported = parsed.tokens.filter(word =>
-      !nameModifiers.has(word) && !/^\\d+$/.test(word) && word !== 'hp' && !identityWords.has(word)
+      !nameModifiers.has(word) && !/^\d+$/.test(word) && word !== 'hp' && !identityWords.has(word)
     );
     if (unsupported.length) return false;
   }
