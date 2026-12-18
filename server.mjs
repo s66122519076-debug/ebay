@@ -902,7 +902,41 @@ async function exactActiveMedianForTcg(items, market, selectedCategoryId, query 
   groups.sort((a, b) => b.sampleSize - a.sampleSize || a.identityLabel.localeCompare(b.identityLabel));
   const uniqueDisplayIds = [...displayItemIds];
   const uniqueComparisonIds = [...new Set(comparisonItemIds)];
-  const singleGroup = groups.length === 1 ? groups[0] : null;
+
+  // Present broad keyword searches as two market-wide buckets (qualified /
+  // not yet qualified). Any explicit print, set, number or grading constraint
+  // produces one aggregate box containing only records matching that query.
+  const isBroadQuery = parsed.tokens.length <= 1 && !parsed.fractions.length && !parsed.grading;
+  const allRecords = new Map();
+  for (const cachedGroup of cacheEntry.groups.values()) {
+    for (const [id, record] of cachedGroup.records) allRecords.set(id, record);
+  }
+  const summaryBuckets = new Map();
+  for (const record of allRecords.values()) {
+    const bucket = isBroadQuery
+      ? (groups.find(g => g.itemIds.includes(listingKey(record.candidate)))?.median.status === 'ready' ? 'qualified' : 'unqualified')
+      : 'matched';
+    const key = bucket + ':' + record.currency;
+    if (!summaryBuckets.has(key)) summaryBuckets.set(key, {bucket, currency:record.currency, records:[]});
+    summaryBuckets.get(key).records.push(record);
+  }
+  const summaryGroups = [];
+  for (const {bucket,currency,records} of summaryBuckets.values()) {
+    const activeItems = records.map(record => ({...record.detail, browseId:listingKey(record.candidate)}));
+    const stats = groupPriceStats(activeItems, currency);
+    const median = stats.median;
+    summaryGroups.push({
+      identityKey:bucket + ':' + currency,
+      identityLabel: isBroadQuery
+        ? (bucket === 'qualified' ? 'Passed confidence threshold' : 'Below confidence threshold')
+        : parsed.query,
+      median, sampleSize:median.sampleSize, currency,
+      itemIds:records.map(record=>listingKey(record.candidate)),
+      bucket,
+    });
+  }
+  summaryGroups.sort((a,b)=>a.bucket.localeCompare(b.bucket));
+  const singleGroup = summaryGroups.length === 1 ? summaryGroups[0] : null;
   const totalSample = groups.reduce((sum, group) => sum + group.sampleSize, 0);
   const reason = groups.length
     ? (groups.some(group=>group.median.status==='ready') ? null : 'มีราคากลางเบื้องต้นจากตัวอย่างที่ตรงรุ่น แต่ยังไม่ถึง 5 รายการต่อกลุ่ม จึงมีความน่าเชื่อถือต่ำมาก')
