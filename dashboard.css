@@ -842,3 +842,13 @@ body.feature-mode .feature-search-link:focus-visible{outline-color:#fff!importan
   body:not(.feature-mode) .feature-tab strong{font-size:12px;line-height:1.3}
   #search-panel .research-advanced .research-field select{min-height:44px}
 }
+/* TCG evidence and market provenance, within existing dashboard theme. */
+#result .pf-market-card-head{display:flex;align-items:flex-start;gap:10px;min-width:0}
+#result .pf-market-card-head img{width:43px;height:60px;object-fit:contain;flex:none;border-radius:4px;background:#20252a}
+#result .pf-market-audit{font-size:12px;color:#e3e9ed;overflow-wrap:anywhere}
+#result .pf-market-audit summary{cursor:pointer;color:#d8f45a;font-weight:650;padding:4px 0}
+#result .pf-market-audit>small{display:block;margin:3px 0}
+#result .pf-market-sample-row{display:grid;gap:2px;border-top:1px solid #66717b66;padding:5px 0}
+#result .pf-market-sample-row a{font-size:12px;color:#d8f45a;overflow-wrap:anywhere}
+#result .pf-market-band{display:flex;align-items:center;gap:8px;font-size:12px;color:inherit}
+#result .pf-market-band select{width:auto;padding:3px 8px;background:#293139;color:#fff;border:1px solid #66717b;border-radius:4px}

@@ -72,7 +72,7 @@ function writeToolSession(key, value) {
 }
 let compareSelection = readToolSession(COMPARE_SELECTION_KEY, []);
 if (!Array.isArray(compareSelection)) compareSelection = [];
-function toolKey(item) { return (item.market || 'EBAY_US') + ':' + item.id; }
+function toolKey(item) { return (item.market || 'EBAY_US') + ':' + (item.browseId || item.id); }
 function toolItem(item) {
   return { id: String(item.id), market: item.market || marketplace.value, title: item.title,
     price: item.price, shipping: item.shipping, browseId: item.browseId, link: item.link };
@@ -756,11 +756,12 @@ function setupQuotaMonitor() {
 
 // Keep only recent completed first pages in this browser. No cross-query
 // fallback, no image uploads, no stale results mixed into live pages.
-const RESEARCH_CACHE_KEY = 'pf-research-snapshots-v1';
+const RESEARCH_CACHE_KEY = 'pf-research-snapshots-v2';
 const RESEARCH_CACHE_MAX_AGE = 2 * 60 * 60 * 1000;
 function researchCacheKey(state) {
   if (state.image) return null;
   const params = new URLSearchParams(state.params);
+  if(params.get('researchMode')==='tcg')params.set('marketSchema','2');
   params.sort();
   return params.toString();
 }
@@ -879,6 +880,7 @@ function listingDetailsLink(item, content, className = '') {
   return link;
 }
 
+let tcgNearThreshold=5;
 function marketConfidenceLabel(level) {
   return ({insufficient:'Very low sample confidence',low:'Low sample confidence',medium:'Medium sample confidence',higher:'Higher sample confidence'})[level] || 'Unrated';
 }
@@ -893,10 +895,22 @@ function marketGroupText(group) {
 }
 function renderMarketGroup(group) {
   const row=element('div','','pf-market-group');
-  const display=marketGroupText(group);
-  row.append(element('span',display.name,'pf-market-group-name'),element('strong',display.price,'pf-market-group-price'),element('small',display.meta,'pf-market-group-meta'));
+  const display=marketGroupText(group), m=group.median||{}, card=group.identity||{};
+  const head=element('div','','pf-market-card-head');const imageUrl=secureUrl(group.image);
+  if(imageUrl){const image=element('img');image.src=imageUrl;image.alt=card.cardName||'Card listing';image.loading='lazy';head.append(image);}
+  head.append(element('span',display.name,'pf-market-group-name'));row.append(head);
+  row.append(element('strong',display.price,'pf-market-group-price'),element('small','Active median · '+display.meta,'pf-market-group-meta'));
+  row.append(element('small','Sold Data Unavailable','pf-market-group-meta'));
+  if(m.min!=null&&m.max!=null)row.append(element('small','Range: '+m.min+'–'+m.max+' '+m.currency+' · Q1/Q3: '+(m.q1??'—')+' / '+(m.q3??'—'),'pf-market-group-meta'));
+  row.append(element('small','Classification: '+(group.classificationConfidence||'Unknown')+' · Price confidence: '+(m.priceConfidence||marketConfidenceLabel(m.confidence)),'pf-market-group-meta'));
+  if(m.shippingIncluded?.sampleSize)row.append(element('small','Median with known shipping: '+m.shippingIncluded.median+' '+m.currency+' (n='+m.shippingIncluded.sampleSize+', tax excluded)','pf-market-group-meta'));
   if(display.indicative)row.dataset.indicative='true';
-  return row;
+  const audit=element('details','','pf-market-audit');audit.append(element('summary','Identity & samples ('+(m.sampleSize||0)+')'));
+  for(const [field,label] of Object.entries({game:'Game',set:'Set',setCode:'Set code',number:'Card number',language:'Language',rarity:'Rarity',variant:'Variant',finish:'Finish',edition:'Edition',printing:'Printing',promotionalStatus:'Promo',specialAttributes:'Special attributes',grader:'Grader',grade:'Grade',gradeDesignation:'Grade designation',cardCondition:'Raw condition'}))audit.append(element('small',label+': '+(card[field]||'Unknown'),'pf-market-group-meta'));
+  if(m.checkedAt)audit.append(element('small','Updated: '+formatTime(m.checkedAt),'pf-market-group-meta'));
+  if(m.outliers?.flagged?.length)audit.append(element('small','IQR flagged '+m.outliers.flagged.length+' / '+m.outliers.before+'; all retained, no price-only exclusions.','pf-market-group-meta'));
+  for(const sample of group.samples||[]){const line=element('div','','pf-market-sample-row'),a=element('a',sample.title||sample.id);const link=secureUrl(sample.link);if(link){a.href=link;a.target='_blank';a.rel='noopener noreferrer';}line.append(a,element('small',money(sample.price),'pf-market-group-meta'));audit.append(line);}
+  row.append(audit);return row;
 }
 
 function renderDiscoveryCards(container, items, actionLabel = 'View details', marketMedian = null, comparableIds = null, exactOnly = false) {
@@ -921,10 +935,12 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
     } else { card.append(photoWrap); copy.append(title); }
     if (item.price) copy.append(element('p', money(item.price), 'discovery-price'));
     const metrics = element('div', '', 'discovery-metrics');
-    if (item.soldQuantity != null) metrics.append(iconText('package', 'Est. sold ' + Number(item.soldQuantity).toLocaleString(), 'sales-badge'));
+    if (item.soldQuantity != null && researchMode!=='tcg') metrics.append(iconText('package', 'Est. sold ' + Number(item.soldQuantity).toLocaleString(), 'sales-badge'));
     else if (researchMode !== 'tcg') metrics.append(iconText('info', 'Sales data unavailable', 'sales-badge unavailable'));
     if (researchMode === 'tcg') {
       const comparison = item.marketComparison || {};
+      const identity=item.tcgIdentity;
+      if(identity)metrics.append(iconText('layers',[identity.game||'Game unknown',identity.gradingStatus==='Graded'?[identity.grader,identity.grade,identity.gradeDesignation].filter(Boolean).join(' '):identity.gradingStatus==='Ungraded'?'Raw / '+(identity.cardCondition||'condition unknown'):'Other / Unknown'].join(' · '),'market-sample'));
       const groupMedian = comparison.active?.median || comparison.median;
       const activeCount = Number(groupMedian?.sampleSize ?? comparison.sampleSize ?? 0);
       const peerCount = Number(comparison.peerCount || 0);
@@ -950,11 +966,10 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
         metrics.append(iconText('chart', (provisionalPeer ? 'Observed peer median: ' : 'Peer median: ') + peerValue + ' ' + groupMedian.currency + ' (n=' + peerCount + ' · ' + marketConfidenceLabel(comparison.peerConfidence) + ')', 'market-card-median'));
         const delta = itemPrice - peerPrice;
         const pct = Math.abs(delta / peerPrice * 100);
-        const label = Math.abs(delta)<0.005 ? 'At peer median' :
-          Math.abs(delta).toFixed(2) + ' ' + item.price.currency + ' (' + pct.toFixed(1) + '%) ' +
-          (delta > 0 ? 'above peer median' : 'below peer median');
+        const band=pct<=tcgNearThreshold?'Near active peer median':delta>0?'Above active peer median':'Below active peer median';
+        const label = band+' · '+(delta>=0?'+':'−')+Math.abs(delta).toFixed(2)+' '+item.price.currency+' ('+(delta>=0?'+':'−')+pct.toFixed(1)+'%)';
         metrics.append(iconText(provisionalPeer ? 'info' : delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', (provisionalPeer?'Indicative · ':'')+label,
-          'market-delta ' + (provisionalPeer?'unavailable':delta < 0 ? 'below' : delta > 0 ? 'above' : 'at')));
+          'market-delta ' + (provisionalPeer?'unavailable':pct<=tcgNearThreshold?'at':delta<0?'below':'above')));
       } else if (groupMedian?.value || groupMedian?.indicativeValue) {
         metrics.append(iconText('info','No other verified listing for comparison (n=' + peerCount + ')','market-delta unavailable'));
       }
@@ -1106,6 +1121,27 @@ async function loadSimilar(item,signal) {
   }
 }
 
+async function loadExactCardMarket(item,signal) {
+  similarSection.hidden=false;similarResults.replaceChildren();similarItems=[];similarMedian=null;
+  const summary=document.querySelector('#similar-market-summary');summary.replaceChildren();
+  const identity=item.tcgIdentity;
+  const unavailable=identity?.gradingStatus==='Not specified'||identity?.gradingStatus==='Ungraded'&&!identity.cardCondition||item.tcgIdentityMissing?.length||item.resolvedVariation;
+  if(!identity||!item.tcgMarketKey||unavailable){similarStatus.textContent='Exact market group unavailable: '+(item.tcgIdentityMissing?.join(', ')||'unverified grade, raw condition, or listing variation');summary.append(element('p','Sold Data Unavailable · no substitute card prices used.','note'));return;}
+  similarStatus.textContent='Checking the exact card market group…';
+  try{
+    const params=new URLSearchParams({market:item.market,categoryId:identity.categoryId,cardName:identity.cardName,set:identity.set,number:identity.number,language:identity.language,variant:identity.variant,gradeGroup:identity.gradingStatus==='Graded'?'graded':'raw',currency:item.price?.currency||'USD',excludeId:item.browseId||item.id,targetMarketKey:item.tcgMarketKey});
+    for(const field of ['game','setCode','rarity','finish','edition','printing','promotionalStatus','specialAttributes','grader','grade','gradeDesignation'])if(identity[field])params.set(field,identity[field]);
+    if(identity.cardCondition)params.set('rawCondition',identity.cardCondition);
+    const response=await fetchTimed('/api/card-market?'+params,{signal});const data=await response.json();if(!response.ok)throw Error(apiErrorMessage(data,response));signal?.throwIfAborted();
+    const group=data.groups?.[0],median=data.active?.median;
+    summary.append(element('p','Sold Data Unavailable · exact active asking prices only, excluding the source listing.','note'));
+    if(group&&median?.observedMedian){const label=[identity.game,identity.cardName,identity.set,identity.number,identity.language,identity.variant,identity.gradeDesignation,identity.grader,identity.grade,identity.cardCondition].filter(Boolean).join(' · ');summary.append(element('strong',label),element('p','Active median: '+median.observedMedian+' '+median.currency+' · n='+median.sampleSize+' · '+median.priceConfidence+(median.indicativeValue?' · Indicative':''),'market-median'));appendMarketFacts(summary,median);}
+    similarItems=(data.active?.items||[]).map(x=>({...x,tcgIdentity:identity,marketComparison:{median:data.active.median,status:data.active.median?.status}}));
+    similarStatus.textContent='Exact identity peers: '+similarItems.length+' · scanned '+(data.active?.searchedCandidates||0)+' · bounded sample, not whole eBay market.';
+    renderSortedSimilar();
+  }catch(error){if(!signal?.aborted)similarStatus.textContent=searchFailure(error);}
+}
+
 function renderMarketSummary(median, itemPrice) {
   const target = document.querySelector('#similar-market-summary');
   target.replaceChildren();
@@ -1148,7 +1184,8 @@ async function executeSearch(inputValue, requestedMarket = marketplace.value, br
       controller.signal.throwIfAborted();
       render(data); status.textContent = data.resolvedVariation ? 'Showing an available eBay variation. Open on eBay to choose another option.' : '';
       await saveHistory(data, inputValue);
-      await loadSimilar(data,controller.signal);
+      if(researchMode==='tcg')await loadExactCardMarket(data,controller.signal);
+      else await loadSimilar(data,controller.signal);
       controller.signal.throwIfAborted();
     }
   } catch (error) {
@@ -1891,6 +1928,9 @@ function setupResearch() {
       );
       if (marketStats?.checkedAt) marketTitle.append(element('span','Updated '+formatTime(new Date(marketStats.checkedAt).toISOString()),'market-checked'));
       summary.append(marketTitle);
+      summary.append(element('span','Sold Data Unavailable · ไม่มีข้อมูลราคาขายสำเร็จที่ตรวจสอบได้ · ราคาเสนอขายแยกตามเอกลักษณ์และสกุลเงิน ไม่รวมภาษี','market-sample'));
+      if(marketStats?.coverage)summary.append(element('span','Scanned '+marketStats.coverage.screened+' · valid '+marketStats.coverage.eligible+' · excluded '+marketStats.coverage.excluded+' · Partial sample, not entire eBay market','market-sample'));
+      const band=element('label','Near-market threshold: ','pf-market-band');const select=element('select');for(const n of [3,5,10,15]){const option=element('option',n+'%');option.value=String(n);option.selected=n===tcgNearThreshold;select.append(option);}band.append(select);select.addEventListener('change',()=>{tcgNearThreshold=Number(select.value);void load(state,pageIndex,version);});summary.append(band);
       const groups = Array.isArray(marketStats?.groups) ? marketStats.groups : [];
       const active = marketStats?.active || null;
       const activeMedian = active?.median;
@@ -1901,16 +1941,14 @@ function setupResearch() {
       ]).filter(Boolean).map(String));
       exactOnly = Boolean(marketStats?.ready);
       if (groups.length) {
-        const grid=element('div','','pf-market-groups');
-        for(const group of groups.slice(0,4))grid.append(renderMarketGroup(group));
-        summary.append(grid);
-        if(groups.length>4){
-          const more=element('details','','pf-market-more');
-          more.append(element('summary','View all '+groups.length+' market groups'));
-          const rest=element('div','','pf-market-groups');
-          for(const group of groups.slice(4))rest.append(renderMarketGroup(group));
-          more.append(rest);summary.append(more);
+        for(const [label,status] of [['Raw / Ungraded','Ungraded'],['Graded','Graded'],['Other / Unknown','Other']]){
+          const matching=groups.filter(g=>status==='Other'?!['Ungraded','Graded'].includes(g.identity?.gradingStatus):g.identity?.gradingStatus===status);
+          if(!matching.length)continue;
+          summary.append(element('strong',label+' · '+matching.length+' market groups','market-section-heading'));
+          const grid=element('div','','pf-market-groups');for(const group of matching.slice(0,4))grid.append(renderMarketGroup(group));summary.append(grid);
+          if(matching.length>4){const more=element('details','','pf-market-more');more.append(element('summary','View all '+matching.length+' market groups'));const rest=element('div','','pf-market-groups');for(const group of matching.slice(4))rest.append(renderMarketGroup(group));more.append(rest);summary.append(more);}
         }
+        const exclusions=marketStats?.audit||[];if(exclusions.length){const audit=element('details','','pf-market-more');audit.append(element('summary','Excluded / unverified candidates ('+exclusions.length+(marketStats.coverage?.excluded>exclusions.length?'+':'')+')'));for(const e of exclusions)audit.append(element('p',(e.title||e.id)+' · '+(e.reason||'Not eligible'),'market-sample'));summary.append(audit);}
 
       } else {
         summary.append(element('span', marketStats?.reason || data.medianUnavailableReason ||
@@ -1933,9 +1971,8 @@ function setupResearch() {
     if (summary.childElementCount) result.append(summary);
     if (!state.image) void showLocalPriceHistory(state,result,()=>version===requestVersion);
     if (items.length) {
-      const grid = element('div', '', 'similar-grid');
-      renderDiscoveryCards(grid, items, 'View details', comparisonMedian, comparableIds, exactOnly);
-      result.append(grid);
+      const partitions=state.params.get('researchMode')==='tcg'?[['Raw / Ungraded',items.filter(i=>i.tcgIdentity?.gradingStatus==='Ungraded')],['Graded',items.filter(i=>i.tcgIdentity?.gradingStatus==='Graded')],['Other / Unknown',items.filter(i=>!['Ungraded','Graded'].includes(i.tcgIdentity?.gradingStatus))]]:[['',items]];
+      for(const [label,subset] of partitions){if(!subset.length)continue;if(label)result.append(element('h3',label+' · '+subset.length,'pf-result-heading'));const grid=element('div','','similar-grid');renderDiscoveryCards(grid,subset,'View details',comparisonMedian,comparableIds,exactOnly);result.append(grid);}
     } else {
       const emptyMessage = data.nextOffset != null
         ? (state.params.get('researchMode') === 'tcg'
@@ -2301,62 +2338,18 @@ function buildCardResearchPanel() {
       overviewText.append(element('small','EBAY LISTING'),element('strong',data.title||'Card listing'));
       if(data.price)overviewText.append(element('span',data.price.value+' '+data.price.currency,'cr-listed-price'));
       overview.append(overviewText);overview.hidden=false;
-      const aspects=data.cardAspects||[];
-      const title=String(data.title||'');
-      const splitValues=value=>(Array.isArray(value)?value:[value])
-        .flatMap(entry=>String(entry??'').split(/[,;|]/)).map(entry=>entry.trim()).filter(Boolean);
-      const valuesFor=pattern=>aspects.filter(a=>pattern.test(a.name||'')).flatMap(a=>splitValues(a.value));
-      const find=pattern=>aspects.find(a=>pattern.test(a.name||''))?.value||'';
-      const findSingle=pattern=>{
-        const values=valuesFor(pattern);
-        return values.length===1?values[0]:'';
-      };
-      const explicitCardNames=valuesFor(/^card name$/i);
-      const characterNames=valuesFor(/^character$/i);
-      multiCardListing=isMultiCardListing(title,aspects);
-      listingClassification=multiCardListing?'uncertain':classifyCardListing(title,aspects);
-      const explicitCardName=explicitCardNames.length===1?explicitCardNames[0]:'';
-      let cardName=explicitCardName||(characterNames.length===1?characterNames[0]:'');
-      if(multiCardListing&&!explicitCardName)cardName='';
-      if(characterNames.length>1&&!explicitCardName)cardName='';
-      let cardSet=findSingle(/^(set|set name|expansion)$/i),cardNumber=findSingle(/^card number$/i);
-      // A number attached to a bundle may describe only one component, not the whole lot.
-      if(multiCardListing)cardNumber='';
-      // Infer title details only for listings that appear to describe one individual card.
-      const numbered=title.match(/\b(\d{1,3}\/\d{1,3}|(?:SVP|SWSH|SM|XY)\s*\d{2,4})\b/i);
-      const knownSet=title.match(/\b(Base Set 2|Base Set|Evolutions|Jungle|Fossil|Team Rocket|Neo Genesis|Paldean Fates|151|Paldea Evolved|Obsidian Flames|Paradox Rift|Twilight Masquerade|Surging Sparks)\b/i);
-      if(!multiCardListing&&listingClassification!=='custom'&&numbered&&knownSet&&!/\b(lot|bundle|proxy|custom|replica|reprint)\b/i.test(title)){
-        const prefix=title.slice(0,numbered.index).replace(/^(?:(?:pokemon|pokémon|tcg)\s+)+/i,'').trim();
-        if(!cardName&&/^[a-zA-Z][a-zA-Z .'-]{1,35}$/.test(prefix))cardName=prefix;
-        if(!cardSet)cardSet=knownSet[0];
-        if(!cardNumber)cardNumber=numbered[1];
-      }
-      cardNameAmbiguous=!explicitCardName&&characterNames.length>1&&!cardName;
-      if(cardNameAmbiguous||multiCardListing)listingClassification='uncertain';
-      if(listingClassification==='review'&&(!cardName||!cardSet||!cardNumber||/[,;|]/.test(cardName))){
-        listingClassification='uncertain';
-      }
-      const cardChoices=explicitCardNames.length>1?explicitCardNames:(!explicitCardName?characterNames:[]);
-      lotCardSelect.replaceChildren();
-      const chooseOption=element('option','Choose a card from this listing');chooseOption.value='';lotCardSelect.append(chooseOption);
-      for(const choice of [...new Set(cardChoices)]){const option=element('option',choice);option.value=choice;lotCardSelect.append(option);}
-      lotCardPicker.hidden=!(multiCardListing&&cardChoices.length>1);
-      lotSelectionConfirmed=!multiCardListing;
+      const parsed=data.tcgIdentity||{};
+      multiCardListing=Boolean(parsed.listingType&&parsed.listingType!=='Single card');
+      listingClassification=parsed.listingType==='Non-genuine / custom'?'custom':multiCardListing||parsed.conflicts?.length?'uncertain':'review';
+      cardNameAmbiguous=!parsed.cardName;lotSelectionConfirmed=!multiCardListing;lotCardPicker.hidden=true;lotCardSelect.replaceChildren();
       updateIdentityNotice();
-      name.value=cardName;set.value=cardSet;number.value=cardNumber;
-      const lang=findSingle(/^language$/i);
-      language.value=lang?([...language.options].find(o=>o.value.toLowerCase()===lang.toLowerCase())?.value||'Other'):'';
-      variant.value=findSingle(/^(variant|parallel|variety|features|print)$/i);
-      const conditionDescriptor=(data.conditionDescriptors||[]).find(d=>/card\s*condition/i.test(d.name||''));
-      const conditionValues=[...new Set((conditionDescriptor?.values||[]).map(v=>String(v.content||v.name||'').trim()).filter(Boolean))];
-      rawCondition.value=conditionValues.length===1?conditionValues[0]:'';
-      const categoryText=String(data.categoryPath||'');
-      if(/non.sport/i.test(categoryText)||String(data.categoryId)==='183050')cardCategory.value='Non-sport trading card singles';
-      else if(/sports? trading card/i.test(categoryText)||String(data.categoryId)==='261328')cardCategory.value='Sports trading card singles';
-      else if(/collectible card games|ccg|pokemon|pokémon/i.test(categoryText)||String(data.categoryId)==='183454')cardCategory.value='CCG individual cards';
-      else cardCategory.value='';
-      const detected=(find(/^professional grader$/i)+' '+find(/^grade$/i)).match(/(PSA|BGS|CGC|SGC)\s*([0-9]+(?:\.[0-9]+)?)/i)
-        ||String(data.title||'').match(/\b(PSA|BGS|CGC|SGC)\s*([0-9]+(?:\.[0-9]+)?)\b/i);
+      name.value=parsed.cardName||'';set.value=parsed.set||'';number.value=parsed.number||'';game.value=parsed.game||'';
+      for(const [k,input] of Object.entries(identityExtras))input.value=parsed[k]||'';
+      if(parsed.language&&![...language.options].some(o=>o.value===parsed.language)){const option=element('option',parsed.language);option.value=parsed.language;language.append(option);}
+      language.value=parsed.language||'';variant.value=parsed.variant||'';rawCondition.value=parsed.cardCondition||'';
+      cardCategory.value=({'183050':'Non-sport trading card singles','261328':'Sports trading card singles','183454':'CCG individual cards'})[String(data.categoryId)]||'';
+      const detected=parsed.gradingStatus==='Graded'?[null,parsed.grader,parsed.grade]:null;
+      if(parsed.conflicts?.length)overviewText.append(element('span','Unverified: '+parsed.conflicts.join('; '),'cr-warning'));
       const price=Number(data.price?.value),listedCurrency=data.price?.currency;
       if(autoPurchaseValue&&buy.value===autoPurchaseValue){buy.value='';autoPurchaseValue='';}
       if(Number.isFinite(price)&&price>0&&(!buy.value||buy.value===autoPurchaseValue)){
@@ -2405,7 +2398,9 @@ function buildCardResearchPanel() {
   const name=field(fields,'Card name','text','Enter exact card name');
   const set=field(fields,'Set / expansion','text','e.g. Base Set');
   const number=field(fields,'Card number','text','e.g. 4/102');
-  const language=select(fields,'Language',['','English','Japanese','Thai','Other']);
+  const language=select(fields,'Language',['','English','Japanese','Korean','Chinese','German','French','Spanish','Italian','Portuguese','Thai','Dutch','Russian','Other']);
+  const game=field(fields,'TCG game','text','e.g. Pokémon');
+  const identityExtras={};for(const [key,label] of Object.entries({setCode:'Set code',rarity:'Rarity',finish:'Finish',edition:'Edition',printing:'Printing / release',promotionalStatus:'Promo status',specialAttributes:'Special attributes'}))identityExtras[key]=field(fields,label,'text','Unknown');
   const variant=field(fields,'Variant / print','text','Holo, 1st edition, etc.');
   const rawCondition=field(fields,'Raw card condition','text','e.g. Near Mint or Better');
   const cardCategory=select(fields,'Card category',['CCG individual cards','Sports trading card singles','Non-sport trading card singles','']);
@@ -2425,7 +2420,7 @@ function buildCardResearchPanel() {
     if(custom){
       identityNotice.replaceChildren(element('strong','⚠ Custom / Replica detected'),element('span','This listing may be a custom or replica card. PSA price comparison is disabled for this listing.'));
     }else if(multiCardListing){
-      identityNotice.replaceChildren(element('strong','⚠ Multiple-card listing detected'),element('span','This listing appears to contain more than one card. Choose the exact card to compare, then complete its card name, set/expansion, and card number. Grade prices will be calculated automatically once all three are available.'));
+      identityNotice.replaceChildren(element('strong','⚠ Multiple-card listing detected'),element('span','This listing appears to contain more than one card. Choose the exact card to compare, then complete its card name, set/expansion, and card number. Use a single-card listing to compare prices.'));
     }else if(ambiguous){
       identityNotice.replaceChildren(element('strong','⚠ Multiple characters detected'),element('span','eBay lists several Pokémon characters for this item. Card name was left blank because the exact card cannot be identified from this listing. Enter the specific card name manually.'));
     }else{
@@ -2463,7 +2458,7 @@ function buildCardResearchPanel() {
     }
     activeCurrency=to;currency.value=to;pendingCurrency='';
     rateLabel.hidden=true;rateApply.hidden=true;rateCancel.hidden=true;
-    rateTitle.textContent='Applied rate: 1 '+from+' = '+rate+' '+to+'.';
+    rateTitle.textContent='Manual rate applied '+formatTime(new Date().toISOString())+': 1 '+from+' = '+rate+' '+to+'.';
     autoPurchaseValue='';refresh();
   });
   const rateCancel=action(ratePanel,'Cancel',()=>{pendingCurrency='';currency.value=activeCurrency;ratePanel.hidden=true;});
@@ -2478,16 +2473,20 @@ function buildCardResearchPanel() {
     rateInput.setCustomValidity('');rateLabel.hidden=false;rateApply.hidden=false;rateCancel.hidden=false;ratePanel.hidden=false;rateInput.focus();
   });
   const identifyStatus=element('p','','cr-warning'); identifyStatus.hidden=true; identity.append(identifyStatus);
-  const key=()=>JSON.stringify([name.value,set.value,number.value,language.value,variant.value,rawCondition.value,cardCategory.value,currency.value,listingClassification].map(v=>v.trim().toLowerCase()));
+  const key=()=>JSON.stringify([name.value,set.value,number.value,language.value,variant.value,rawCondition.value,cardCategory.value,currency.value,listingClassification,game.value,...Object.values(identityExtras).map(f=>f.value),marketplace.value].map(v=>v.trim().toLowerCase()));
   const valid=()=>[name,set,number,language,variant,cardCategory].every(x=>String(x.value||'').trim());
   const money=n=>n==null?'—':Number(n).toFixed(2)+' '+currency.value;
   const metric=(parent,label,value)=>{const box=element('div','','cr-metric');box.append(element('small',label),element('strong',String(value)));parent.append(box);};
   const grade=makeSection('2 · Grade comparison');
   const gradeActions=element('div','','cr-actions');grade.append(gradeActions);
+  const gradeInputs=element('div','','cr-fields');grade.append(gradeInputs);
+  const comparisonGrader=select(gradeInputs,'Grading company',['PSA','BGS','CGC','SGC','ACE','TAG','BVG','CSG','GMA','HGA','KSA','PCG','AGS']);
+  const gradeA=select(gradeInputs,'Grade A',['9','9.5','10','8.5','8','7','6','5','4','3','2','1']);const gradeB=select(gradeInputs,'Grade B',['10','9.5','9','8.5','8','7','6','5','4','3','2','1']);
+  const gradeDesignation=field(gradeInputs,'Grade designation (optional)','text','e.g. Black Label');
   const gradeOut=element('div','','cr-output');gradeOut.setAttribute('aria-live','polite');grade.append(gradeOut);
   let gradeController;
   const marketButton=action(gradeActions,'Search grade prices',async()=>{
-    if(listingClassification==='custom'){identifyStatus.hidden=true;identityNotice.focus();return;}
+    if(listingClassification==='custom'||multiCardListing){identifyStatus.hidden=false;identifyStatus.textContent='Select an individual genuine card before market comparison.';identityNotice.focus();return;}
     if(!valid()){
       identifyStatus.hidden=false;
       identifyStatus.textContent='Complete Card name, Set, Card number, Language, Variant / print and Card category before searching.';
@@ -2496,11 +2495,11 @@ function buildCardResearchPanel() {
     gradeController?.abort();
     const controller=new AbortController();gradeController=controller;
     identifyStatus.hidden=true;marketButton.disabled=true;gradeOut.replaceChildren(element('p','Searching exact active card listings…'));
-    const requestKey=key(),selectedCurrency=activeCurrency,market=marketplace.value;
+    const requestKey=key()+JSON.stringify([comparisonGrader.value,gradeA.value,gradeB.value,gradeDesignation.value]),selectedCurrency=activeCurrency,market=marketplace.value;
     const marketCurrency=({EBAY_US:'USD',EBAY_GB:'GBP',EBAY_DE:'EUR',EBAY_AU:'AUD',EBAY_CA:'CAD',EBAY_FR:'EUR',EBAY_IT:'EUR',EBAY_ES:'EUR'})[market]||selectedCurrency;
     const categoryId=({'CCG individual cards':'183454','Sports trading card singles':'261328','Non-sport trading card singles':'183050'})[cardCategory.value];
     const identity={cardName:name.value.trim(),set:set.value.trim(),number:number.value.trim(),language:language.value.trim(),variant:variant.value.trim()};
-    const groups=[{label:'Raw',group:'raw',rawCondition:rawCondition.value.trim()},{label:'PSA 9',group:'graded',grader:'PSA',grade:'9'},{label:'PSA 10',group:'graded',grader:'PSA',grade:'10'}];
+    const groups=[{label:'Raw',group:'raw',rawCondition:rawCondition.value.trim()},...[...new Set([gradeA.value,gradeB.value])].map(g=>({label:comparisonGrader.value+' '+g,group:'graded',grader:comparisonGrader.value,grade:g}))];
     const results=[];
     let blockedMarketError='';
     for(const group of groups){
@@ -2514,8 +2513,11 @@ function buildCardResearchPanel() {
           market,categoryId,cardName:identity.cardName,set:identity.set,number:identity.number,
           language:identity.language,variant:identity.variant,gradeGroup:group.group,currency:marketCurrency
         });
-        const sourceId=listingInput.value.match(/(?:^|\/itm\/)(\d{9,15})/i)?.[1]||(/^(\d{9,15})$/.test(listingInput.value.trim())?listingInput.value.trim():'');
-        if(sourceId)q.set('excludeId',sourceId);
+        if(game.value.trim())q.set('game',game.value.trim());
+        for(const [k,f] of Object.entries(identityExtras))if(f.value.trim())q.set(k,f.value.trim());
+        if(group.group==='graded'&&gradeDesignation.value.trim())q.set('gradeDesignation',gradeDesignation.value.trim());
+        const sourceId=listingInput.value.match(/(?:^|\/itm\/(?:[^/]+\/)?)(\d{9,15})/i)?.[1]||(/^(\d{9,15})$/.test(listingInput.value.trim())?listingInput.value.trim():'');
+        if(sourceId)q.set('excludeId',selectedBrowseId||sourceId);
         if(group.group==='raw')q.set('rawCondition',group.rawCondition);
         else{q.set('grader',group.grader);q.set('grade',group.grade);}
         const response=await fetchTimed('/api/card-market?'+q,{signal:controller.signal});
@@ -2528,7 +2530,7 @@ function buildCardResearchPanel() {
         if(error.status===429||['LOCAL_DAILY_BUDGET','REQUEST_TIMEOUT','UPSTREAM_TIMEOUT','SERVER_BUSY'].includes(error.code)||error.name==='TimeoutError') blockedMarketError=searchFailure(error);
       }
       if(controller.signal.aborted)return;
-      if(key()!==requestKey){
+      if(key()+JSON.stringify([comparisonGrader.value,gradeA.value,gradeB.value,gradeDesignation.value])!==requestKey){
         gradeOut.replaceChildren(element('p','Card details changed. Search again.'));
         marketButton.disabled=false;return;
       }
@@ -2562,7 +2564,8 @@ function buildCardResearchPanel() {
       const details=element('details');
       details.append(element('summary',group.label+' · verified active listings'));
       if(group.reason)details.append(element('p',group.reason));
-      if(group.active?.available){
+      if(group.groups?.length>1){for(const g of group.groups){const id=g.identity||{};details.append(element('p',[id.game,id.cardName,id.set,id.number,id.language,id.variant,id.edition,id.printing,id.gradeDesignation].filter(Boolean).join(' · ')+' — '+displayMedian(g.median)+' · n='+g.median.sampleSize));for(const item of g.items||[]){const link=element('a',item.title||'Active listing');const url=secureUrl(item.link);if(url){link.href=url;link.target='_blank';link.rel='noopener noreferrer';}const line=element('p');line.append(link,document.createTextNode(' · '+displayAmount(item)));details.append(line);}}}
+      else if(group.active?.available){
         details.append(element('p','Active Listings · '+(group.active.items?.length||0)+' exact matches'));
         if(!group.active.items?.length)details.append(element('p','No active listings passed every exact-match rule.'));
         for(const item of group.active.items||[]){
@@ -2603,6 +2606,7 @@ function buildCardResearchPanel() {
   }
   pf.addEventListener('input',calculate);
   const refresh=()=>{gradeController?.abort();marketButton.disabled=false;identifyStatus.hidden=true;gradeOut.replaceChildren();calculate();};
+  gradeInputs.addEventListener('change',refresh);marketplace.addEventListener('change',refresh);
   lotCardSelect.addEventListener('change',()=>{
     if(!lotCardSelect.value)return;
     name.value=lotCardSelect.value;

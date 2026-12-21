@@ -1,4 +1,5 @@
-import { MIN_MARKET_SAMPLE, groupPriceStats, marketIdentityKey, validMarketPrice, medianSummary } from '../market-intelligence.mjs';
+import { IDENTITY_FIELDS, GRADING_COMPANIES, known, listingKind } from '../tcg-identity.mjs';
+import { MIN_MARKET_SAMPLE, groupPriceStats, marketIdentityKey, validMarketPrice, medianSummary, identityField } from '../market-intelligence.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -92,7 +93,7 @@ test('fills sparse page, skips empty batch and deduplicates listing IDs',async()
  const second=await h.getPage(h.state,1);assert.equal(second.items.length,2);assert.equal(second.nextOffset,null);
 });
 test('empty bounded scan keeps continuation and can resume',async()=>{
- const batches=Array.from({length:6},(_,i)=>({offset:i*12,ids:[],next:(i+1)*12}));
+ const batches=Array.from({length:6},(_,i)=>({offset:i*12,ids:[],next:(i+1)*12,calls:6}));
  batches.push({offset:72,ids:[1,2],next:null});
  const h=harness(batches,12,12);const first=await h.getPage(h.state,0);assert.equal(first.items.length,0);assert.equal(h.state.offsets[1],72);
  const second=await h.getPage(h.state,1);assert.equal(second.items.length,2);
@@ -111,13 +112,13 @@ test('server filters before display, checks all 24 and separates price groups',a
  entries[4].identity={...entries[4].identity,language:''};
  entries[5].identity={...entries[5].identity,gradingStatus:'Graded',grader:'PSA',grade:'10'};
  const api=vm.runInNewContext(uncommented+'\nexactActiveMedianForTcg',{
-  parseTcgQuery,matchesTcgCandidate,matchesTcgListing,listingKey,
+  parseTcgQuery,matchesTcgCandidate,matchesTcgListing,listingKey,URLSearchParams,GRADING_COMPANIES,listingKind,
   strictCardIdentity:item=>item.identity,strictIdentityMissing:id=>['cardName','set','number','language','variant','categoryId'].filter(k=>!id[k]),
   parseTcgTargetIdentity:()=>null,listing:async({id})=>entries.find(x=>x.id===id),exactNormalize:normalize,tcgMarketCache:cache,
   MIN_MARKET_SAMPLE,groupPriceStats,marketIdentityKey,validMarketPrice
  });
  const result=await api(entries,'EBAY_US','183454','Radiant Charizard 020/159');
- assert.equal(result.displayItemIds.length,23);assert.equal(result.groups.length,2);
+ assert.equal(result.displayItemIds.length,23);assert.equal(result.groups.length,2,JSON.stringify({groups:result.groups.map(g=>[g.identity?.gradingStatus,g.sampleSize]),entry:result.byItem[entries[5].browseId]}));
  assert.ok(result.groups.some(g=>g.sampleSize===1&&g.median.value===null));
  assert.ok(result.byItem[entries[5].browseId].peerMedian===null);
  assert.ok(!result.displayItemIds.includes(entries[3].browseId));
@@ -206,7 +207,7 @@ test('exact card market searches all bounded query variants and includes more th
  const target={cardName:'Radiant Charizard',set:'Crown Zenith',number:'020/159',language:'English',variant:'Radiant Holo',categoryId:'183454'};
  const calls=[];let detailCalls=0;
  const api=vm.runInNewContext(source+'\nexactCardMarketSearch',{
-  ApiError:Error,MIN_MARKET_SAMPLE,medianSummary,validMarketPrice,marketIds:new Set(['EBAY_US']),
+  ApiError:Error,MIN_MARKET_SAMPLE,medianSummary,validMarketPrice,marketIdentityKey,listingKind,listingKey,IDENTITY_FIELDS,GRADING_COMPANIES,known,identityField,marketIds:new Set(['EBAY_US']),
   strictIdentityMissing:x=>['cardName','set','number','language','variant','categoryId'].filter(k=>!x[k]),
   strictCardIdentity:x=>x.identity,
   strictIdentityMatches:(a,b)=>['cardName','set','number','language','variant','categoryId'].every(k=>String(a[k]).toLowerCase()===String(b[k]).toLowerCase()),
@@ -267,7 +268,7 @@ test('mixed Radiant Charizard mock data: separate exact groups, report exclusion
  ];
  const cache=new Map();
  const run=vm.runInNewContext(code+'\nexactActiveMedianForTcg',{
-  parseTcgQuery,matchesTcgCandidate,matchesTcgListing,listingKey,
+  parseTcgQuery,matchesTcgCandidate,matchesTcgListing,listingKey,URLSearchParams,GRADING_COMPANIES,listingKind,
   strictCardIdentity:item=>item.identity,strictIdentityMissing:x=>['cardName','set','number','language','variant','categoryId'].filter(k=>!x[k]),
   parseTcgTargetIdentity:()=>null,listing:async({id})=>entries.find(x=>x.id===id),
   exactNormalize:x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,''),tcgMarketCache:cache,
@@ -302,7 +303,7 @@ test('TCG market groups accumulate matching listings across pagination requests'
  }));
  const cache=new Map();
  const run=vm.runInNewContext(source+'\nexactActiveMedianForTcg',{
-  URLSearchParams,parseTcgQuery,matchesTcgCandidate,matchesTcgListing,listingKey,
+  URLSearchParams,parseTcgQuery,matchesTcgCandidate,matchesTcgListing,listingKey,URLSearchParams,GRADING_COMPANIES,listingKind,
   strictCardIdentity:item=>item.identity,strictIdentityMissing:x=>[],
   parseTcgTargetIdentity:()=>null,listing:async({id})=>entries.find(x=>x.id===id),
   exactNormalize:x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,''),
@@ -343,7 +344,7 @@ test('exact card market caps incomplete-summary detail checks without mixing unv
  const confirmed={...target,gradingStatus:'Graded',grader:'PSA',grade:'10'};
  let searches=0,details=0;
  const api=vm.runInNewContext(source+'\nexactCardMarketSearch',{
- ApiError:Error,MIN_MARKET_SAMPLE,medianSummary,validMarketPrice,marketIds:new Set(['EBAY_US']),
+ ApiError:Error,MIN_MARKET_SAMPLE,medianSummary,validMarketPrice,marketIdentityKey,listingKind,listingKey,IDENTITY_FIELDS,GRADING_COMPANIES,known,identityField,marketIds:new Set(['EBAY_US']),
  strictIdentityMissing:x=>Object.keys(target).filter(k=>!x[k]),strictCardIdentity:x=>x.identity,
  strictIdentityMatches:(a,b)=>Object.keys(target).every(k=>a[k]===b[k]),exactNormalize:x=>String(x??'').toLowerCase().replace(/[^a-z0-9]/g,''),
  searchItems:async()=>{const base=searches++*20;return {items:Array.from({length:20},(_,i)=>({id:String(base+i+1),title:'Radiant Charizard 020/159 PSA 10',identity:{},price:{value:'10',currency:'USD'}}))};},

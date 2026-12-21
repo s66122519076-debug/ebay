@@ -1,3 +1,4 @@
+import { IDENTITY_FIELDS, known } from './tcg-identity.mjs';
 // Active asking-price samples, not sold prices or statistical confidence intervals.
 export const MIN_MARKET_SAMPLE = 5;
 export function sampleConfidence(n) {
@@ -49,10 +50,17 @@ export function cardVariantKey(identity) {
   if(radiant && simple && /^(?:holo|radiant|rare)(?: (?:holo|radiant|rare))*$/.test(simple)) return 'radiant holo';
   return variant;
 }
+export function canonicalCardIdentityKey(identity) {
+  return JSON.stringify([...IDENTITY_FIELDS.map(f=>{
+    if(!known(identity[f]))return 'unknown';
+    if(f==='variant')return cardVariantKey(identity);
+    if(f==='set' && identity.game && !/^pok[eé]mon$/i.test(identity.game))return marketIdentityPart(identity[f]);
+    return identityField(f,identity[f]);
+  }),known(identity.categoryId)?identityField('categoryId',identity.categoryId):'unknown']);
+}
 export function marketIdentityKey(identity,currency) {
-  const fields=['cardName','set','number','language','variant','categoryId','gradingStatus'];
-  fields.push(...(identity.gradingStatus==='Graded'?['grader','grade']:['cardCondition']));
-  return JSON.stringify([...fields.map(f=>f==='variant'?cardVariantKey(identity):identityField(f,identity[f])),String(currency).toUpperCase()]);
+  const additional=identity.gradingStatus==='Graded'?['grader','grade','gradeDesignation']:['cardCondition'];
+  return JSON.stringify([canonicalCardIdentityKey(identity),identity.gradingStatus||'Unknown',...additional.map(f=>known(identity[f])?identityField(f,identity[f]):'unknown'),String(currency).toUpperCase()]);
 }
 export function marketSampleKey(item) { return String(item?.browseId || item?.id || ''); }
 export function validMarketPrice(item,currency) {
@@ -68,7 +76,7 @@ export function marketSamples(items,currency) {
   const map=new Map();
   for(const item of items||[]) if(validMarketPrice(item,currency)) {
     const key=marketSampleKey(item);
-    if(key) map.set(key,{key,price:Number(item.price.value)});
+    if(key) map.set(key,{key,price:Number(item.price.value),shipping: item.shipping?.currency===currency && /^\d+(?:\.\d+)?$/.test(String(item.shipping.value??'')) ? Number(item.shipping.value):null});
   }
   return [...map.values()].sort((a,b)=>a.price-b.price||a.key.localeCompare(b.key));
 }
@@ -76,7 +84,12 @@ function summary(samples,currency,minimum=MIN_MARKET_SAMPLE) {
   const n=samples.length,middle=Math.floor(n/2);
   const observed=n ? (n%2?samples[middle].price:(samples[middle-1].price/2+samples[middle].price/2)).toFixed(2):null;
   const value=n>=minimum?observed:null;
-  return {value,indicativeValue:n>0 && n<minimum?observed:null,min:n?samples[0].price.toFixed(2):null,max:n?samples[n-1].price.toFixed(2):null,currency,sampleSize:n,minimumSampleSize:minimum,status:n>=minimum?'ready':n?'insufficient-sample':'no-data',confidence:sampleConfidence(n),checkedAt:new Date().toISOString(),source:'active-listings',basis:'item-price-excluding-shipping'};
+  const prices=samples.map(s=>s.price), quantile=(values,p)=>{if(!values.length)return null;const at=(values.length-1)*p,lo=Math.floor(at),hi=Math.ceil(at);return values[lo]+(values[hi]-values[lo])*(at-lo);};
+  const q1=quantile(prices,.25),q3=quantile(prices,.75),iqr=q3-q1;
+  const flagged=n>=5?samples.filter(s=>s.price<q1-1.5*iqr||s.price>q3+1.5*iqr).map(s=>({id:s.key,price:s.price,reason:'Outside 1.5 × IQR; retained pending identity review'})):[];
+  const delivered=samples.filter(s=>s.shipping!==null).map(s=>s.price+s.shipping).sort((a,b)=>a-b);
+  const fmt=x=>x==null?null:x.toFixed(2);
+  return {value,indicativeValue:n>0 && n<minimum?observed:null,observedMedian:observed,min:n?fmt(prices[0]):null,max:n?fmt(prices[n-1]):null,mean:n?fmt(prices.reduce((a,b)=>a+b,0)/n):null,q1:fmt(q1),q3:fmt(q3),currency,sampleSize:n,minimumSampleSize:minimum,status:n>=minimum?'ready':n?'insufficient-sample':'no-data',confidence:sampleConfidence(n),priceConfidence:n===0?'Insufficient Data':n<5||!observed||iqr/Number(observed)>.5?'Low':'Medium',confidenceBasis:'Active asking prices; size and dispersion, not calibrated probability; sold prices unavailable',outliers:{method:'IQR',before:n,after:n,flagged,removed:0},shippingIncluded:{median:fmt(quantile(delivered,.5)),sampleSize:delivered.length,taxIncluded:false},checkedAt:new Date().toISOString(),source:'active-listings',basis:'item-price-excluding-shipping',priceTrend:null};
 }
 export function medianSummary(items,currency,minimum=MIN_MARKET_SAMPLE) {
   return summary(marketSamples(items,currency),currency,minimum);

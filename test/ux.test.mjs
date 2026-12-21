@@ -24,6 +24,6 @@ test('shareable search filters explicitly preserve All products and TCG modes',(
  const filters=new URLSearchParams(run());assert.equal(filters.get('mode'),'tcg');assert.equal(filters.get('d_grade'),'10');
 });
 test('price display exposes additional exact groups instead of cutting them off',()=>{
- assert.match(client,/for\(const group of groups\.slice\(4\)\)rest\.append\(renderMarketGroup\(group\)\)/);
+ assert.match(client,/for\(const group of matching\.slice\(4\)\)rest\.append\(renderMarketGroup\(group\)\)/);
  assert.match(client,/ไม่มีข้อมูลราคาขายสำเร็จที่ตรวจสอบได้/);
 });
