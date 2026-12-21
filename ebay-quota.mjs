@@ -18,7 +18,7 @@ export function createEbayQuota({ read, makeError, now = Date.now, ttlMs = 60000
   const valid = () => snapshot && Date.parse(snapshot.resetAt) > now();
   const exhausted = () => valid() && snapshot.remaining === 0;
   const error = () => {
-    const e = makeError(429, 'โควตา eBay Browse API ประจำวันหมดแล้ว กรุณาลองใหม่หลังเวลารีเซ็ต',
+    const e = makeError(429, 'The daily eBay Browse API quota has been exhausted. Please try again after the reset time.',
       Math.max(1, Math.ceil((Date.parse(snapshot.resetAt) - now()) / 1000)));
     e.code = 'EBAY_DAILY_QUOTA';
     e.resetAt = snapshot.resetAt;
