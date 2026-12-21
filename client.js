@@ -1160,7 +1160,7 @@ async function loadAutomotiveMarket(item,signal) {
     if(median?.observedMedian) {
       summary.append(element('p',(median.status==='ready'?'Active market median: ':'Indicative active median: ')+median.observedMedian+' '+median.currency+' · n='+median.sampleSize+' · '+median.priceConfidence,'market-median'));
       appendMarketFacts(summary,median);
-    } else summary.append(element('p','No verified comparable asking prices were found. No unrelated products were used.','note'));
+    } else summary.append(element('p','No exact-match price sample yet. Related eBay listings are still shown below for discovery.','note'));
   } else {
     summary.append(element('p',data.reason||'Vehicle identity is incomplete. A market median was not calculated.','note'));
   }
@@ -1168,8 +1168,8 @@ async function loadAutomotiveMarket(item,signal) {
   // exact-match pricing. Do not deduplicate or hide discovery results.
   similarItems=(data.related?.items||data.active?.items||[]).map(x=>({...x,autoMarketStats:{identity}}));renderSortedSimilar();
   similarStatus.textContent=similarItems.length
-    ? 'Related listings: '+similarItems.length+' · Exact price matches: '+(median?.sampleSize||0)+'.'
-    : 'No related listings were returned by eBay for this search.';
+    ? 'Showing '+similarItems.length+' related eBay listings. '+(median?.sampleSize||0)+' passed the exact-match price checks.'
+    : 'eBay returned no related listings for the source title.';
 }
 
 async function loadSimilar(item,signal) {
