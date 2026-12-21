@@ -1805,7 +1805,9 @@ function setupResearch() {
   function isSubconditionSearch(state) {
     return ['grader','grade','cardCondition'].some(kind => state.params.has(kind));
   }
-  async function getPage(state, pageIndex, continueCurrent = false) {
+  async function getPage(state, pageIndex) {
+    const continueCurrent = state.continuePageIndex === pageIndex;
+    if (continueCurrent) state.continuePageIndex = null;
     const existing = state.pages.get(pageIndex) || null;
     if (existing && !continueCurrent) return existing;
     if (state.pendingPages.has(pageIndex)) return state.pendingPages.get(pageIndex);
@@ -1909,16 +1911,15 @@ function setupResearch() {
       // Never compare unlike products or card variants against one search median.
       state.pages.set(pageIndex, result);
       if (pageIndex === 0 && !state.image) await savePersistentResearchSnapshot(state, result);
-      if (cursor != null && collected.length >= target && previousCount + collected.length < state.cap)
+      if (cursor != null && previousCount + collected.length < state.cap)
         state.offsets[pageIndex+1] = cursor;
-      else if (collected.length < target) delete state.offsets[pageIndex+1];
       return result;
     })();
     state.pendingPages.set(pageIndex, work);
     try { return await work; } finally { state.pendingPages.delete(pageIndex); }
   }
-  async function load(state, pageIndex, version, continueCurrent = false) {
-    const data = await getPage(state, pageIndex, continueCurrent);
+  async function load(state, pageIndex, version) {
+    const data = await getPage(state, pageIndex);
     if (version !== requestVersion || state.signal?.aborted) return;
     state.page = pageIndex;
     const items = data.items || [];
@@ -2053,7 +2054,7 @@ function setupResearch() {
       }
     }
     const canNext = knownTotal == null
-      ? state.offsets[pageIndex+1] != null && (state.params.get('researchMode') === 'tcg' || ((pageIndex+1)*state.limit < state.cap && (!state.pages.has(pageIndex+1) || state.pages.get(pageIndex+1).items.length > 0)))
+      ? state.offsets[pageIndex+1] != null && (state.params.get('researchMode') === 'tcg' ? items.length >= state.limit : ((pageIndex+1)*state.limit < state.cap && (!state.pages.has(pageIndex+1) || state.pages.get(pageIndex+1).items.length > 0)))
       : data.nextOffset != null && (pageIndex+1)*state.limit < knownTotal;
     addPage('Next →', pageIndex + 1, !canNext);
     const countText = element('div', knownTotal == null ? 'Page ' + (pageIndex + 1) + ' · filtered results' :
@@ -2160,7 +2161,8 @@ function setupResearch() {
     nav?.classList.add('is-loading');nav?.setAttribute('aria-busy','true');
     status.textContent='Loading more results…';
     try {
-      await load(state,pageIndex,version,true);
+      state.continuePageIndex=pageIndex;
+      await load(state,pageIndex,version);
       if(version===requestVersion&&!state.image)writePageEntry(state,pageIndex,true);
     } catch(error) {
       if(version===requestVersion){if(controller.signal.aborted)delete status.dataset.error;else status.dataset.error='';status.textContent=controller.signal.aborted?'Search cancelled.':searchFailure(error);}
