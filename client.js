@@ -212,7 +212,7 @@ function money(value) {
 }
 
 function isVehicleListing(item) {
-  return /\b(auto(?:motive)?|car|truck|motorcycle|vehicle)\b|parts\s*&\s*accessories/i.test((item.categoryPath || '') + ' ' + (item.title || ''));
+  return /\b(auto(?:motive)?|car|truck|motorcycle|vehicle)\b|parts\s*&\s*accessories|tail\s*lights?|taillights?|rear\s*lamps?|rear\s*lights?|head\s*lights?|headlights?|brake\s*pads?|brake\s*rotors?/i.test((item.categoryPath || '') + ' ' + (item.title || ''));
 }
 
 function appendCompatibleVehicles(parent, vehicles) {
@@ -580,7 +580,11 @@ function render(item) {
     fitment.append(iconText('car', 'Vehicle fitment from eBay listing', 'fitment-title'));
     for (const field of item.vehicleFitment) fitment.append(element('span', field.name + ': ' + field.value, 'fitment-chip'));
     details.append(fitment);
-  } else if (isVehicleListing(item)) details.append(element('p', 'Vehicle fitment details are not provided by this eBay listing.', 'fitment-unavailable'));
+  } else if (item.autoMarketStats?.identity?.complete) {
+    const fitment=item.autoMarketStats.identity;
+    const years=fitment.years?.length ? ' '+fitment.years[0]+'–'+fitment.years[fitment.years.length-1] : '';
+    details.append(element('p', 'Title indicates: '+fitment.make+' '+fitment.model+years+'. Confirm exact fitment and trim with the seller before purchase.', 'fitment-unavailable'));
+  } else if (isVehicleListing(item)) details.append(element('p', 'eBay does not provide structured vehicle compatibility for this listing. Check the vehicle and year stated in the title before purchase.', 'fitment-unavailable'));
   if (item.description) details.append(element('p', item.description, 'listing-description'));
   const footer = element('div', '', 'listing-footer');
   footer.append(element('span', item.compatibleVehicles?.length ? 'Source: eBay Browse API and Trading API' : 'Source: eBay Browse API', 'listing-source'));
@@ -1021,10 +1025,15 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
     if (item.vehicleFitment?.length) {
       const fitmentText = item.vehicleFitment.map(field => field.name + ': ' + field.value).join(' · ');
       copy.append(iconText('car', 'Compatible vehicles: ' + fitmentText, 'fitment-summary'));
-    } else if (isVehicleListing(item)) copy.append(element('p', 'Vehicle fitment details unavailable', 'fitment-unavailable'));
+    } else if (item.autoMarketStats?.identity?.complete) {
+      const fitment=item.autoMarketStats.identity;
+      const years=fitment.years?.length ? ' '+fitment.years[0]+'–'+fitment.years[fitment.years.length-1] : '';
+      copy.append(element('p','Title indicates: '+fitment.make+' '+fitment.model+years+' · verify fitment','fitment-unavailable'));
+    } else if (isVehicleListing(item)) copy.append(element('p', 'No structured eBay fitment data. Verify the vehicle and year in the listing title.', 'fitment-unavailable'));
     const meta = element('div', '', 'discovery-meta');
     if (item.condition) meta.append(iconText('tag', item.condition, 'discovery-meta-item'));
     if (item.seller) meta.append(iconText('user', item.seller, 'discovery-meta-item'));
+    if (item.duplicateCount > 1) meta.append(iconText('layers', item.duplicateCount+' matching offers · '+item.duplicateSellers.length+' sellers', 'discovery-meta-item'));
     if (meta.childElementCount) copy.append(meta);
     const actions = element('div', '', 'discovery-actions');
     const more = element('details', '', 'pf-more');
@@ -1124,6 +1133,43 @@ async function fetchKeywordResults(params, endpoint = '/api/search', signal) {
   return data;
 }
 
+function collapseAutomotiveDuplicateCards(items) {
+  const groups=new Map();
+  for(const item of items||[]) {
+    const title=String(item.title||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+    const price=String(item.price?.value??'')+' '+String(item.price?.currency||'');
+    const condition=String(item.condition||'').toLowerCase();
+    const key=[title,price,condition].join('|');
+    const group=groups.get(key);
+    if(group) {
+      group.duplicateCount++;
+      if(item.seller&&!group.duplicateSellers.includes(item.seller))group.duplicateSellers.push(item.seller);
+    } else groups.set(key,{...item,duplicateCount:1,duplicateSellers:item.seller?[item.seller]:[]});
+  }
+  return [...groups.values()];
+}
+
+async function loadAutomotiveMarket(item,signal) {
+  similarSection.hidden=false;similarResults.replaceChildren();similarItems=[];similarMedian=null;
+  const summary=document.querySelector('#similar-market-summary');summary.replaceChildren();
+  const data=item.autoMarketStats||{},identity=data.identity||{},median=data.active?.median;
+  summary.append(element('p','Sold Data Unavailable · active asking prices only. The source listing is excluded.','note'));
+  if(identity.complete) {
+    const label=[identity.make,identity.model,identity.years.length?identity.years[0]+'–'+identity.years[identity.years.length-1]:'year not specified',identity.type,identity.oem?'OEM '+identity.oem:''].filter(Boolean).join(' · ');
+    summary.append(element('strong',label));
+    if(median?.observedMedian) {
+      summary.append(element('p',(median.status==='ready'?'Active market median: ':'Indicative active median: ')+median.observedMedian+' '+median.currency+' · n='+median.sampleSize+' · '+median.priceConfidence,'market-median'));
+      appendMarketFacts(summary,median);
+    } else summary.append(element('p','No verified comparable asking prices were found. No unrelated products were used.','note'));
+  } else {
+    summary.append(element('p',data.reason||'Vehicle identity is incomplete. A market median was not calculated.','note'));
+  }
+  similarItems=collapseAutomotiveDuplicateCards((data.active?.items||[]).map(x=>({...x,autoMarketStats:{identity}})));renderSortedSimilar();
+  similarStatus.textContent=similarItems.length
+    ? 'Exact vehicle/part matches: '+similarItems.length+' · '+(median?.sampleSize||0)+' active price samples.'
+    : (data.reason||'No exact vehicle/part matches found.');
+}
+
 async function loadSimilar(item,signal) {
   similarSection.hidden = false;
   similarResults.replaceChildren();
@@ -1164,7 +1210,10 @@ async function loadExactCardMarket(item,signal) {
     summary.append(element('p','Sold Data Unavailable · exact active asking prices only, excluding the source listing.','note'));
     if(group&&median?.observedMedian){const label=[identity.game,identity.cardName,identity.set,identity.number,identity.language,identity.variant,identity.gradeDesignation,identity.grader,identity.grade,identity.cardCondition].filter(Boolean).join(' · ');summary.append(element('strong',label),element('p','Active median: '+median.observedMedian+' '+median.currency+' · n='+median.sampleSize+' · '+median.priceConfidence+(median.indicativeValue?' · Indicative':''),'market-median'));appendMarketFacts(summary,median);}
     similarItems=(data.active?.items||[]).map(x=>({...x,tcgIdentity:identity,marketComparison:{median:data.active.median,status:data.active.median?.status}}));
-    similarStatus.textContent='Exact identity peers: '+similarItems.length+' · scanned '+(data.active?.searchedCandidates||0)+' · bounded sample, not whole eBay market.';
+    similarStatus.textContent=similarItems.length
+      ? 'Exact identity peers: '+similarItems.length+' · scanned '+(data.active?.searchedCandidates||0)+' · bounded sample, not whole eBay market.'
+      : (data.reason||'No exact matching card listings were found in the scanned sample. This does not mean the card does not exist.');
+    if(!similarItems.length)summary.append(element('p',data.reason||'No exact identity peers were found. The source listing is not counted as a comparable sale.','note'));
     renderSortedSimilar();
   }catch(error){if(!signal?.aborted)similarStatus.textContent=searchFailure(error);}
 }
@@ -1215,6 +1264,7 @@ async function executeSearch(inputValue, requestedMarket = marketplace.value, br
       render(data); status.textContent = data.resolvedVariation ? 'Showing an available eBay variation. Open on eBay to choose another option.' : '';
       await saveHistory(data, inputValue);
       if(researchMode==='tcg')await loadExactCardMarket(data,controller.signal);
+      else if(isVehicleListing(data))await loadAutomotiveMarket(data,controller.signal);
       else await loadSimilar(data,controller.signal);
       controller.signal.throwIfAborted();
     }

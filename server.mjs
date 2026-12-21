@@ -9,6 +9,7 @@ import { createRequestLifecycle, sharedRequest, waitForSignal } from './request-
 import { MIN_MARKET_SAMPLE, medianSummary, marketIdentityKey, identityField, cardVariantKey, groupPriceStats, validMarketPrice } from './market-intelligence.mjs';
 import { extractTcgIdentity, extractGrading, identityMissing, IDENTITY_FIELDS, known, GRADING_COMPANIES, listingKind, gameQuery } from './tcg-identity.mjs';
 import { parseTcgQuery, matchesTcgCandidate, matchesTcgListing, listingKey } from './tcg-search.mjs';
+import { automotiveMarketSummary } from './automotive-market.mjs';
 
 const { EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_USER_ACCESS_TOKEN, EBAY_ENV = 'production', PORT = '3000', HOST = '127.0.0.1' } = process.env;
 if (!['production', 'sandbox'].includes(EBAY_ENV)) throw Error('Set EBAY_ENV to production or sandbox');
@@ -273,7 +274,7 @@ async function listing({ id, market, variation, browseId, categoryHint = '', inc
      /non[- ]sport trading card singles/i.test(categoryPath) ? '183050' :
      ['183454','261328','183050'].includes(String(categoryHint)) ? String(categoryHint) : ''));
   const isCard = ['183454','261328','183050'].includes(categoryId);
-  const compatibleVehicles = includeVehicles && !isCard && /vehicle|automotive|car parts|motorcycle|ebay motors/i.test(item.categoryPath||'') ? await getCompatibleVehicles(id, market) : [];
+  const compatibleVehicles = includeVehicles && !isCard && /vehicle|automotive|car parts|motorcycle|ebay motors|parts\s*&\s*accessories|tail\s*lights?|taillights?|rear\s*lamps?|rear\s*lights?|head\s*lights?|headlights?|brake\s*pads?|brake\s*rotors?/i.test((item.categoryPath||'')+' '+(item.title||'')) ? await getCompatibleVehicles(id, market) : [];
   const result = {
     id, browseId: item.itemId || '', market, title: item.title, image: item.image?.imageUrl,
     price: item.currentBidPrice ?? item.price, buyingOptions: item.buyingOptions || [], condition: item.condition, conditionId:item.conditionId, itemGroupType:item.itemGroupType, itemGroupHref:item.itemGroupHref, localizedAspects:item.localizedAspects||[],
@@ -1191,7 +1192,18 @@ if (process.argv.includes('--check-token')) {
       const browseId = url.searchParams.get('browseId');
       const categoryHint = url.searchParams.get('categoryId') || '';
       if (categoryHint && !['183454','261328','183050'].includes(categoryHint)) throw new ApiError(400, 'Unsupported trading-card category.');
-      json(res, 200, await listing({ ...target, browseId, categoryHint }), url.pathname + url.search, 300_000);
+      const data = await listing({ ...target, browseId, categoryHint });
+      if (/vehicle|automotive|car parts|motorcycle|ebay motors|parts\s*&\s*accessories|tail\s*lights?|taillights?|rear\s*lamps?|rear\s*lights?|head\s*lights?|headlights?|brake\s*pads?|brake\s*rotors?/i.test((data.categoryPath||'')+' '+(data.title||''))) {
+        const identity = automotiveMarketSummary(data,[]).identity;
+        if (identity.complete) {
+          const query = [identity.make,identity.model,identity.years.length?identity.years[0]+' '+identity.years[identity.years.length-1]:'',identity.type,identity.oem].filter(Boolean).join(' ').slice(0,120);
+          const candidates = await searchItems({query,market:target.market,categoryId:data.categoryId||'',limit:20});
+          data.autoMarketStats = automotiveMarketSummary(data,candidates.items);
+        } else {
+          data.autoMarketStats = automotiveMarketSummary(data,[]);
+        }
+      }
+      return json(res, 200, data, url.pathname + url.search, 300_000);
     } catch (error) {
       if (error.retryAfter && !res.headersSent && !res.destroyed) res.setHeader('Retry-After', String(error.retryAfter));
       json(res, error.status ?? 502, { error: (error instanceof ApiError || ['SERVER_BUSY','UPSTREAM_TIMEOUT','REQUEST_CANCELLED','REQUEST_TIMEOUT'].includes(error.code)) ? error.message : 'Could not connect to eBay. Please try again.', ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}), ...(typeof error.code==='string' ? {code:error.code,...(error.resetAt ? {resetAt:error.resetAt}: {})} : {}) });

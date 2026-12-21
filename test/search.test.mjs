@@ -1,4 +1,4 @@
-import { IDENTITY_FIELDS, GRADING_COMPANIES, known, listingKind } from '../tcg-identity.mjs';
+import { IDENTITY_FIELDS, GRADING_COMPANIES, known, listingKind, extractTcgIdentity } from '../tcg-identity.mjs';
 import { MIN_MARKET_SAMPLE, groupPriceStats, marketIdentityKey, validMarketPrice, medianSummary, identityField } from '../market-intelligence.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,6 +15,17 @@ const e=card(5,'Radiant Charizard 020/159 PSA 9','020/159',{gradingStatus:'Grade
 const f=card(6,'Radiant Charizard 020/159 CGC 10','020/159',{gradingStatus:'Graded',grader:'CGC',grade:'10'});
 const cases=[a,b,c,d,e,f];
 const find=q=>cases.filter(x=>matchesTcgListing(x.item,x.identity,parseTcgQuery(q))).map(x=>x.item.id);
+test('infers Pokémon card name and expansion from a complete listing title when aspects omit them',()=>{
+ const item={title:'The Pokémon Company Lugia 022/025 Celebrations Holo Rare Basic Eng HP130 2021',categoryId:'183454',condition:'Ungraded',conditionId:'4000',localizedAspects:[{name:'Language',value:'English'},{name:'Finish',value:'Holo'},{name:'Card Condition',value:'Near Mint'}]};
+ const identity=extractTcgIdentity(item,'183454');
+ assert.equal(identity.game,'Pokémon');
+ assert.equal(identity.cardName,'Lugia');
+ assert.equal(identity.set,'Celebrations');
+ assert.equal(identity.setCode,'SWSH7.5');
+ assert.equal(identity.number,'22/25');
+ assert.equal(identity.language,'English');
+ assert.ok(!identity.conflicts.length,identity.conflicts.join('; '));
+});
 test('broad card name matches all prints, not other characters',()=>assert.deepEqual(find('Radiant Charizard'),['1','2','4','5','6']));
 test('exact fraction matches zero padding and all grades',()=>assert.deepEqual(find('Radiant Charizard 020/159'),['1','4','5','6']));
 test('partial name permits multiple prints',()=>assert.deepEqual(find('Charizard'),['1','2','4','5','6']));
