@@ -1104,38 +1104,15 @@ if (process.argv.includes('--check-token')) {
           const exact = await listing(target);
           if (!exact.title) throw new ApiError(404, 'No listing title found. Check the URL or item ID.');
           if (exact.title.length > 120) throw new ApiError(400, 'The listing title is too long to search for similar items.');
-          const identity = strictCardIdentity(exact, url.searchParams.get('categoryId') || '');
-          const marketParams = new URLSearchParams({
-            market: target.market,
-            categoryId: String(exact.categoryId || ''),
-            cardName: identity.cardName,
-            set: identity.set,
-            number: identity.number,
-            language: identity.language,
-            variant: identity.variant,
-            gradeGroup: identity.gradingStatus === 'Graded' ? 'graded' : 'raw',
-            currency: exact.price?.currency || 'USD',
-            excludeId: exact.browseId || exact.id,
+          const similar = await searchItems({
+            query: exact.title, market: target.market, categoryId, condition, minPrice, maxPrice, sort,
           });
-          for(const field of IDENTITY_FIELDS)if(known(identity[field]))marketParams.set(field,identity[field]);
-          if(known(identity.gradeDesignation))marketParams.set('gradeDesignation',identity.gradeDesignation);
-          marketParams.set('targetMarketKey',marketIdentityKey(identity,exact.price?.currency||'USD'));
-          if (identity.gradingStatus === 'Graded') {
-            marketParams.set('grader', identity.grader);
-            marketParams.set('grade', identity.grade);
-          } else {
-            marketParams.set('rawCondition', identity.cardCondition);
-          }
-          const marketStats = exact.resolvedVariation || identity.gradingStatus === 'Not specified' || strictIdentityMissing(identity).length
-            ? { ready: false, missing: ['Grading status'], reason: 'The source listing does not clearly identify whether this card is raw or graded. No market median was calculated.' }
-            : await exactCardMarketSearch(marketParams);
-          const comparable = marketStats.active?.items || [];
+          const comparable = similar.items.filter(item => item.id !== exact.id);
           const items = [exact, ...comparable].slice(0, 12);
           return json(res, 200, {
-            items, total: comparable.length + 1,
-            marketMedian: marketStats.active?.median || null,
-            marketStats, matchingMethod: 'exact-match-only',
+            items, total: similar.total, marketMedian: null, marketStats: null,
             matchedInput: 'listing', listingTitle: exact.title,
+            medianUnavailableReason: 'TCG market-price calculation is disabled. Each card shows only its own eBay asking price.',
           }, url.pathname + url.search, 300_000);
         }
         if (query.length > 120) throw new ApiError(400, 'Search keywords must not exceed 120 characters.');
