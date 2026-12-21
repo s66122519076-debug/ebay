@@ -977,23 +977,6 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
         metrics.append(iconText('layers',[identity.game||'TCG',grade].join(' · '),'market-sample'));
       }
     } else {
-        const label = comparison.status === 'identity-incomplete' ? 'Card details incomplete · no median' :
-          comparison.status === 'excluded' ? 'Not comparable · no median' : 'Market data unavailable';
-        metrics.append(iconText('info', comparison.missing?.length ? 'Missing: '+comparison.missing.join(', ') : comparison.reason || label, 'market-delta unavailable'));
-      }
-      if (peerValue && Number.isFinite(itemPrice) && itemPrice > 0 &&
-          item.price?.currency === groupMedian?.currency && peerPrice > 0) {
-        metrics.append(iconText('chart', (provisionalPeer ? 'Observed peer median: ' : 'Peer median: ') + peerValue + ' ' + groupMedian.currency + ' (n=' + peerCount + ' · ' + marketConfidenceLabel(comparison.peerConfidence) + ')', 'market-card-median'));
-        const delta = itemPrice - peerPrice;
-        const pct = Math.abs(delta / peerPrice * 100);
-        const band=pct<=tcgNearThreshold?'Near active peer median':delta>0?'Above active peer median':'Below active peer median';
-        const label = band+' · '+(delta>=0?'+':'−')+Math.abs(delta).toFixed(2)+' '+item.price.currency+' ('+(delta>=0?'+':'−')+pct.toFixed(1)+'%)';
-        metrics.append(iconText(provisionalPeer ? 'info' : delta < 0 ? 'down' : delta > 0 ? 'up' : 'equal', (provisionalPeer?'Indicative · ':'')+label,
-          'market-delta ' + (provisionalPeer?'unavailable':pct<=tcgNearThreshold?'at':delta<0?'below':'above')));
-      } else if (groupMedian?.value || groupMedian?.indicativeValue) {
-        metrics.append(iconText('info','No other verified listing for comparison (n=' + peerCount + ')','market-delta unavailable'));
-      }
-    } else {
       const itemPrice = Number(item.price?.value), medianPrice = Number(marketMedian?.value);
       const isComparable = !comparableIds || comparableIds.has(String(item.id));
       if (marketMedian?.scope !== 'keyword-sample' && isComparable && Number.isFinite(itemPrice) && Number.isFinite(medianPrice) &&
