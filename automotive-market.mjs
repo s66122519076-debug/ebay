@@ -77,11 +77,14 @@ export function matchesAutomotiveIdentity(candidate,target) {
 }
 export function automotiveMarketSummary(source, candidates) {
   const identity=extractAutomotiveIdentity(source);
-  if(!identity.complete)return {ready:false,identity,groups:[],active:{available:false,median:null,items:[]},reason:'Insufficient vehicle identity: make, model and part type must be verified before calculating a market median.'};
-  const items=(candidates||[]).filter(candidate=>String(candidate.id)!==String(source.id)&&matchesAutomotiveIdentity(candidate,{...identity,currency:identity.currency}));
+  // Related listings are a discovery feed: keep every eBay result except the
+  // source listing. Exact matching is a separate, stricter dataset for pricing.
+  const related=(candidates||[]).filter(candidate=>String(candidate.id)!==String(source.id));
+  if(!identity.complete)return {ready:false,identity,groups:[],related:{items:related},active:{available:false,median:null,items:[]},reason:'Insufficient vehicle identity: make, model and part type must be verified before calculating a market median.'};
+  const items=related.filter(candidate=>matchesAutomotiveIdentity(candidate,{...identity,currency:identity.currency}));
   const median=medianSummary(items,identity.currency);
   return {ready:median.status==='ready',identity,matchingMethod:'vehicle-model-year-part-type-oem',marketSource:'active-listings',
     sold:{available:false,reason:'Verified sold transaction data is not available from eBay Browse API.'},
-    minimumSampleSize:5,active:{available:true,median,items},groups:[{identity,median,sampleSize:median.sampleSize}],
-    reason:items.length?'Only exact vehicle/part matches are included. Year compatibility is checked when stated.':'No listings passed the exact vehicle and part checks; no substitute median was calculated.'};
+    minimumSampleSize:5,related:{items:related},active:{available:true,median,items},groups:[{identity,median,sampleSize:median.sampleSize}],
+    reason:items.length?'Only exact vehicle/part matches are included in the price calculation. Related listings remain visible for discovery.':'No listings passed the exact vehicle and part checks; related listings remain visible, but no substitute median was calculated.'};
 }
