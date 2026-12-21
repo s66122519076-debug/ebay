@@ -1033,6 +1033,7 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
     const meta = element('div', '', 'discovery-meta');
     if (item.condition) meta.append(iconText('tag', item.condition, 'discovery-meta-item'));
     if (item.seller) meta.append(iconText('user', item.seller, 'discovery-meta-item'));
+    if (item.duplicateCount > 1) meta.append(iconText('layers', item.duplicateCount+' matching offers · '+item.duplicateSellers.length+' sellers', 'discovery-meta-item'));
     if (meta.childElementCount) copy.append(meta);
     const actions = element('div', '', 'discovery-actions');
     const more = element('details', '', 'pf-more');
@@ -1132,6 +1133,22 @@ async function fetchKeywordResults(params, endpoint = '/api/search', signal) {
   return data;
 }
 
+function collapseAutomotiveDuplicateCards(items) {
+  const groups=new Map();
+  for(const item of items||[]) {
+    const title=String(item.title||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+    const price=String(item.price?.value??'')+' '+String(item.price?.currency||'');
+    const condition=String(item.condition||'').toLowerCase();
+    const key=[title,price,condition].join('|');
+    const group=groups.get(key);
+    if(group) {
+      group.duplicateCount++;
+      if(item.seller&&!group.duplicateSellers.includes(item.seller))group.duplicateSellers.push(item.seller);
+    } else groups.set(key,{...item,duplicateCount:1,duplicateSellers:item.seller?[item.seller]:[]});
+  }
+  return [...groups.values()];
+}
+
 async function loadAutomotiveMarket(item,signal) {
   similarSection.hidden=false;similarResults.replaceChildren();similarItems=[];similarMedian=null;
   const summary=document.querySelector('#similar-market-summary');summary.replaceChildren();
@@ -1147,7 +1164,7 @@ async function loadAutomotiveMarket(item,signal) {
   } else {
     summary.append(element('p',data.reason||'Vehicle identity is incomplete. A market median was not calculated.','note'));
   }
-  similarItems=data.active?.items||[];renderSortedSimilar();
+  similarItems=collapseAutomotiveDuplicateCards((data.active?.items||[]).map(x=>({...x,autoMarketStats:{identity}})));renderSortedSimilar();
   similarStatus.textContent=similarItems.length
     ? 'Exact vehicle/part matches: '+similarItems.length+' · '+(median?.sampleSize||0)+' active price samples.'
     : (data.reason||'No exact vehicle/part matches found.');
