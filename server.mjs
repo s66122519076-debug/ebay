@@ -1041,19 +1041,6 @@ if (process.argv.includes('--check-token')) {
       if (url.pathname === '/api/tcg-policy') {
         return json(res, 200, await research.policy(url.searchParams.get('market') || 'EBAY_US', url.searchParams.get('categoryId')), url.pathname + url.search, 3600000);
       }
-      if (url.pathname === '/api/auto-market') {
-        const input = url.searchParams.get('input')?.trim() || '';
-        const market = url.searchParams.get('market') || 'EBAY_US';
-        if (!/^\d{9,15}$/.test(input)) throw new ApiError(400, 'A valid eBay Item ID is required for automotive market analysis.');
-        if (!marketIds.has(market)) throw new ApiError(400, 'Select a supported marketplace.');
-        const source = await listing({id:input,market,includeVehicles:false});
-        const identity = automotiveMarketSummary(source,[]).identity;
-        if (!identity.complete) return json(res,200,{ready:false,identity,groups:[],active:{available:false,median:null,items:[]},sold:{available:false,reason:'Verified sold transaction data is not available from eBay Browse API.'},reason:'Insufficient vehicle identity: make, model and part type must be verified before calculating a market median.'},url.pathname+url.search,300000);
-        const query = [identity.make,identity.model,identity.years.join(' '),identity.type,identity.oem].filter(Boolean).join(' ').slice(0,120);
-        const candidates = await searchItems({query,market,categoryId:source.categoryId||'',limit:20});
-        const stats = automotiveMarketSummary(source,candidates.items);
-        return json(res,200,{...stats,sourceListing:{id:source.id,title:source.title,price:source.price}},url.pathname+url.search,300000);
-      }
       if (url.pathname === '/api/card-market') {
         return json(res, 200, await exactCardMarketSearch(url.searchParams), url.pathname + url.search, 60000);
       }
@@ -1205,7 +1192,18 @@ if (process.argv.includes('--check-token')) {
       const browseId = url.searchParams.get('browseId');
       const categoryHint = url.searchParams.get('categoryId') || '';
       if (categoryHint && !['183454','261328','183050'].includes(categoryHint)) throw new ApiError(400, 'Unsupported trading-card category.');
-      json(res, 200, await listing({ ...target, browseId, categoryHint }), url.pathname + url.search, 300_000);
+      const data = await listing({ ...target, browseId, categoryHint });
+      if (/vehicle|automotive|car parts|motorcycle|ebay motors/i.test((data.categoryPath||'')+' '+(data.title||''))) {
+        const identity = automotiveMarketSummary(data,[]).identity;
+        if (identity.complete) {
+          const query = [identity.make,identity.model,identity.years.join(' '),identity.type,identity.oem].filter(Boolean).join(' ').slice(0,120);
+          const candidates = await searchItems({query,market:target.market,categoryId:data.categoryId||'',limit:20});
+          data.autoMarketStats = automotiveMarketSummary(data,candidates.items);
+        } else {
+          data.autoMarketStats = automotiveMarketSummary(data,[]);
+        }
+      }
+      return json(res, 200, data, url.pathname + url.search, 300_000);
     } catch (error) {
       if (error.retryAfter && !res.headersSent && !res.destroyed) res.setHeader('Retry-After', String(error.retryAfter));
       json(res, error.status ?? 502, { error: (error instanceof ApiError || ['SERVER_BUSY','UPSTREAM_TIMEOUT','REQUEST_CANCELLED','REQUEST_TIMEOUT'].includes(error.code)) ? error.message : 'Could not connect to eBay. Please try again.', ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}), ...(typeof error.code==='string' ? {code:error.code,...(error.resetAt ? {resetAt:error.resetAt}: {})} : {}) });
