@@ -645,107 +645,6 @@ function quotaResetTime(value) {
     timeZone: 'Asia/Bangkok', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
   }).format(date) + ' (Thailand time)' : '';
 }
-function setupQuotaMonitor() {
-  const panel = document.querySelector('#search-panel');
-  if (!panel) return;
-  const wrap = element('section', '', 'pf-quota-monitor');
-  wrap.setAttribute('aria-label', 'API Usage Monitor');
-  const top = element('div','','pf-quota-top');
-  const heading = element('strong','API Usage · eBay Browse');
-  const value = element('span','Checking…','pf-quota-value');
-  const refresh = element('button','Refresh','pf-quota-refresh');
-  refresh.type = 'button';
-  const track = element('div','','pf-quota-track');
-  const bar = element('div','','pf-quota-bar');
-  track.append(bar);
-  const details = element('div','','pf-quota-details');
-  details.setAttribute('aria-live','polite');
-  top.append(heading,value,refresh);
-  const usageDetail = element('details','','pf-quota-usage');
-  const usageBody = element('div');
-  usageDetail.append(element('summary','API calls by feature'),usageBody);
-  const storageDetail=element('details','','pf-quota-usage');
-  const storageStatus=element('div','Local search database · recent results up to 2 hours; active-price samples up to 7 days.');
-  const clearData=element('button','Clear local search data','pf-quota-refresh');
-  clearData.type='button';
-  clearData.addEventListener('click',async()=>{
-    if(!confirm('Clear cached search results and local price history? Saved items are not affected.'))return;
-    try {
-      const store=await getBrowserDataStore();
-      if(!store)throw Error('Unavailable');
-      await store.clear();
-      document.querySelectorAll('.pf-local-price-history').forEach(node=>node.remove());
-      storageStatus.textContent='Local search results and price history cleared.';
-    }catch{storageStatus.textContent='Browser database unavailable or could not be cleared.';}
-    try{localStorage.removeItem(RESEARCH_CACHE_KEY);}catch{}
-  });
-  storageDetail.append(element('summary','Local search database'),storageStatus,clearData);
-  const healthLink=element('a','System health');healthLink.href='/api/health';healthLink.target='_blank';healthLink.rel='noopener';
-  const healthRow=element('div','','pf-quota-usage');healthRow.append(healthLink);
-  const technical=element('details','','pf-quota-technical');
-  technical.append(element('summary','System details'),usageDetail,storageDetail,healthRow);
-  void getBrowserDataStore().then(store=>{
-    if(store)storageStatus.textContent='Ready · this browser only · results up to 2 hours; active-price samples up to 7 days.';
-    else storageStatus.textContent='Browser database unavailable. Recent-result fallback remains in use where supported.';
-  });
-  wrap.append(top,track,details,technical);
-  panel.append(wrap);
-  const style = element('style', `
-    .pf-quota-monitor{margin-top:16px;padding:12px 14px;border:1px solid #8a939d55;border-radius:8px;background:#23292e55;color:#f0f3f5;font-size:12px}
-    .pf-quota-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-    .pf-quota-top strong{font-size:13px}.pf-quota-value{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:700}
-    .pf-quota-refresh{background:transparent!important;border:1px solid #a4abb455!important;border-radius:5px;padding:4px 9px!important;color:inherit!important;font-size:11px!important;cursor:pointer}
-    .pf-quota-track{height:5px;background:#919aa544;border-radius:6px;overflow:hidden;margin:9px 0}
-    .pf-quota-bar{height:100%;width:0;background:#a4d143;border-radius:6px}.pf-quota-monitor[data-level=warning] .pf-quota-bar{background:#f1b54c}
-    .pf-quota-monitor[data-level=exhausted] .pf-quota-bar{background:#f16b70}
-    .pf-quota-technical{margin-top:8px;line-height:1.5}
-    .pf-quota-technical>summary{cursor:pointer;color:#e3e9ef;font-weight:650;padding:3px 0}
-    .pf-quota-technical[open]>summary{margin-bottom:6px}
-    .pf-quota-usage{margin:0;padding:5px 0;line-height:1.6}.pf-quota-usage summary{cursor:pointer}.pf-quota-usage div{padding-top:4px}
-    .pf-quota-usage a{color:#e0f95b!important;text-underline-offset:3px}
-    .pf-quota-technical:focus-within summary:focus-visible,.pf-quota-usage a:focus-visible{outline:2px solid #d4f500;outline-offset:2px}
-    .pf-quota-monitor[data-level=exhausted] .pf-quota-details{color:#ffd2d5}
-
-    .pf-quota-details{line-height:1.5;color:#e0e5eb;overflow-wrap:anywhere}
-    @media(max-width:480px){.pf-quota-monitor{padding:10px}.pf-quota-value{margin-left:0}.pf-quota-top strong{flex-basis:100%}}
-  `);
-  document.head.append(style);
-  let pending;
-  async function update() {
-    if (pending) return pending;
-    refresh.disabled = true;
-    pending = (async () => {
-      try {
-        const response = await fetchTimed('/api/quota',{cache:'no-store'},15000);
-        if (!response.ok) throw Error('Unavailable');
-        const quota = await response.json();
-        const labels = {'/api/research':'Product search','/api/card-market':'Card research','/api/listing':'Listing details','/api/search':'Search','/api/similar':'Similar listings','/api/tcg-policy':'Card policy','/api/quota':'Quota monitor'};
-        usageBody.replaceChildren(element('div','Current server process only · resets on restart'));
-        for (const row of quota.usage?.routes || []) {
-          const other = row.metadata + row.trading + row.oauth + row.analytics;
-          usageBody.append(element('div',(labels[row.route] || row.route)+' · Browse '+row.browse+' · Cache hits '+row.cacheHits+' · Other API '+other));
-        }
-        if (quota.source !== 'ebay-analytics' || !(quota.limit > 0)) throw Error('Unavailable');
-        const level = quota.remaining === 0 ? 'exhausted' : quota.remaining <= quota.limit * .2 ? 'warning' : 'normal';
-        wrap.dataset.level = level;
-        bar.style.width = Math.min(100, Math.max(0, 100 * (quota.limit - quota.remaining) / quota.limit)) + '%';
-        value.textContent = (quota.estimated ? '≈ ' : '') + quota.count.toLocaleString('en-US') + ' / ' + quota.limit.toLocaleString('en-US');
-        const label = level === 'exhausted' ? 'Daily limit reached' : level === 'warning' ? 'Quota warning' : 'Remaining';
-        details.textContent = label + ' · ' + quota.remaining.toLocaleString('en-US') + ' calls remaining · Reset: ' + quotaResetTime(quota.resetAt) + (quota.stale ? ' · Last known data' : quota.estimated ? ' · Includes local calls since check' : '');
-      } catch {
-        wrap.dataset.level = 'unknown';
-        value.textContent = 'Unavailable';
-        bar.style.width = '0%';
-        details.textContent = 'Unable to verify quota with eBay. Search still uses rate-limit safeguards.';
-      } finally { refresh.disabled = false; pending = null; }
-    })();
-    return pending;
-  }
-  refresh.addEventListener('click', update);
-  window.addEventListener('pf-quota-refresh', update);
-  update();
-  setInterval(() => { if (!document.hidden && !panel.hidden && panel.getClientRects().length) update(); },60000);
-}
 
 // Keep only recent completed first pages in this browser. No cross-query
 // fallback, no image uploads, no stale results mixed into live pages.
@@ -2531,5 +2430,4 @@ window.addEventListener('popstate', async event => {
     requestAnimationFrame(restoreNavigationScroll);
   }
 });
-setupQuotaMonitor();
 restoreSearchEntry();
