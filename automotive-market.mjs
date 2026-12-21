@@ -39,7 +39,8 @@ const partType = value => PART_TYPES.filter(([,pattern])=>pattern.test(String(va
 const makeModelFromTitle = title => {
   const text = String(title || '');
   const knownMakes = ['Nissan','Toyota','Honda','Mazda','Mitsubishi','Subaru','Suzuki','Hyundai','Kia','Ford','Chevrolet','Volkswagen','BMW','Mercedes-Benz','Audi','Lexus','Isuzu','Jeep','Dodge','Tesla','Kawasaki','Yamaha','Harley-Davidson'];
-  const make = knownMakes.find(value => new RegExp('\b'+value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\b','i').test(text)) || '';
+  const normalizedTitle=' '+norm(text)+' ';
+  const make = knownMakes.find(value => normalizedTitle.includes(' '+norm(value)+' ')) || '';
   let model = '';
   if (make) {
     const after = text.slice(text.toLowerCase().indexOf(make.toLowerCase()) + make.length);
