@@ -274,7 +274,7 @@ async function listing({ id, market, variation, browseId, categoryHint = '', inc
      /non[- ]sport trading card singles/i.test(categoryPath) ? '183050' :
      ['183454','261328','183050'].includes(String(categoryHint)) ? String(categoryHint) : ''));
   const isCard = ['183454','261328','183050'].includes(categoryId);
-  const compatibleVehicles = includeVehicles && !isCard && /vehicle|automotive|car parts|motorcycle|ebay motors/i.test(item.categoryPath||'') ? await getCompatibleVehicles(id, market) : [];
+  const compatibleVehicles = includeVehicles && !isCard && /vehicle|automotive|car parts|motorcycle|ebay motors|parts\s*&\s*accessories|tail lights?|headlights?|brake pads?|brake rotors?/i.test(item.categoryPath||'') ? await getCompatibleVehicles(id, market) : [];
   const result = {
     id, browseId: item.itemId || '', market, title: item.title, image: item.image?.imageUrl,
     price: item.currentBidPrice ?? item.price, buyingOptions: item.buyingOptions || [], condition: item.condition, conditionId:item.conditionId, itemGroupType:item.itemGroupType, itemGroupHref:item.itemGroupHref, localizedAspects:item.localizedAspects||[],
