@@ -263,7 +263,10 @@ async function listing({ id, market, variation, browseId, includeVehicles = true
   const fitmentFields = [...(item.compatibilityProperties || []), ...(item.localizedAspects || [])];
   const vehicleFitment = fitmentFields.filter(field => /compatible\s*(vehicle|make|model|year)|vehicle\s*(fitment|application)|fitment/i.test(field.name || ''))
     .map(field => ({ name: field.name, value: field.value })).filter(field => field.value);
-  const isCard = ['183454','261328','183050'].includes(String(item.leafCategoryIds?.[0]||''));
+  // The item-detail endpoint may return categories without leafCategoryIds.
+  // Keep category extraction consistent with Browse search summaries.
+  const categoryId = item.leafCategoryIds?.[0] || item.categories?.[0]?.categoryId || '';
+  const isCard = ['183454','261328','183050'].includes(String(categoryId));
   const compatibleVehicles = includeVehicles && !isCard && /vehicle|automotive|car parts|motorcycle|ebay motors/i.test(item.categoryPath||'') ? await getCompatibleVehicles(id, market) : [];
   const result = {
     id, browseId: item.itemId || '', market, title: item.title, image: item.image?.imageUrl,
@@ -273,7 +276,7 @@ async function listing({ id, market, variation, browseId, includeVehicles = true
     seller: item.seller?.username, feedback: item.seller?.feedbackPercentage,
     shipping: item.shippingOptions?.[0]?.shippingCost, link: item.itemWebUrl,
     description: item.shortDescription, location: item.itemLocation?.country,
-    categoryId: item.leafCategoryIds?.[0], categoryPath: item.categoryPath,
+    categoryId, categoryPath: item.categoryPath,
     soldQuantity, vehicleFitment, compatibleVehicles,
     cardAspects: (item.localizedAspects || []).map(a=>({name:a.name,value:a.value})).filter(a=>a.value),
   };
