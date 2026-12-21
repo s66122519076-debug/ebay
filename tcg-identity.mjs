@@ -17,17 +17,19 @@ const LANGS=[['English',/\benglish\b|\beng\b|ภาษาอังกฤษ/i],[
 export const languages=value=>LANGS.filter(([,r])=>r.test(String(value??''))).map(([l])=>l);
 const sole=(arr)=>[...new Set(arr.filter(Boolean))].length===1?[...new Set(arr.filter(Boolean))][0]:'';
 function inferPokemonCardName(title,setName) {
- const fraction=/(?<![\\p{L}\\p{N}])\\d{1,4}\\s*\\/\\s*\\d{1,4}(?![\\p{L}\\p{N}])/u.exec(String(title||''));
+ const fraction=/\b\d{1,4}\s*\/\s*\d{1,4}\b/i.exec(String(title||''));
  if(!fraction)return '';
  let prefix=String(title||'').slice(0,fraction.index);
- prefix=prefix.replace(/the\\s+pok[eé]mon\\s+company/ig,' ')
-  .replace(/\\b(?:pok[eé]mon|tcg|trading card game|trading card|cards?)\\b/ig,' ');
- if(setName)prefix=prefix.replace(new RegExp(setName.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\const sole=(arr)=>[...new Set(arr.filter(Boolean))].length===1?[...new Set(arr.filter(Boolean))][0]:'';
-'),'ig'),' ');
- prefix=prefix.replace(/\\b(?:19|20)\\d{2}\\b|\\b\\d{1,4}\\b/g,' ')
-  .replace(/\\b(?:basic|stage\\s*[123]|english|eng|japanese|jpn|korean|chinese|german|french|spanish|italian|portuguese|thai|dutch|russian|promo|promotional|ungraded|graded|raw|near mint|mint|holo|holographic|reverse|foil|rare|common|uncommon|ultra|secret|illustration)\\b/ig,' ')
-  .replace(/\\b(?:psa|bgs|cgc|sgc|ace|tag)\\s*\\d{1,2}(?:\\.5)?\\b/ig,' ');
- return prefix.replace(/[^\\p{L}\\p{N}' -]+/gu,' ').replace(/\\s+/g,' ').trim();
+ prefix=prefix.replace(/the\s+pok[eé]mon\s+company/ig,' ')
+  .replace(/\b(?:pok[eé]mon|tcg|trading card game|trading card|cards?)\b/ig,' ');
+ if(setName) {
+  const at=prefix.toLowerCase().indexOf(setName.toLowerCase());
+  if(at>=0)prefix=prefix.slice(0,at)+' '+prefix.slice(at+setName.length);
+ }
+ prefix=prefix.replace(/\b(?:19|20)\d{2}\b|\b\d{1,4}\b/g,' ')
+  .replace(/\b(?:basic|stage\s*[123]|english|eng|japanese|jpn|korean|chinese|german|french|spanish|italian|portuguese|thai|dutch|russian|promo|promotional|ungraded|graded|raw|near mint|mint|holo|holographic|reverse|foil|rare|common|uncommon|ultra|secret|illustration)\b/ig,' ')
+  .replace(/\b(?:psa|bgs|cgc|sgc|ace|tag)\s*\d{1,2}(?:\.5)?\b/ig,' ');
+ return prefix.replace(/[^a-zA-Z0-9' -]+/g,' ').replace(/\s+/g,' ').trim();
 }
 const numberKey=v=>fold(v).replace(/^#\s*/,'').replace(/\s*\/\s*/g,'/').split('/').map(s=>s.replace(/^(\p{L}*)0+(?=\d)/u,'$1')).join('/');
 export const fractionNumbers=value=>[...String(value??'').matchAll(/(?<![\p{L}\p{N}])([a-z]*\d{1,5})\s*\/\s*([a-z]*\d{1,5})(?![\p{L}\p{N}])/giu)].map(m=>numberKey(m[1]+'/'+m[2]));
