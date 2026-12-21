@@ -54,3 +54,12 @@ test('keeps different currencies out of the same sample',()=>{
  candidate.price.currency='GBP';
  assert.equal(matchesAutomotiveIdentity(candidate,target),false);
 });
+test('recognizes one-word Taillights titles and extracts Nissan Sentra fitment years',()=>{
+ const listing={id:'source',title:'High Quality: Taillights For Nissan Sentra 2020-2022, Premium LEDs',price:{value:'200',currency:'USD'}};
+ const identity=extractAutomotiveIdentity(listing);
+ assert.equal(identity.make,'Nissan');
+ assert.equal(identity.model,'Sentra');
+ assert.deepEqual(identity.years,[2020,2021,2022]);
+ assert.equal(identity.type,'Tail Lights');
+ assert.equal(identity.complete,true);
+});
