@@ -791,7 +791,7 @@ body.feature-mode .feature-search-link:focus-visible{outline-color:#fff!importan
 #result .pf-result-heading .result-title{margin:0!important}
 #result .pf-result-context{margin:0;color:#5a6671;font-size:13px!important;line-height:1.5;overflow-wrap:anywhere;min-width:0}
 #result .pf-market-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:8px;width:100%;min-width:0}
-#result .pf-market-group{display:grid;gap:5px;min-width:0;padding:11px 13px;background:#2c333a;border:1px solid #66717b;border-radius:7px}
+#result .pf-market-group{display:flex;flex-direction:column;align-items:stretch;align-self:start;gap:6px;min-width:0;padding:11px 13px;background:#2c333a;border:1px solid #66717b;border-radius:7px}
 #result .pf-market-group-name{display:block;font-size:13px!important;font-weight:650;color:#ecf0f3;line-height:1.4;overflow-wrap:anywhere}
 #result .pf-market-group-price{font-size:21px!important;color:#e0f95b;font-weight:800;line-height:1.25;overflow-wrap:anywhere}
 #result .pf-market-group[data-indicative=true] .pf-market-group-price{color:#f5d49b}
@@ -852,3 +852,13 @@ body.feature-mode .feature-search-link:focus-visible{outline-color:#fff!importan
 #result .pf-market-sample-row a{font-size:12px;color:#d8f45a;overflow-wrap:anywhere}
 #result .pf-market-band{display:flex;align-items:center;gap:8px;font-size:12px;color:inherit}
 #result .pf-market-band select{width:auto;padding:3px 8px;background:#293139;color:#fff;border:1px solid #66717b;border-radius:4px}
+
+/* Group cards stay compact and never stretch when another audit expands. */
+#result .pf-market-groups{align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+#result .pf-market-card-identity{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+#result .pf-market-card-head img{width:52px;height:73px}
+#result .pf-market-grade{display:inline-block;align-self:flex-start;border-radius:4px;padding:2px 6px;color:#e0f95b;background:#363e2b;font-weight:700;font-size:12px!important;line-height:1.35}
+#result .pf-market-price-label{font-size:12px!important;color:#c1cbd3;margin-top:4px}
+#result .pf-market-audit{border-top:1px solid #66717b66;margin-top:4px;padding-top:3px}
+#result .pf-market-band{flex-wrap:wrap}
+#result .pf-market-band-help{font-size:11px;color:#d8dfe5;line-height:1.4}

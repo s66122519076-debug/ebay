@@ -27,3 +27,16 @@ test('price display exposes additional exact groups instead of cutting them off'
  assert.match(client,/for\(const group of matching\.slice\(4\)\)rest\.append\(renderMarketGroup\(group\)\)/);
  assert.match(client,/ไม่มีข้อมูลราคาขายสำเร็จที่ตรวจสอบได้/);
 });
+
+test('compact market card displays one clear price and moves statistical details into expandable audit',()=>{
+ const source=client.slice(client.indexOf('function marketConfidenceLabel('),client.indexOf('function renderDiscoveryCards('));
+ const element=(tag,text='',className='')=>({tag,text,className,children:[],dataset:{},append(...nodes){this.children.push(...nodes);}});
+ const run=vm.runInNewContext(source+'\nrenderMarketGroup',{element,secureUrl:()=>'',formatTime:x=>x,money:p=>p.value});
+ const row=run({identity:{cardName:'Lugia V',number:'186/195',set:'Silver Tempest',language:'English',gradingStatus:'Graded',grader:'PSA',grade:'10'},median:{sampleSize:1,indicativeValue:'996.55',currency:'USD',priceConfidence:'Low',q1:'996.55',q3:'996.55'}});
+ const audit=row.children.find(x=>x.tag==='details');
+ assert.ok(audit);assert.ok(row.children.some(x=>x.text.includes('ราคาตั้งขายที่พบ (1 รายการ)')));
+ assert.ok(!row.children.some(x=>x.tag!=='details'&&x.text.includes('Q1/Q3')));
+ assert.ok(audit.children.some(x=>x.text.includes('Q1/Q3')));
+ assert.ok(audit.children.some(x=>x.text.includes('Sold Data Unavailable')));
+ assert.ok(!row.children.some(x=>x.tag!=='details'&&x.text.includes('Sold Data Unavailable')));
+});

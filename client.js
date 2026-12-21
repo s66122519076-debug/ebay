@@ -756,7 +756,7 @@ function setupQuotaMonitor() {
 
 // Keep only recent completed first pages in this browser. No cross-query
 // fallback, no image uploads, no stale results mixed into live pages.
-const RESEARCH_CACHE_KEY = 'pf-research-snapshots-v2';
+const RESEARCH_CACHE_KEY = 'pf-research-snapshots-v3';
 const RESEARCH_CACHE_MAX_AGE = 2 * 60 * 60 * 1000;
 function researchCacheKey(state) {
   if (state.image) return null;
@@ -896,17 +896,28 @@ function marketGroupText(group) {
 function renderMarketGroup(group) {
   const row=element('div','','pf-market-group');
   const display=marketGroupText(group), m=group.median||{}, card=group.identity||{};
+  const count=Number(m.sampleSize??group.sampleSize??0);
   const head=element('div','','pf-market-card-head');const imageUrl=secureUrl(group.image);
   if(imageUrl){const image=element('img');image.src=imageUrl;image.alt=card.cardName||'Card listing';image.loading='lazy';head.append(image);}
-  head.append(element('span',display.name,'pf-market-group-name'));row.append(head);
-  row.append(element('strong',display.price,'pf-market-group-price'),element('small','Active median · '+display.meta,'pf-market-group-meta'));
-  row.append(element('small','Sold Data Unavailable','pf-market-group-meta'));
-  if(m.min!=null&&m.max!=null)row.append(element('small','Range: '+m.min+'–'+m.max+' '+m.currency+' · Q1/Q3: '+(m.q1??'—')+' / '+(m.q3??'—'),'pf-market-group-meta'));
-  row.append(element('small','Classification: '+(group.classificationConfidence||'Unknown')+' · Price confidence: '+(m.priceConfidence||marketConfidenceLabel(m.confidence)),'pf-market-group-meta'));
-  if(m.shippingIncluded?.sampleSize)row.append(element('small','Median with known shipping: '+m.shippingIncluded.median+' '+m.currency+' (n='+m.shippingIncluded.sampleSize+', tax excluded)','pf-market-group-meta'));
+  const name=element('div','','pf-market-card-identity');
+  name.append(element('strong',[card.cardName,card.number?'#'+card.number:''].filter(Boolean).join(' ')||display.name,'pf-market-group-name'));
+  name.append(element('small',[card.set,card.language].filter(Boolean).join(' · ')||'Unknown set / language','pf-market-group-meta'));
+  const grade=card.gradingStatus==='Graded'?[card.grader,card.grade,card.gradeDesignation].filter(Boolean).join(' '):card.gradingStatus==='Ungraded'?'Raw · '+(card.cardCondition||'Unknown condition'):'Unknown';
+  name.append(element('small',grade,'pf-market-grade'));
+  const version=[card.variant,card.edition].filter(Boolean).join(' · ');
+  if(version)name.append(element('small',version,'pf-market-group-meta'));
+  head.append(name);row.append(head);
+  row.append(element('small',count===1?'ราคาตั้งขายที่พบ (1 รายการ)':'ราคากลางประกาศขาย (Active Median)','pf-market-price-label'),element('strong',display.price,'pf-market-group-price'));
+  if(count>1&&m.min!=null&&m.max!=null)row.append(element('small','ช่วงราคา: '+m.min+'–'+m.max+' '+m.currency,'pf-market-group-meta'));
+  const confidence=({Low:'ต่ำ',Medium:'ปานกลาง',High:'สูง','Very High':'สูงมาก','Insufficient Data':'ข้อมูลไม่พอ'})[m.priceConfidence]||'ข้อมูลไม่พอ';
+  row.append(element('small',count+' ตัวอย่าง · ความน่าเชื่อถือ'+confidence,'pf-market-group-meta'));
   if(display.indicative)row.dataset.indicative='true';
-  const audit=element('details','','pf-market-audit');audit.append(element('summary','Identity & samples ('+(m.sampleSize||0)+')'));
-  for(const [field,label] of Object.entries({game:'Game',set:'Set',setCode:'Set code',number:'Card number',language:'Language',rarity:'Rarity',variant:'Variant',finish:'Finish',edition:'Edition',printing:'Printing',promotionalStatus:'Promo',specialAttributes:'Special attributes',grader:'Grader',grade:'Grade',gradeDesignation:'Grade designation',cardCondition:'Raw condition'}))audit.append(element('small',label+': '+(card[field]||'Unknown'),'pf-market-group-meta'));
+  const audit=element('details','','pf-market-audit');audit.append(element('summary','รายละเอียดและรายการที่ใช้ ('+count+')'));
+  audit.append(element('small','ราคาขายสำเร็จ: Sold Data Unavailable','pf-market-group-meta'));
+  audit.append(element('small','ราคาเฉลี่ย (Mean): '+(m.mean??'—')+' '+(m.currency||'')+' · Q1/Q3: '+(m.q1??'—')+' / '+(m.q3??'—'),'pf-market-group-meta'));
+  audit.append(element('small','Classification: '+(group.classificationConfidence||'Unknown')+' · Price confidence: '+(m.priceConfidence||marketConfidenceLabel(m.confidence)),'pf-market-group-meta'));
+  if(m.shippingIncluded?.sampleSize)audit.append(element('small','ราคากลางรวมค่าจัดส่ง: '+m.shippingIncluded.median+' '+m.currency+' ('+m.shippingIncluded.sampleSize+' ตัวอย่าง ไม่รวมภาษี)','pf-market-group-meta'));
+  for(const [field,label] of Object.entries({game:'Game',set:'Set',setCode:'Set code',number:'Card number',language:'Language',rarity:'Rarity',variant:'Variant',finish:'Finish',edition:'Edition',printing:'Printing',promotionalStatus:'Promo',specialAttributes:'Special attributes',grader:'Grader',grade:'Grade',gradeDesignation:'Grade designation',cardCondition:'Raw condition'}))audit.append(element('small',label+': '+(card[field]||'Unknown')+(card.evidence?.[field]?.startsWith('reference:')?' · '+card.evidence[field]:''),'pf-market-group-meta'));
   if(m.checkedAt)audit.append(element('small','Updated: '+formatTime(m.checkedAt),'pf-market-group-meta'));
   if(m.outliers?.flagged?.length)audit.append(element('small','IQR flagged '+m.outliers.flagged.length+' / '+m.outliers.before+'; all retained, no price-only exclusions.','pf-market-group-meta'));
   for(const sample of group.samples||[]){const line=element('div','','pf-market-sample-row'),a=element('a',sample.title||sample.id);const link=secureUrl(sample.link);if(link){a.href=link;a.target='_blank';a.rel='noopener noreferrer';}line.append(a,element('small',money(sample.price),'pf-market-group-meta'));audit.append(line);}
@@ -1923,14 +1934,14 @@ function setupResearch() {
     if (state.params.get('researchMode') === 'tcg') {
       const marketTitle=element('div','','pf-market-heading');
       marketTitle.append(
-        element('strong','Market overview','market-section-heading'),
+        element('strong','ราคากลางแยกตามรุ่น (Market overview)','market-section-heading'),
         element('span','Active listings','pf-market-tag')
       );
       if (marketStats?.checkedAt) marketTitle.append(element('span','Updated '+formatTime(new Date(marketStats.checkedAt).toISOString()),'market-checked'));
       summary.append(marketTitle);
-      summary.append(element('span','Sold Data Unavailable · ไม่มีข้อมูลราคาขายสำเร็จที่ตรวจสอบได้ · ราคาเสนอขายแยกตามเอกลักษณ์และสกุลเงิน ไม่รวมภาษี','market-sample'));
-      if(marketStats?.coverage)summary.append(element('span','Scanned '+marketStats.coverage.screened+' · valid '+marketStats.coverage.eligible+' · excluded '+marketStats.coverage.excluded+' · Partial sample, not entire eBay market','market-sample'));
-      const band=element('label','Near-market threshold: ','pf-market-band');const select=element('select');for(const n of [3,5,10,15]){const option=element('option',n+'%');option.value=String(n);option.selected=n===tcgNearThreshold;select.append(option);}band.append(select);select.addEventListener('change',()=>{tcgNearThreshold=Number(select.value);void load(state,pageIndex,version);});summary.append(band);
+      summary.append(element('span','ราคาด้านล่างคือราคาตั้งขาย ไม่ใช่ราคาขายสำเร็จ · ไม่มีข้อมูลราคาขายสำเร็จที่ตรวจสอบได้ (Sold Data Unavailable)','market-sample'));
+      if(marketStats?.coverage)summary.append(element('span','ตรวจ '+marketStats.coverage.screened+' รายการ · ใช้คำนวณ '+marketStats.coverage.eligible+' · ไม่รวม '+marketStats.coverage.excluded+' · สำรวจเพียงบางส่วนของ eBay','market-sample'));
+      const band=element('label','ช่วงราคาใกล้เคียง (±): ','pf-market-band');const select=element('select');for(const n of [3,5,10,15]){const option=element('option',n+'%');option.value=String(n);option.selected=n===tcgNearThreshold;select.append(option);}band.append(select);select.addEventListener('change',()=>{tcgNearThreshold=Number(select.value);void load(state,pageIndex,version);});band.append(element('small','ใช้เปรียบเทียบกับราคาเฉลี่ยมัธยฐานของประกาศอื่นในรุ่นเดียวกันเท่านั้น ไม่เปลี่ยนราคากลาง','pf-market-band-help'));summary.append(band);
       const groups = Array.isArray(marketStats?.groups) ? marketStats.groups : [];
       const active = marketStats?.active || null;
       const activeMedian = active?.median;

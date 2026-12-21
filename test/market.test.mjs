@@ -80,3 +80,9 @@ test('price data must be decimal amounts with matching currency',()=>{
  const result=medianSummary(entries,'USD');
  assert.equal(result.sampleSize,1);assert.equal(result.indicativeValue,'120.00');
 });
+
+test('explicit known numbered set codes match their expansion and do not erase unrelated numbers',()=>{
+ for(const x of ['SWSH12: Sword & Shield - Silver Tempest','Pokemon Sword & Shield Silver Tempest','Silver Tempest','SIT'])assert.equal(identityField('set',x),'silver tempest');
+ assert.notEqual(identityField('set','SWSH11 Silver Tempest'),'silver tempest');
+ assert.notEqual(identityField('set','SWSH12.5 Crown Zenith'),'silver tempest');
+});
