@@ -1164,10 +1164,12 @@ async function loadAutomotiveMarket(item,signal) {
   } else {
     summary.append(element('p',data.reason||'Vehicle identity is incomplete. A market median was not calculated.','note'));
   }
-  similarItems=collapseAutomotiveDuplicateCards((data.active?.items||[]).map(x=>({...x,autoMarketStats:{identity}})));renderSortedSimilar();
+  // Display all related eBay listings; only data.active.items contributes to
+  // exact-match pricing. Do not deduplicate or hide discovery results.
+  similarItems=(data.related?.items||data.active?.items||[]).map(x=>({...x,autoMarketStats:{identity}}));renderSortedSimilar();
   similarStatus.textContent=similarItems.length
-    ? 'Exact vehicle/part matches: '+similarItems.length+' · '+(median?.sampleSize||0)+' active price samples.'
-    : (data.reason||'No exact vehicle/part matches found.');
+    ? 'Related listings: '+similarItems.length+' · Exact price matches: '+(median?.sampleSize||0)+'.'
+    : 'No related listings were returned by eBay for this search.';
 }
 
 async function loadSimilar(item,signal) {
