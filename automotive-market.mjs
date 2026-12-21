@@ -55,14 +55,12 @@ export function extractAutomotiveIdentity(item) {
   const make=readAspect(fields,/^(?:make|vehicle make|compatible make)$/i)||titleVehicle.make;
   const model=readAspect(fields,/^(?:model|vehicle model|compatible model)$/i)||titleVehicle.model;
   const years=yearRange([source,...fields.filter(field=>/year|fitment|compatible vehicle/i.test(field.name)).map(field=>field.value)].join(' '));
-  const oem=readAspect(fields,/^(?:oe\/oem part number|oem part number|manufacturer part number|mpn|interchange part number)$/i)||
-    (source.match(/\b(?:OEM|MPN|OE)\s*[:#-]?\s*([A-Z0-9-]{5,})\b/i)?.[1]||'');
   const parts=partType([source,...fields.filter(field=>/type|sub type|part|product/i.test(field.name)).map(field=>field.value)].join(' '));
   const type=parts.length===1?parts[0]:'';
   const placement=readAspect(fields,/^(?:placement on vehicle|position|location on vehicle)$/i);
   const side=readAspect(fields,/^(?:placement on vehicle|side|position)$/i);
-  return {make,model,years,oem,type,placement,side,currency:String(item?.price?.currency||'').toUpperCase(),
-    categoryId:String(item?.categoryId||''),complete:Boolean(make&&model&&type),evidence:{make:make?'title/item specifics':'missing',model:model?'title/item specifics':'missing',type:type?'title/item specifics':'missing',years:years.length?'title/item specifics':'not stated',oem:oem?'item specifics/title':'not stated'}};
+  return {make,model,years,type,placement,side,currency:String(item?.price?.currency||'').toUpperCase(),
+    categoryId:String(item?.categoryId||''),complete:Boolean(make&&model&&type),evidence:{make:make?'title/item specifics':'missing',model:model?'title/item specifics':'missing',type:type?'title/item specifics':'missing',years:years.length?'title/item specifics':'not stated'}};
 }
 const intersects=(a,b)=>!a.length||(b.length>0&&a.some(year=>b.includes(year)));
 export function matchesAutomotiveIdentity(candidate,target) {
@@ -70,7 +68,6 @@ export function matchesAutomotiveIdentity(candidate,target) {
   if(!target?.complete||!found.complete)return false;
   if(norm(found.make)!==norm(target.make)||norm(found.model)!==norm(target.model)||norm(found.type)!==norm(target.type))return false;
   if(!intersects(target.years,found.years))return false;
-  if(target.oem&&norm(target.oem)!==norm(found.oem))return false;
   if(target.placement&&found.placement&&norm(target.placement)!==norm(found.placement))return false;
   if(target.side&&found.side&&norm(target.side)!==norm(found.side))return false;
   return validMarketPrice(candidate,target.currency);
@@ -83,7 +80,7 @@ export function automotiveMarketSummary(source, candidates) {
   if(!identity.complete)return {ready:false,identity,groups:[],related:{items:related},active:{available:false,median:null,items:[]},reason:'Insufficient vehicle identity: make, model and part type must be verified before calculating a market median.'};
   const items=related.filter(candidate=>matchesAutomotiveIdentity(candidate,{...identity,currency:identity.currency}));
   const median=medianSummary(items,identity.currency);
-  return {ready:median.status==='ready',identity,matchingMethod:'vehicle-model-year-part-type-oem',marketSource:'active-listings',
+  return {ready:median.status==='ready',identity,matchingMethod:'vehicle-model-year-part-type',marketSource:'active-listings',
     sold:{available:false,reason:'Verified sold transaction data is not available from eBay Browse API.'},
     minimumSampleSize:5,related:{items:related},active:{available:true,median,items},groups:[{identity,median,sampleSize:median.sampleSize}],
     reason:items.length?'Only exact vehicle/part matches are included in the price calculation. Related listings remain visible for discovery.':'No listings passed the exact vehicle and part checks; related listings remain visible, but no substitute median was calculated.'};
