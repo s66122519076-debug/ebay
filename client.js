@@ -1185,6 +1185,9 @@ function appendMarketFacts(target, median) {
 
 async function fetchListing(inputValue, market, browseId, signal) {
   const params = new URLSearchParams({ input: inputValue, market });
+  if (researchMode === 'tcg' && ['183454','261328','183050'].includes(String(cardCategory.select.value))) {
+    params.set('categoryId', cardCategory.select.value);
+  }
   if (/^v1\|\d{9,15}\|\d{1,20}$/.test(browseId || '')) params.set('browseId', browseId);
   const response = await fetchTimed('/api/listing?' + params,{signal});
   const data = await response.json();
