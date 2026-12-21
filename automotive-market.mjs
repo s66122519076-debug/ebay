@@ -8,9 +8,13 @@ const readAspect = (fields, pattern) => {
   return values.length === 1 ? values[0] : '';
 };
 const yearRange = value => {
-  const matches = [...String(value || '').matchAll(/\b(?:19|20)\d{2}\b/g)].map(match => Number(match[0]));
-  if (!matches.length) return [];
-  return [...new Set(matches)].sort((a,b)=>a-b);
+  const text=String(value||'');
+  const range=text.match(/\\b((?:19|20)\\d{2})\\s*(?:-|–|—|to)\\s*((?:19|20)\\d{2})\\b/i);
+  if(range) {
+    const first=Number(range[1]),last=Number(range[2]);
+    if(last>=first&&last-first<=15)return Array.from({length:last-first+1},(_,index)=>first+index);
+  }
+  return [...new Set([...text.matchAll(/\\b(?:19|20)\\d{2}\\b/g)].map(match=>Number(match[0])))].sort((a,b)=>a-b);
 };
 const PART_TYPES = [
   ['Tail Lights', /\b(?:tail lights?|taillights?|rear lamps?|rear lights?)\b/i],
