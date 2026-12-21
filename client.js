@@ -1185,7 +1185,10 @@ async function loadExactCardMarket(item,signal) {
     summary.append(element('p','Sold Data Unavailable · exact active asking prices only, excluding the source listing.','note'));
     if(group&&median?.observedMedian){const label=[identity.game,identity.cardName,identity.set,identity.number,identity.language,identity.variant,identity.gradeDesignation,identity.grader,identity.grade,identity.cardCondition].filter(Boolean).join(' · ');summary.append(element('strong',label),element('p','Active median: '+median.observedMedian+' '+median.currency+' · n='+median.sampleSize+' · '+median.priceConfidence+(median.indicativeValue?' · Indicative':''),'market-median'));appendMarketFacts(summary,median);}
     similarItems=(data.active?.items||[]).map(x=>({...x,tcgIdentity:identity,marketComparison:{median:data.active.median,status:data.active.median?.status}}));
-    similarStatus.textContent='Exact identity peers: '+similarItems.length+' · scanned '+(data.active?.searchedCandidates||0)+' · bounded sample, not whole eBay market.';
+    similarStatus.textContent=similarItems.length
+      ? 'Exact identity peers: '+similarItems.length+' · scanned '+(data.active?.searchedCandidates||0)+' · bounded sample, not whole eBay market.'
+      : (data.reason||'No exact matching card listings were found in the scanned sample. This does not mean the card does not exist.');
+    if(!similarItems.length)summary.append(element('p',data.reason||'No exact identity peers were found. The source listing is not counted as a comparable sale.','note'));
     renderSortedSimilar();
   }catch(error){if(!signal?.aborted)similarStatus.textContent=searchFailure(error);}
 }
