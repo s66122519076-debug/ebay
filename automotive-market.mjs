@@ -39,7 +39,7 @@ const makeModelFromTitle = title => {
   let model = '';
   if (make) {
     const after = text.slice(text.toLowerCase().indexOf(make.toLowerCase()) + make.length);
-    const match = after.match(/^\\s+([A-Z0-9][A-Z0-9-]{1,20})\\b/i);
+    const match = after.match(/^\s+([A-Z0-9][A-Z0-9-]{1,20})\b/i);
     if (match && !/^(?:for|fits|fit|replacement|genuine|oem|new|front|rear|left|right|led|black|white|chrome)$/i.test(match[1])) model = match[1];
   }
   return {make,model};
