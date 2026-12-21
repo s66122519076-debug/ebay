@@ -9,12 +9,12 @@ const readAspect = (fields, pattern) => {
 };
 const yearRange = value => {
   const text=String(value||'');
-  const range=text.match(/\\b((?:19|20)\\d{2})\\s*(?:-|–|—|to)\\s*((?:19|20)\\d{2})\\b/i);
+  const range=text.match(/\b((?:19|20)\d{2})\s*(?:-|–|—|to)\s*((?:19|20)\d{2})\b/i);
   if(range) {
     const first=Number(range[1]),last=Number(range[2]);
     if(last>=first&&last-first<=15)return Array.from({length:last-first+1},(_,index)=>first+index);
   }
-  return [...new Set([...text.matchAll(/\\b(?:19|20)\\d{2}\\b/g)].map(match=>Number(match[0])))].sort((a,b)=>a-b);
+  return [...new Set([...text.matchAll(/\b(?:19|20)\d{2}\b/g)].map(match=>Number(match[0])))].sort((a,b)=>a-b);
 };
 const PART_TYPES = [
   ['Tail Lights', /\b(?:tail lights?|taillights?|rear lamps?|rear lights?)\b/i],
@@ -39,7 +39,7 @@ const partType = value => PART_TYPES.filter(([,pattern])=>pattern.test(String(va
 const makeModelFromTitle = title => {
   const text = String(title || '');
   const knownMakes = ['Nissan','Toyota','Honda','Mazda','Mitsubishi','Subaru','Suzuki','Hyundai','Kia','Ford','Chevrolet','Volkswagen','BMW','Mercedes-Benz','Audi','Lexus','Isuzu','Jeep','Dodge','Tesla','Kawasaki','Yamaha','Harley-Davidson'];
-  const make = knownMakes.find(value => new RegExp('\\b'+value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i').test(text)) || '';
+  const make = knownMakes.find(value => new RegExp('\b'+value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\b','i').test(text)) || '';
   let model = '';
   if (make) {
     const after = text.slice(text.toLowerCase().indexOf(make.toLowerCase()) + make.length);
