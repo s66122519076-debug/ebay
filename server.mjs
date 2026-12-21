@@ -30,7 +30,7 @@ if (process.env.PRODUCT_FINDER_DB_PATH) {
   catch { console.warn('Persistent search cache unavailable; using memory cache.'); }
 }
 const diskCacheKey = key => typeof key==='string' && /^\/api\/(research|card-market)\?/.test(key);
-const marketSchemaKey=key=>/^\/api\/(research|card-market)\?/.test(key||'')?key+'&marketSchema=2':key;
+const marketSchemaKey=key=>/^\/api\/(research|card-market|listing)\?/.test(key||'')?key+'&marketSchema=3':key;
 const browseItemCache = new Map();
 const tcgMarketCache = new Map();
 const rateWindows = new Map();

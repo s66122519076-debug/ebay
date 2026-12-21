@@ -1,4 +1,4 @@
-import { IDENTITY_FIELDS, known } from './tcg-identity.mjs';
+import { IDENTITY_FIELDS, known, pokemonExpansion } from './tcg-identity.mjs';
 // Active asking-price samples, not sold prices or statistical confidence intervals.
 export const MIN_MARKET_SAMPLE = 5;
 export function sampleConfidence(n) {
@@ -10,6 +10,7 @@ export function marketIdentityPart(value) {
 export function identityField(field,value) {
   let text=marketIdentityPart(value);
   if(field==='set') {
+    const expansion=pokemonExpansion(value);if(expansion)return marketIdentityPart(expansion.name);
     // eBay sellers use both era abbreviations and full block names.
     // Canonicalize only known equivalent prefixes; preserve the expansion name.
     text=text.replace(/^pok[eé]mon\s+/,'');

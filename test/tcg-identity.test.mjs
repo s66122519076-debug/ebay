@@ -82,3 +82,21 @@ test('Mewtwo EX 151 and Radiant Charizard numbered queries isolate target prints
  const rad=create(2,100,{'Card Name':'Radiant Charizard','Card Number':'020/159',Set:'Crown Zenith',Variant:'Radiant Holo'});assert.ok(matchesTcgListing(rad,identity(rad),parseTcgQuery('Radiant Charizard 020/159')));
  const other=create(3,100,{'Card Name':'Radiant Charizard','Card Number':'011/078',Set:'Pokemon GO',Variant:'Radiant Holo'});assert.equal(matchesTcgListing(other,identity(other),parseTcgQuery('Radiant Charizard 020/159')),false);
 });
+
+test('Silver Tempest verified set aliases and exact English Lugia V 186/195 print join one market group',async()=>{
+ const common={Game:'Pokémon','Card Name':'Lugia V','Card Number':'186/195',Language:'English',Edition:'',Variant:'Full Art',Finish:'','Professional Grader':'PSA',Grade:'10'};
+ const a=create(101,996.55,{...common,Set:'Pokemon Sword & Shield Silver Tempest'},'Gem Mint');
+ const b=create(102,1000,{...common,Set:'Silver Tempest'},'Gem Mint');
+ const c=create(103,974,{...common,Set:'SWSH12: Sword & Shield - Silver Tempest',Variant:'Holo, Full Art',Finish:'Holo','Year Manufactured':'2022','Set Code':'SIT'},'Gem Mint');
+ const cards=[a,b,c].map(x=>({...x,detailVerified:true}));
+ for(const item of cards){assert.equal(identity(item).set,'Silver Tempest');assert.equal(identity(item).setCode,'SWSH12');assert.equal(identity(item).variant,'Alternate Art, Full Art');assert.ok(matchesTcgListing(item,identity(item),parseTcgQuery('Lugia V 186/195 Full Art PSA 10')));assert.deepEqual(identityMissing(identity(item)),[]);}
+ assert.equal(key(a),key(b));assert.equal(key(b),key(c));
+ const result=await pipeline()(cards,'EBAY_US','183454','Lugia PSA 10');assert.equal(result.groups.length,1);assert.equal(result.groups[0].median.sampleSize,3);assert.equal(result.groups[0].median.observedMedian,'996.55');assert.equal(result.groups[0].median.status,'insufficient-sample');
+ for(const patch of [{Language:'Japanese'},{'Card Number':'185/195'},{Grade:'9'},{'Professional Grader':'BGS'},{Edition:'1st Edition'},{Variant:'Reverse Holo'},{Variant:'Full Art, Stamped'},{'Year Manufactured':'2023'},{'Set Code':'SWSH11'},{'Rarity':'Rare Holo'},{'Special Attributes':'Staff'}]){
+   assert.notEqual(key(a),key(create(104,10,{...common,Set:'Silver Tempest',...patch})),JSON.stringify(patch));
+ }
+ assert.notEqual(key(a),key(create(104,10,{...common,Set:'Silver Tempest'},'Signed')));
+ assert.notEqual(key(a),key(create(104,10,{...common,Set:'Silver Tempest'},'PSA 10 OC')));
+ assert.notEqual(key(a),key(create(104,10,{...common,Set:'Silver Tempest'},'Misprint')));
+ assert.notEqual(key(a),key(create(104,10,{...common,Set:'Silver Tempest'},'Pokemon Center stamped')));
+});
