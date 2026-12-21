@@ -1196,7 +1196,7 @@ if (process.argv.includes('--check-token')) {
       if (/vehicle|automotive|car parts|motorcycle|ebay motors/i.test((data.categoryPath||'')+' '+(data.title||''))) {
         const identity = automotiveMarketSummary(data,[]).identity;
         if (identity.complete) {
-          const query = [identity.make,identity.model,identity.years.join(' '),identity.type,identity.oem].filter(Boolean).join(' ').slice(0,120);
+          const query = [identity.make,identity.model,identity.years.length?identity.years[0]+' '+identity.years[identity.years.length-1]:'',identity.type,identity.oem].filter(Boolean).join(' ').slice(0,120);
           const candidates = await searchItems({query,market:target.market,categoryId:data.categoryId||'',limit:20});
           data.autoMarketStats = automotiveMarketSummary(data,candidates.items);
         } else {
