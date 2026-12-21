@@ -11,7 +11,7 @@ globalThis.fetch=async (input,opts)=>{
  if(u.pathname.includes('/identity/v1/oauth2/token'))return response({access_token:'mock-only',expires_in:7200});
  if(u.pathname.includes('/developer/analytics/'))return response({rateLimits:[{apiName:'Browse',apiContext:'Buy',resources:[{name:'buy.browse',rates:[{timeWindow:86400,count:0,limit:5000,remaining:5000,reset:new Date(Date.now()+86400000).toISOString()}]}]}]});
  if(u.pathname.includes('/item_summary/search')){const offset=Number(u.searchParams.get('offset')||0),limit=Number(u.searchParams.get('limit')||12);return response({total:fixtures.length,itemSummaries:fixtures.slice(offset,offset+limit)});}
- if(u.pathname.endsWith('get_item_by_legacy_id')){if(unauthorized){unauthorized=false;return response({},401);}const found=fixtures.find(f=>f.legacyItemId===u.searchParams.get('legacy_item_id'));if(!found)return response({},404);const {leafCategoryIds,categories,...detailOnly}=found;return response(detailOnly);}
+ if(u.pathname.endsWith('get_item_by_legacy_id')){if(unauthorized){unauthorized=false;return response({},401);}const found=fixtures.find(f=>f.legacyItemId===u.searchParams.get('legacy_item_id'));if(!found)return response({},404);const {leafCategoryIds,categories,categoryPath,...detailOnly}=found;return response(detailOnly);}
  if(u.pathname.includes('/item/')){const key=decodeURIComponent(u.pathname.split('/').at(-1)),found=fixtures.find(f=>f.itemId===key);return found?response(found):response({},404);}
  throw Error('Unexpected mock eBay path '+u.pathname);
 };
