@@ -73,3 +73,12 @@ test('related listings stay visible while exact matches alone feed the market me
  assert.deepEqual(result.active.items.map(x=>x.id),['exact']);
  assert.equal(result.active.median.sampleSize,1);
 });
+
+test('does not use OEM-like title text as a required market matching key',()=>{
+ const listing={id:'source-oem',title:'LED Tail Lights For Nissan Sentra 2020-2024 OEM WD-0167A-S',price:{value:'200',currency:'USD'}};
+ const identity=extractAutomotiveIdentity(listing);
+ const candidate=peer('peer-no-oem','LED Tail Lights for Nissan Sentra 2021-2022 Rear Lamps',180);
+ assert.equal(identity.complete,true);
+ assert.equal(matchesAutomotiveIdentity(candidate,identity),true);
+ assert.equal(Object.hasOwn(identity,'oem'),false);
+});
