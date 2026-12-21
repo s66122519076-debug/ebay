@@ -969,25 +969,14 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
     if (item.soldQuantity != null && researchMode!=='tcg') metrics.append(iconText('package', 'Est. sold ' + Number(item.soldQuantity).toLocaleString('en-US'), 'sales-badge'));
     else if (researchMode !== 'tcg') metrics.append(iconText('info', 'Sales data unavailable', 'sales-badge unavailable'));
     if (researchMode === 'tcg') {
-      const comparison = item.marketComparison || {};
       const identity=item.tcgIdentity;
-      if(identity)metrics.append(iconText('layers',[identity.game||'Game unknown',identity.gradingStatus==='Graded'?[identity.grader,identity.grade,identity.gradeDesignation].filter(Boolean).join(' '):identity.gradingStatus==='Ungraded'?'Raw / '+(identity.cardCondition||'condition unknown'):'Other / Unknown'].join(' · '),'market-sample'));
-      const groupMedian = comparison.active?.median || comparison.median;
-      const activeCount = Number(groupMedian?.sampleSize ?? comparison.sampleSize ?? 0);
-      const peerCount = Number(comparison.peerCount || 0);
-      const itemPrice = Number(item.price?.value);
-      const provisionalPeer = !comparison.peerMedian && Boolean(comparison.indicativePeerMedian);
-      const peerValue = comparison.peerMedian || comparison.indicativePeerMedian;
-      const peerPrice = Number(peerValue);
-      if (groupMedian?.value) {
-        metrics.append(iconText('chart', 'Active median: ' + groupMedian.value + ' ' + groupMedian.currency, 'market-card-median'));
-        metrics.append(iconText('info', 'n=' + activeCount + ' · ' + marketConfidenceLabel(groupMedian.confidence), 'market-sample'));
-      } else if (groupMedian?.indicativeValue) {
-        metrics.append(iconText('chart', 'Observed median: ' + groupMedian.indicativeValue + ' ' + groupMedian.currency, 'market-card-median'));
-        metrics.append(iconText('info', 'n=' + activeCount + ' · very low confidence', 'market-sample'));
-      } else if (groupMedian) {
-        metrics.append(iconText('info', 'No valid price samples', 'market-delta unavailable'));
-      } else {
+      if(identity) {
+        const grade=identity.gradingStatus==='Graded'
+          ? [identity.grader,identity.grade,identity.gradeDesignation].filter(Boolean).join(' ')
+          : identity.gradingStatus==='Ungraded' ? 'Raw' : 'Grading not verified';
+        metrics.append(iconText('layers',[identity.game||'TCG',grade].join(' · '),'market-sample'));
+      }
+    } else {
         const label = comparison.status === 'identity-incomplete' ? 'Card details incomplete · no median' :
           comparison.status === 'excluded' ? 'Not comparable · no median' : 'Market data unavailable';
         metrics.append(iconText('info', comparison.missing?.length ? 'Missing: '+comparison.missing.join(', ') : comparison.reason || label, 'market-delta unavailable'));
@@ -1186,9 +1175,12 @@ async function loadSimilar(item,signal) {
     similarItems = items;
     similarMedian = null;
     renderSortedSimilar();
-    renderMarketSummary(null, item.price);
+    if(researchMode==='tcg') {
+      const summary=document.querySelector('#similar-market-summary');
+      summary.replaceChildren(element('span','TCG market-price calculation is disabled. Related card listings are shown for discovery only.','note'));
+    } else renderMarketSummary(null, item.price);
     similarStatus.textContent = items.length
-      ? 'Related listings are shown for discovery only. They are not included in the exact-match market median.'
+      ? (researchMode==='tcg' ? 'Related card listings found: '+items.length+'. Individual asking prices only; no card market median is calculated.' : 'Related listings are shown for discovery only. They are not included in the exact-match market median.') 
       : 'No related listings were found in this marketplace.';
   } catch (error) {
     similarStatus.dataset.error = '';
@@ -1196,29 +1188,6 @@ async function loadSimilar(item,signal) {
   }
 }
 
-async function loadExactCardMarket(item,signal) {
-  similarSection.hidden=false;similarResults.replaceChildren();similarItems=[];similarMedian=null;
-  const summary=document.querySelector('#similar-market-summary');summary.replaceChildren();
-  const identity=item.tcgIdentity;
-  const unavailable=identity?.gradingStatus==='Not specified'||identity?.gradingStatus==='Ungraded'&&!identity.cardCondition||item.tcgIdentityMissing?.length||item.resolvedVariation;
-  if(!identity||!item.tcgMarketKey||unavailable){similarStatus.textContent='Exact market group unavailable: '+(item.tcgIdentityMissing?.join(', ')||'unverified grade, raw condition, or listing variation');summary.append(element('p','Sold Data Unavailable · no substitute card prices used.','note'));return;}
-  similarStatus.textContent='Checking the exact card market group…';
-  try{
-    const params=new URLSearchParams({market:item.market,categoryId:identity.categoryId,cardName:identity.cardName,set:identity.set,number:identity.number,language:identity.language,variant:identity.variant,gradeGroup:identity.gradingStatus==='Graded'?'graded':'raw',currency:item.price?.currency||'USD',excludeId:item.browseId||item.id,targetMarketKey:item.tcgMarketKey});
-    for(const field of ['game','setCode','rarity','finish','edition','printing','promotionalStatus','specialAttributes','grader','grade','gradeDesignation'])if(identity[field])params.set(field,identity[field]);
-    if(identity.cardCondition)params.set('rawCondition',identity.cardCondition);
-    const response=await fetchTimed('/api/card-market?'+params,{signal});const data=await response.json();if(!response.ok)throw Error(apiErrorMessage(data,response));signal?.throwIfAborted();
-    const group=data.groups?.[0],median=data.active?.median;
-    summary.append(element('p','Sold Data Unavailable · exact active asking prices only, excluding the source listing.','note'));
-    if(group&&median?.observedMedian){const label=[identity.game,identity.cardName,identity.set,identity.number,identity.language,identity.variant,identity.gradeDesignation,identity.grader,identity.grade,identity.cardCondition].filter(Boolean).join(' · ');summary.append(element('strong',label),element('p','Active median: '+median.observedMedian+' '+median.currency+' · n='+median.sampleSize+' · '+median.priceConfidence+(median.indicativeValue?' · Indicative':''),'market-median'));appendMarketFacts(summary,median);}
-    similarItems=(data.active?.items||[]).map(x=>({...x,tcgIdentity:identity,marketComparison:{median:data.active.median,status:data.active.median?.status}}));
-    similarStatus.textContent=similarItems.length
-      ? 'Exact identity peers: '+similarItems.length+' · scanned '+(data.active?.searchedCandidates||0)+' · bounded sample, not whole eBay market.'
-      : (data.reason||'No exact matching card listings were found in the scanned sample. This does not mean the card does not exist.');
-    if(!similarItems.length)summary.append(element('p',data.reason||'No exact identity peers were found. The source listing is not counted as a comparable sale.','note'));
-    renderSortedSimilar();
-  }catch(error){if(!signal?.aborted)similarStatus.textContent=searchFailure(error);}
-}
 
 function renderMarketSummary(median, itemPrice) {
   const target = document.querySelector('#similar-market-summary');
@@ -1265,8 +1234,8 @@ async function executeSearch(inputValue, requestedMarket = marketplace.value, br
       controller.signal.throwIfAborted();
       render(data); status.textContent = data.resolvedVariation ? 'Showing an available eBay variation. Open on eBay to choose another option.' : '';
       await saveHistory(data, inputValue);
-      if(researchMode==='tcg')await loadExactCardMarket(data,controller.signal);
-      else if(isVehicleListing(data))await loadAutomotiveMarket(data,controller.signal);
+      if(isVehicleListing(data))await loadAutomotiveMarket(data,controller.signal);
+      else await loadSimilar(data,controller.signal);
       else await loadSimilar(data,controller.signal);
       controller.signal.throwIfAborted();
     }
