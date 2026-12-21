@@ -63,3 +63,13 @@ test('recognizes one-word Taillights titles and extracts Nissan Sentra fitment y
  assert.equal(identity.type,'Tail Lights');
  assert.equal(identity.complete,true);
 });
+
+test('related listings stay visible while exact matches alone feed the market median',()=>{
+ const exact=peer('exact','LED Tail Lights for Nissan Sentra 2021-2022 Rear Lamps',180);
+ const similar=peer('similar','LED Tail Lights for Nissan Altima 2021-2022',160);
+ const other=peer('other','LED Headlights for Nissan Sentra 2021-2022',140);
+ const result=automotiveMarketSummary(source,[source,exact,similar,other]);
+ assert.deepEqual(result.related.items.map(x=>x.id),['exact','similar','other']);
+ assert.deepEqual(result.active.items.map(x=>x.id),['exact']);
+ assert.equal(result.active.median.sampleSize,1);
+});
