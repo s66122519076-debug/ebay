@@ -212,7 +212,7 @@ function money(value) {
 }
 
 function isVehicleListing(item) {
-  return /\b(auto(?:motive)?|car|truck|motorcycle|vehicle)\b|parts\s*&\s*accessories|tail lights?|headlights?|brake pads?|brake rotors?/i.test((item.categoryPath || '') + ' ' + (item.title || ''));
+  return /\b(auto(?:motive)?|car|truck|motorcycle|vehicle)\b|parts\s*&\s*accessories|tail\s*lights?|taillights?|rear\s*lamps?|rear\s*lights?|head\s*lights?|headlights?|brake\s*pads?|brake\s*rotors?/i.test((item.categoryPath || '') + ' ' + (item.title || ''));
 }
 
 function appendCompatibleVehicles(parent, vehicles) {
@@ -580,7 +580,11 @@ function render(item) {
     fitment.append(iconText('car', 'Vehicle fitment from eBay listing', 'fitment-title'));
     for (const field of item.vehicleFitment) fitment.append(element('span', field.name + ': ' + field.value, 'fitment-chip'));
     details.append(fitment);
-  } else if (isVehicleListing(item)) details.append(element('p', 'Vehicle fitment details are not provided by this eBay listing.', 'fitment-unavailable'));
+  } else if (item.autoMarketStats?.identity?.complete) {
+    const fitment=item.autoMarketStats.identity;
+    const years=fitment.years?.length ? ' '+fitment.years[0]+'–'+fitment.years[fitment.years.length-1] : '';
+    details.append(element('p', 'Title indicates: '+fitment.make+' '+fitment.model+years+'. Confirm exact fitment and trim with the seller before purchase.', 'fitment-unavailable'));
+  } else if (isVehicleListing(item)) details.append(element('p', 'eBay does not provide structured vehicle compatibility for this listing. Check the vehicle and year stated in the title before purchase.', 'fitment-unavailable'));
   if (item.description) details.append(element('p', item.description, 'listing-description'));
   const footer = element('div', '', 'listing-footer');
   footer.append(element('span', item.compatibleVehicles?.length ? 'Source: eBay Browse API and Trading API' : 'Source: eBay Browse API', 'listing-source'));
@@ -1021,7 +1025,11 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
     if (item.vehicleFitment?.length) {
       const fitmentText = item.vehicleFitment.map(field => field.name + ': ' + field.value).join(' · ');
       copy.append(iconText('car', 'Compatible vehicles: ' + fitmentText, 'fitment-summary'));
-    } else if (isVehicleListing(item)) copy.append(element('p', 'Vehicle fitment details unavailable', 'fitment-unavailable'));
+    } else if (item.autoMarketStats?.identity?.complete) {
+      const fitment=item.autoMarketStats.identity;
+      const years=fitment.years?.length ? ' '+fitment.years[0]+'–'+fitment.years[fitment.years.length-1] : '';
+      copy.append(element('p','Title indicates: '+fitment.make+' '+fitment.model+years+' · verify fitment','fitment-unavailable'));
+    } else if (isVehicleListing(item)) copy.append(element('p', 'No structured eBay fitment data. Verify the vehicle and year in the listing title.', 'fitment-unavailable'));
     const meta = element('div', '', 'discovery-meta');
     if (item.condition) meta.append(iconText('tag', item.condition, 'discovery-meta-item'));
     if (item.seller) meta.append(iconText('user', item.seller, 'discovery-meta-item'));
