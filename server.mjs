@@ -9,6 +9,7 @@ import { createRequestLifecycle, sharedRequest, waitForSignal } from './request-
 import { MIN_MARKET_SAMPLE, medianSummary, marketIdentityKey, identityField, cardVariantKey, groupPriceStats, validMarketPrice } from './market-intelligence.mjs';
 import { extractTcgIdentity, extractGrading, identityMissing, IDENTITY_FIELDS, known, GRADING_COMPANIES, listingKind, gameQuery } from './tcg-identity.mjs';
 import { parseTcgQuery, matchesTcgCandidate, matchesTcgListing, listingKey } from './tcg-search.mjs';
+import { automotiveMarketSummary } from './automotive-market.mjs';
 
 const { EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_USER_ACCESS_TOKEN, EBAY_ENV = 'production', PORT = '3000', HOST = '127.0.0.1' } = process.env;
 if (!['production', 'sandbox'].includes(EBAY_ENV)) throw Error('Set EBAY_ENV to production or sandbox');
@@ -1039,6 +1040,19 @@ if (process.argv.includes('--check-token')) {
       if (url.pathname === '/api/quota') return json(res, 200, { ...await ebayQuota.status(), usage:apiUsage.summary() });
       if (url.pathname === '/api/tcg-policy') {
         return json(res, 200, await research.policy(url.searchParams.get('market') || 'EBAY_US', url.searchParams.get('categoryId')), url.pathname + url.search, 3600000);
+      }
+      if (url.pathname === '/api/auto-market') {
+        const input = url.searchParams.get('input')?.trim() || '';
+        const market = url.searchParams.get('market') || 'EBAY_US';
+        if (!/^\\d{9,15}$/.test(input)) throw new ApiError(400, 'A valid eBay Item ID is required for automotive market analysis.');
+        if (!marketIds.has(market)) throw new ApiError(400, 'Select a supported marketplace.');
+        const source = await listing({id:input,market,includeVehicles:false});
+        const identity = automotiveMarketSummary(source,[]).identity;
+        if (!identity.complete) return json(res,200,{ready:false,identity,groups:[],active:{available:false,median:null,items:[]},sold:{available:false,reason:'Verified sold transaction data is not available from eBay Browse API.'},reason:'Insufficient vehicle identity: make, model and part type must be verified before calculating a market median.'},url.pathname+url.search,300000);
+        const query = [identity.make,identity.model,identity.years.join(' '),identity.type,identity.oem].filter(Boolean).join(' ').slice(0,120);
+        const candidates = await searchItems({query,market,categoryId:source.categoryId||'',limit:20});
+        const stats = automotiveMarketSummary(source,candidates.items);
+        return json(res,200,{...stats,sourceListing:{id:source.id,title:source.title,price:source.price}},url.pathname+url.search,300000);
       }
       if (url.pathname === '/api/card-market') {
         return json(res, 200, await exactCardMarketSearch(url.searchParams), url.pathname + url.search, 60000);
