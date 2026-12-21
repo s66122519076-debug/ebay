@@ -19,11 +19,11 @@ test('extracts make, model, model-year range and part type from a listing title'
 });
 test('matches only same make, model, compatible year and part type',()=>{
  const target=extractAutomotiveIdentity(source);
- assert.equal(matchesAutomotiveIdentity(peer('1','LED Tail Lights for Nissan Sentra 2021-2022 Rear Lamps',{value:'180',currency:'USD'}),target),true);
- assert.equal(matchesAutomotiveIdentity(peer('2','LED Tail Lights for Nissan Altima 2021-2022',{value:'180',currency:'USD'}),target),false);
- assert.equal(matchesAutomotiveIdentity(peer('3','LED Tail Lights for Toyota Sentra 2021-2022',{value:'180',currency:'USD'}),target),false);
- assert.equal(matchesAutomotiveIdentity(peer('4','LED Headlights for Nissan Sentra 2021-2022',{value:'180',currency:'USD'}),target),false);
- assert.equal(matchesAutomotiveIdentity(peer('5','LED Tail Lights for Nissan Sentra 2015-2019',{value:'180',currency:'USD'}),target),false);
+ assert.equal(matchesAutomotiveIdentity(peer('1','LED Tail Lights for Nissan Sentra 2021-2022 Rear Lamps',180),target),true);
+ assert.equal(matchesAutomotiveIdentity(peer('2','LED Tail Lights for Nissan Altima 2021-2022',180),target),false);
+ assert.equal(matchesAutomotiveIdentity(peer('3','LED Tail Lights for Toyota Sentra 2021-2022',180),target),false);
+ assert.equal(matchesAutomotiveIdentity(peer('4','LED Headlights for Nissan Sentra 2021-2022',180),target),false);
+ assert.equal(matchesAutomotiveIdentity(peer('5','LED Tail Lights for Nissan Sentra 2015-2019',180),target),false);
 });
 test('does not calculate a median from unrelated products or include the source listing',()=>{
  const candidates=[
