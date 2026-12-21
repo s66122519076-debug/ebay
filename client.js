@@ -543,7 +543,7 @@ function render(item) {
   const listingFields = [
     ['Condition', item.condition], ['Seller', item.seller],
     ['Item location', item.location], ['Shipping', money(item.shipping)],
-    ['Estimated quantity sold', item.soldQuantity == null ? '' : item.soldQuantity.toLocaleString()],
+    ['Estimated quantity sold', item.soldQuantity == null ? '' : item.soldQuantity.toLocaleString('en-US')],
     ['Seller feedback', item.feedback == null ? '' : item.feedback + '%'],
   ];
   if (isTradingCardListing(item)) {
@@ -648,9 +648,9 @@ function cardResearchLink(item) {
 
 function quotaResetTime(value) {
   const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('th-TH', {
+  return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Bangkok', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
-  }).format(date) + ' น. (เวลาไทย)' : '';
+  }).format(date) + ' (Thailand time)' : '';
 }
 function setupQuotaMonitor() {
   const panel = document.querySelector('#search-panel');
@@ -736,9 +736,9 @@ function setupQuotaMonitor() {
         const level = quota.remaining === 0 ? 'exhausted' : quota.remaining <= quota.limit * .2 ? 'warning' : 'normal';
         wrap.dataset.level = level;
         bar.style.width = Math.min(100, Math.max(0, 100 * (quota.limit - quota.remaining) / quota.limit)) + '%';
-        value.textContent = (quota.estimated ? '≈ ' : '') + quota.count.toLocaleString() + ' / ' + quota.limit.toLocaleString();
+        value.textContent = (quota.estimated ? '≈ ' : '') + quota.count.toLocaleString('en-US') + ' / ' + quota.limit.toLocaleString('en-US');
         const label = level === 'exhausted' ? 'Daily limit reached' : level === 'warning' ? 'Quota warning' : 'Remaining';
-        details.textContent = label + ' · ' + quota.remaining.toLocaleString() + ' calls remaining · Reset: ' + quotaResetTime(quota.resetAt) + (quota.stale ? ' · Last known data' : quota.estimated ? ' · Includes local calls since check' : '');
+        details.textContent = label + ' · ' + quota.remaining.toLocaleString('en-US') + ' calls remaining · Reset: ' + quotaResetTime(quota.resetAt) + (quota.stale ? ' · Last known data' : quota.estimated ? ' · Includes local calls since check' : '');
       } catch {
         wrap.dataset.level = 'unknown';
         value.textContent = 'Unavailable';
@@ -864,7 +864,7 @@ function apiErrorMessage(data, response) {
   }
   const seconds = Number(data?.retryAfter || response.headers.get('Retry-After'));
   return response.status === 429 && seconds > 0
-    ? message + ' (ลองใหม่ได้ในประมาณ ' + seconds + ' วินาที)' : message;
+    ? message + ' (Try again in about ' + seconds + ' seconds)' : message;
 }
 
 function listingDetailsLink(item, content, className = '') {
@@ -893,6 +893,22 @@ function marketGroupText(group) {
   if(median.indicativeValue)return {name,price:median.indicativeValue+' '+median.currency,meta:'Indicative · n='+count+' · Very low sample confidence',indicative:true};
   return {name,price:'—',meta:'No valid price samples',indicative:true};
 }
+function englishMarketNote(note,fallback){return typeof note==='string'&&note.trim()&&!/[\u0E00-\u0E7F]/.test(note)?note:fallback;}
+function renderMarketDetails(stats, onThresholdChange, isOpen=false) {
+  const details=element('details','','pf-market-settings');
+  details.open=isOpen;
+  details.append(element('summary','Market details & settings'));
+  const body=element('div','','pf-market-settings-body');
+  body.append(element('small','Sold Data Unavailable. Prices are current asking prices, not verified sale prices.','pf-market-group-meta'));
+  if(stats?.coverage)body.append(element('small','Scanned '+stats.coverage.screened+' listings · Used '+stats.coverage.eligible+' · Excluded '+stats.coverage.excluded+' · Partial eBay sample','pf-market-group-meta'));
+  const band=element('label','Near-market threshold (±): ','pf-market-band');
+  const select=element('select');
+  for(const n of [3,5,10,15]){const option=element('option',n+'%');option.value=String(n);option.selected=n===tcgNearThreshold;select.append(option);}
+  band.append(select);
+  select.addEventListener('change',()=>onThresholdChange(Number(select.value)));
+  body.append(band,element('small','Changes price comparison labels only, not the median.','pf-market-band-help'));
+  details.append(body);return details;
+}
 function renderMarketGroup(group) {
   const row=element('div','','pf-market-group');
   const display=marketGroupText(group), m=group.median||{}, card=group.identity||{};
@@ -907,16 +923,16 @@ function renderMarketGroup(group) {
   const version=[card.variant,card.edition].filter(Boolean).join(' · ');
   if(version)name.append(element('small',version,'pf-market-group-meta'));
   head.append(name);row.append(head);
-  row.append(element('small',count===1?'ราคาตั้งขายที่พบ (1 รายการ)':'ราคากลางประกาศขาย (Active Median)','pf-market-price-label'),element('strong',display.price,'pf-market-group-price'));
-  if(count>1&&m.min!=null&&m.max!=null)row.append(element('small','ช่วงราคา: '+m.min+'–'+m.max+' '+m.currency,'pf-market-group-meta'));
-  const confidence=({Low:'ต่ำ',Medium:'ปานกลาง',High:'สูง','Very High':'สูงมาก','Insufficient Data':'ข้อมูลไม่พอ'})[m.priceConfidence]||'ข้อมูลไม่พอ';
-  row.append(element('small',count+' ตัวอย่าง · ความน่าเชื่อถือ'+confidence,'pf-market-group-meta'));
+  row.append(element('small',count===1?'Asking price (1 listing)':'Active median','pf-market-price-label'),element('strong',display.price,'pf-market-group-price'));
+  if(count>1&&m.min!=null&&m.max!=null)row.append(element('small','Price range: '+m.min+'–'+m.max+' '+m.currency,'pf-market-group-meta'));
+  const confidence=({Low:'Low',Medium:'Medium',High:'High','Very High':'Very high','Insufficient Data':'Insufficient data'})[m.priceConfidence]||'Insufficient data';
+  row.append(element('small',count+' samples · Price confidence: '+confidence,'pf-market-group-meta'));
   if(display.indicative)row.dataset.indicative='true';
-  const audit=element('details','','pf-market-audit');audit.append(element('summary','รายละเอียดและรายการที่ใช้ ('+count+')'));
-  audit.append(element('small','ราคาขายสำเร็จ: Sold Data Unavailable','pf-market-group-meta'));
-  audit.append(element('small','ราคาเฉลี่ย (Mean): '+(m.mean??'—')+' '+(m.currency||'')+' · Q1/Q3: '+(m.q1??'—')+' / '+(m.q3??'—'),'pf-market-group-meta'));
+  const audit=element('details','','pf-market-audit');audit.append(element('summary','Details & samples ('+count+')'));
+  audit.append(element('small','Sold Data Unavailable','pf-market-group-meta'));
+  audit.append(element('small','Mean: '+(m.mean??'—')+' '+(m.currency||'')+' · Q1/Q3: '+(m.q1??'—')+' / '+(m.q3??'—'),'pf-market-group-meta'));
   audit.append(element('small','Classification: '+(group.classificationConfidence||'Unknown')+' · Price confidence: '+(m.priceConfidence||marketConfidenceLabel(m.confidence)),'pf-market-group-meta'));
-  if(m.shippingIncluded?.sampleSize)audit.append(element('small','ราคากลางรวมค่าจัดส่ง: '+m.shippingIncluded.median+' '+m.currency+' ('+m.shippingIncluded.sampleSize+' ตัวอย่าง ไม่รวมภาษี)','pf-market-group-meta'));
+  if(m.shippingIncluded?.sampleSize)audit.append(element('small','Median including shipping: '+m.shippingIncluded.median+' '+m.currency+' ('+m.shippingIncluded.sampleSize+' samples, tax excluded)','pf-market-group-meta'));
   for(const [field,label] of Object.entries({game:'Game',set:'Set',setCode:'Set code',number:'Card number',language:'Language',rarity:'Rarity',variant:'Variant',finish:'Finish',edition:'Edition',printing:'Printing',promotionalStatus:'Promo',specialAttributes:'Special attributes',grader:'Grader',grade:'Grade',gradeDesignation:'Grade designation',cardCondition:'Raw condition'}))audit.append(element('small',label+': '+(card[field]||'Unknown')+(card.evidence?.[field]?.startsWith('reference:')?' · '+card.evidence[field]:''),'pf-market-group-meta'));
   if(m.checkedAt)audit.append(element('small','Updated: '+formatTime(m.checkedAt),'pf-market-group-meta'));
   if(m.outliers?.flagged?.length)audit.append(element('small','IQR flagged '+m.outliers.flagged.length+' / '+m.outliers.before+'; all retained, no price-only exclusions.','pf-market-group-meta'));
@@ -946,7 +962,7 @@ function renderDiscoveryCards(container, items, actionLabel = 'View details', ma
     } else { card.append(photoWrap); copy.append(title); }
     if (item.price) copy.append(element('p', money(item.price), 'discovery-price'));
     const metrics = element('div', '', 'discovery-metrics');
-    if (item.soldQuantity != null && researchMode!=='tcg') metrics.append(iconText('package', 'Est. sold ' + Number(item.soldQuantity).toLocaleString(), 'sales-badge'));
+    if (item.soldQuantity != null && researchMode!=='tcg') metrics.append(iconText('package', 'Est. sold ' + Number(item.soldQuantity).toLocaleString('en-US'), 'sales-badge'));
     else if (researchMode !== 'tcg') metrics.append(iconText('info', 'Sales data unavailable', 'sales-badge unavailable'));
     if (researchMode === 'tcg') {
       const comparison = item.marketComparison || {};
@@ -1386,7 +1402,7 @@ renderCompareTable = function renderCompareTableWithDifferences(items) {
   soldRow.append(soldTerm);
   for (const item of items) {
     const sold = Number(item.soldQuantity);
-    soldRow.append(element('td', item.soldQuantity == null || !Number.isFinite(sold) ? 'Not provided' : sold.toLocaleString() + ' estimated sold'));
+    soldRow.append(element('td', item.soldQuantity == null || !Number.isFinite(sold) ? 'Not provided' : sold.toLocaleString('en-US') + ' estimated sold'));
   }
   const locationRow = itemRows.find(row => rowLabel(row) === 'item location');
   if (locationRow) body.insertBefore(soldRow, locationRow); else body.append(soldRow);
@@ -1414,7 +1430,7 @@ renderCompareTable = function renderCompareTableWithDifferences(items) {
     if (label === 'shipping') return numericDiff(items.map(item => moneyEntry(item.shipping)), (value, currency) => value.toFixed(2) + (currency ? ' ' + currency : ''), index => productName(index) + ' shipping is higher');
     if (label === 'price + shipping') return numericDiff(items.map(totalEntry), (value, currency) => value.toFixed(2) + (currency ? ' ' + currency : ''), index => productName(index) + ' total is higher');
     if (label === 'seller feedback') return numericDiff(items.map(item => item.feedback == null || !Number.isFinite(Number(item.feedback)) ? null : { value: Number(item.feedback), currency: '%' }), (value) => value.toFixed(1) + ' pp', index => productName(index) + ' feedback is higher');
-    if (label === 'estimated sold') return numericDiff(items.map(item => item.soldQuantity == null || !Number.isFinite(Number(item.soldQuantity)) ? null : { value: Number(item.soldQuantity), currency: 'estimated sold' }), value => Math.round(value).toLocaleString() + ' estimated sold', index => productName(index) + ' has a higher estimated sold quantity');
+    if (label === 'estimated sold') return numericDiff(items.map(item => item.soldQuantity == null || !Number.isFinite(Number(item.soldQuantity)) ? null : { value: Number(item.soldQuantity), currency: 'estimated sold' }), value => Math.round(value).toLocaleString('en-US') + ' estimated sold', index => productName(index) + ' has a higher estimated sold quantity');
     const values = items.map(item => {
       if (label === 'condition') return item.condition || '';
       if (label === 'seller') return item.seller || '';
@@ -1923,7 +1939,7 @@ function setupResearch() {
     result.setAttribute('aria-label','Search results');
     result.replaceChildren(resultHeader);
     if (data.cachedAt) {
-      const note = element('p', 'ข้อมูลย้อนหลังจากการค้นหาเดิม · ' + quotaResetTime(data.cachedAt) + ' · ราคาและสถานะสินค้าอาจเปลี่ยนไปแล้ว ไม่ใช่ข้อมูลตลาดปัจจุบัน', 'research-note');
+      const note = element('p', 'Cached search results · ' + quotaResetTime(data.cachedAt) + ' · Prices and availability may have changed. Not live market data.', 'research-note');
       note.setAttribute('role','status');
       result.append(note);
     }
@@ -1934,14 +1950,11 @@ function setupResearch() {
     if (state.params.get('researchMode') === 'tcg') {
       const marketTitle=element('div','','pf-market-heading');
       marketTitle.append(
-        element('strong','ราคากลางแยกตามรุ่น (Market overview)','market-section-heading'),
-        element('span','Active listings','pf-market-tag')
+        element('strong','Market overview','market-section-heading'),
+        element('span','Active listings only','pf-market-tag')
       );
       if (marketStats?.checkedAt) marketTitle.append(element('span','Updated '+formatTime(new Date(marketStats.checkedAt).toISOString()),'market-checked'));
       summary.append(marketTitle);
-      summary.append(element('span','ราคาด้านล่างคือราคาตั้งขาย ไม่ใช่ราคาขายสำเร็จ · ไม่มีข้อมูลราคาขายสำเร็จที่ตรวจสอบได้ (Sold Data Unavailable)','market-sample'));
-      if(marketStats?.coverage)summary.append(element('span','ตรวจ '+marketStats.coverage.screened+' รายการ · ใช้คำนวณ '+marketStats.coverage.eligible+' · ไม่รวม '+marketStats.coverage.excluded+' · สำรวจเพียงบางส่วนของ eBay','market-sample'));
-      const band=element('label','ช่วงราคาใกล้เคียง (±): ','pf-market-band');const select=element('select');for(const n of [3,5,10,15]){const option=element('option',n+'%');option.value=String(n);option.selected=n===tcgNearThreshold;select.append(option);}band.append(select);select.addEventListener('change',()=>{tcgNearThreshold=Number(select.value);void load(state,pageIndex,version);});band.append(element('small','ใช้เปรียบเทียบกับราคาเฉลี่ยมัธยฐานของประกาศอื่นในรุ่นเดียวกันเท่านั้น ไม่เปลี่ยนราคากลาง','pf-market-band-help'));summary.append(band);
       const groups = Array.isArray(marketStats?.groups) ? marketStats.groups : [];
       const active = marketStats?.active || null;
       const activeMedian = active?.median;
@@ -1962,11 +1975,15 @@ function setupResearch() {
         const exclusions=marketStats?.audit||[];if(exclusions.length){const audit=element('details','','pf-market-more');audit.append(element('summary','Excluded / unverified candidates ('+exclusions.length+(marketStats.coverage?.excluded>exclusions.length?'+':'')+')'));for(const e of exclusions)audit.append(element('p',(e.title||e.id)+' · '+(e.reason||'Not eligible'),'market-sample'));summary.append(audit);}
 
       } else {
-        summary.append(element('span', marketStats?.reason || data.medianUnavailableReason ||
-          'ไม่พบข้อมูลระบุตัวตนการ์ดที่ครบถ้วน จึงยังคำนวณราคากลางไม่ได้', 'note'));
+        summary.append(element('span', englishMarketNote(marketStats?.reason || data.medianUnavailableReason, 'No sufficiently identified cards for an exact market median.'), 'note'));
         if (Array.isArray(marketStats?.missing) && marketStats.missing.length)
-          summary.append(element('span', 'ข้อมูลที่ขาด: ' + marketStats.missing.join(', '), 'note'));
+          summary.append(element('span', 'Missing details: ' + marketStats.missing.join(', '), 'note'));
       }
+      const marketDetails=renderMarketDetails(marketStats,next=>{
+        tcgNearThreshold=next;state.marketDetailsOpen=true;void load(state,pageIndex,version);
+      },Boolean(state.marketDetailsOpen));
+      marketDetails.addEventListener('toggle',()=>{state.marketDetailsOpen=marketDetails.open;});
+      summary.append(marketDetails);
     } else {
       const median = data.marketMedian;
       if (median?.value) {
@@ -1976,7 +1993,7 @@ function setupResearch() {
         if (median.min != null && median.max != null)
           summary.append(element('span', 'Range: ' + median.min + '–' + median.max + ' ' + median.currency, 'market-range'));
       } else {
-        summary.append(element('span', median ? 'Insufficient keyword sample: '+median.sampleSize+'/'+(median.minimumSampleSize||5)+' listings' : data.medianUnavailableReason || 'Search sample median unavailable.', 'note'));
+        summary.append(element('span', median ? 'Insufficient keyword sample: '+median.sampleSize+'/'+(median.minimumSampleSize||5)+' listings' : englishMarketNote(data.medianUnavailableReason, 'Search sample median unavailable.'), 'note'));
       }
     }
     if (summary.childElementCount) result.append(summary);
@@ -2032,7 +2049,7 @@ function setupResearch() {
       : data.nextOffset != null && (pageIndex+1)*state.limit < knownTotal;
     addPage('Next →', pageIndex + 1, !canNext);
     const countText = element('div', knownTotal == null ? 'Page ' + (pageIndex + 1) + ' · filtered results' :
-      (items.length ? 'Showing ' + (pageIndex * state.limit + 1) + '–' + (pageIndex * state.limit + items.length) : 'Showing 0') + ' of ' + knownTotal.toLocaleString() + ' listings', 'research-page-count');
+      (items.length ? 'Showing ' + (pageIndex * state.limit + 1) + '–' + (pageIndex * state.limit + items.length) : 'Showing 0') + ' of ' + knownTotal.toLocaleString('en-US') + ' listings', 'research-page-count');
     nav.append(pageButtons, options, countText);
     return nav;
   }
@@ -2042,7 +2059,7 @@ function setupResearch() {
     if (state.params.get('researchMode') !== 'tcg' || state.prefetchingPages) return;
     state.prefetchingPages = true;
     const currentNav = result.querySelector('.research-pagination');
-    const note = element('span', 'กำลังรวมตัวอย่างราคาจากหน้าถัดไป…', 'research-loading-label');
+    const note = element('span', 'Collecting price samples from the next page…', 'research-loading-label');
     note.setAttribute('role','status');
     if (state.offsets[pageIndex+1] != null) currentNav?.append(note);
     let marketUpdated = false;

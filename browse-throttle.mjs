@@ -6,7 +6,7 @@ export function createBrowseThrottle({ fetchImpl = fetch, consume, makeError, no
   let queue = Promise.resolve(), nextStart = 0, cooldownUntil = 0, strikes = 0, pending = 0;
   const blocked = () => {
     const seconds = Math.max(1, Math.ceil((cooldownUntil - now()) / 1000));
-    return makeError(429, 'eBay จำกัดการเรียก API ชั่วคราว กรุณาลองใหม่เมื่อครบเวลารอ', seconds);
+    return makeError(429, 'eBay has temporarily rate-limited API requests. Please try again after the waiting period.', seconds);
   };
   const check = () => { if (now() < cooldownUntil) throw blocked(); };
   async function request(url, options, timeoutMs = 12000) {
