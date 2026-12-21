@@ -1155,7 +1155,7 @@ async function loadAutomotiveMarket(item,signal) {
   const data=item.autoMarketStats||{},identity=data.identity||{},median=data.active?.median;
   summary.append(element('p','Sold Data Unavailable · active asking prices only. The source listing is excluded.','note'));
   if(identity.complete) {
-    const label=[identity.make,identity.model,identity.years.length?identity.years[0]+'–'+identity.years[identity.years.length-1]:'year not specified',identity.type,identity.oem?'OEM '+identity.oem:''].filter(Boolean).join(' · ');
+    const label=[identity.make,identity.model,identity.years.length?identity.years[0]+'–'+identity.years[identity.years.length-1]:'year not specified',identity.type].filter(Boolean).join(' · ');
     summary.append(element('strong',label));
     if(median?.observedMedian) {
       summary.append(element('p',(median.status==='ready'?'Active market median: ':'Indicative active median: ')+median.observedMedian+' '+median.currency+' · n='+median.sampleSize+' · '+median.priceConfidence,'market-median'));
