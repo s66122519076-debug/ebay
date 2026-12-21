@@ -274,7 +274,7 @@ async function listing({ id, market, variation, browseId, categoryHint = '', inc
      /non[- ]sport trading card singles/i.test(categoryPath) ? '183050' :
      ['183454','261328','183050'].includes(String(categoryHint)) ? String(categoryHint) : ''));
   const isCard = ['183454','261328','183050'].includes(categoryId);
-  const compatibleVehicles = includeVehicles && !isCard && /vehicle|automotive|car parts|motorcycle|ebay motors|parts\s*&\s*accessories|tail lights?|headlights?|brake pads?|brake rotors?/i.test(item.categoryPath||'') ? await getCompatibleVehicles(id, market) : [];
+  const compatibleVehicles = includeVehicles && !isCard && /vehicle|automotive|car parts|motorcycle|ebay motors|parts\s*&\s*accessories|tail\s*lights?|taillights?|rear\s*lamps?|rear\s*lights?|head\s*lights?|headlights?|brake\s*pads?|brake\s*rotors?/i.test((item.categoryPath||'')+' '+(item.title||'')) ? await getCompatibleVehicles(id, market) : [];
   const result = {
     id, browseId: item.itemId || '', market, title: item.title, image: item.image?.imageUrl,
     price: item.currentBidPrice ?? item.price, buyingOptions: item.buyingOptions || [], condition: item.condition, conditionId:item.conditionId, itemGroupType:item.itemGroupType, itemGroupHref:item.itemGroupHref, localizedAspects:item.localizedAspects||[],
@@ -1193,7 +1193,7 @@ if (process.argv.includes('--check-token')) {
       const categoryHint = url.searchParams.get('categoryId') || '';
       if (categoryHint && !['183454','261328','183050'].includes(categoryHint)) throw new ApiError(400, 'Unsupported trading-card category.');
       const data = await listing({ ...target, browseId, categoryHint });
-      if (/vehicle|automotive|car parts|motorcycle|ebay motors/i.test((data.categoryPath||'')+' '+(data.title||''))) {
+      if (/vehicle|automotive|car parts|motorcycle|ebay motors|parts\s*&\s*accessories|tail\s*lights?|taillights?|rear\s*lamps?|rear\s*lights?|head\s*lights?|headlights?|brake\s*pads?|brake\s*rotors?/i.test((data.categoryPath||'')+' '+(data.title||''))) {
         const identity = automotiveMarketSummary(data,[]).identity;
         if (identity.complete) {
           const query = [identity.make,identity.model,identity.years.length?identity.years[0]+' '+identity.years[identity.years.length-1]:'',identity.type,identity.oem].filter(Boolean).join(' ').slice(0,120);
