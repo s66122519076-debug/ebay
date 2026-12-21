@@ -1044,7 +1044,7 @@ if (process.argv.includes('--check-token')) {
       if (url.pathname === '/api/auto-market') {
         const input = url.searchParams.get('input')?.trim() || '';
         const market = url.searchParams.get('market') || 'EBAY_US';
-        if (!/^\\d{9,15}$/.test(input)) throw new ApiError(400, 'A valid eBay Item ID is required for automotive market analysis.');
+        if (!/^\d{9,15}$/.test(input)) throw new ApiError(400, 'A valid eBay Item ID is required for automotive market analysis.');
         if (!marketIds.has(market)) throw new ApiError(400, 'Select a supported marketplace.');
         const source = await listing({id:input,market,includeVehicles:false});
         const identity = automotiveMarketSummary(source,[]).identity;
