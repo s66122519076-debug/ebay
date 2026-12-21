@@ -1805,19 +1805,20 @@ function setupResearch() {
   function isSubconditionSearch(state) {
     return ['grader','grade','cardCondition'].some(kind => state.params.has(kind));
   }
-  async function getPage(state, pageIndex) {
-    if (state.pages.has(pageIndex)) return state.pages.get(pageIndex);
+  async function getPage(state, pageIndex, continueCurrent = false) {
+    const existing = state.pages.get(pageIndex) || null;
+    if (existing && !continueCurrent) return existing;
     if (state.pendingPages.has(pageIndex)) return state.pendingPages.get(pageIndex);
     const work = (async () => {
       const isTcg = state.params.get('researchMode') === 'tcg';
       const previousCount = isTcg ? Array.from({length:pageIndex},(_,i)=>state.pages.get(i)?.items.length ?? state.limit).reduce((a,b)=>a+b,0) : pageIndex * state.limit;
       const target = Math.min(state.limit, state.cap - previousCount);
-      let cursor = state.offsets[pageIndex];
-      if (cursor == null || target <= 0) return { items: [], nextOffset: null };
-      const collected = [];
-      const seen = new Set(isTcg ? [...state.pages.entries()].filter(([i])=>i<pageIndex).flatMap(([,p])=>p.items.map(item=>String(item.browseId || item.id))) : []);
-      let last, failures = 0, marketStats = null, marketMedian = null, medianUnavailableReason = null;
-      let batchCount = 0, browseCalls = 0, oldestFetchedAt = Infinity;
+      let cursor = continueCurrent && existing ? existing.nextOffset : state.offsets[pageIndex];
+      if (cursor == null || target <= (existing?.items?.length || 0)) return existing || { items: [], nextOffset: null };
+      const collected = [...(continueCurrent ? existing?.items || [] : [])];
+      const seen = new Set(isTcg ? [...state.pages.entries()].filter(([i])=>i<pageIndex || (continueCurrent && i===pageIndex)).flatMap(([,p])=>p.items.map(item=>String(item.browseId || item.id))) : []);
+      let last = existing, failures = existing?.detailFailures || 0, marketStats = existing?.marketStats || null, marketMedian = existing?.marketMedian || null, medianUnavailableReason = existing?.medianUnavailableReason || null;
+      let batchCount = 0, browseCalls = 0, oldestFetchedAt = existing?.dataFetchedAt || Infinity;
       // Strict TCG filters can yield very sparse matches. Allow enough upstream verification calls to collect the requested page before exposing a continuation page.
       // Restore the previous TCG per-page Browse API ceiling; do not trade pagination correctness for unbounded API usage.
       const pageCallBudget = 36;
@@ -1908,15 +1909,16 @@ function setupResearch() {
       // Never compare unlike products or card variants against one search median.
       state.pages.set(pageIndex, result);
       if (pageIndex === 0 && !state.image) await savePersistentResearchSnapshot(state, result);
-      if (cursor != null && previousCount + collected.length < state.cap)
+      if (cursor != null && collected.length >= target && previousCount + collected.length < state.cap)
         state.offsets[pageIndex+1] = cursor;
+      else if (collected.length < target) delete state.offsets[pageIndex+1];
       return result;
     })();
     state.pendingPages.set(pageIndex, work);
     try { return await work; } finally { state.pendingPages.delete(pageIndex); }
   }
-  async function load(state, pageIndex, version) {
-    const data = await getPage(state, pageIndex);
+  async function load(state, pageIndex, version, continueCurrent = false) {
+    const data = await getPage(state, pageIndex, continueCurrent);
     if (version !== requestVersion || state.signal?.aborted) return;
     state.page = pageIndex;
     const items = data.items || [];
@@ -1999,8 +2001,9 @@ function setupResearch() {
     if (summary.childElementCount) result.append(summary);
     if (!state.image) void showLocalPriceHistory(state,result,()=>version===requestVersion);
     if (items.length) {
-      const partitions=state.params.get('researchMode')==='tcg'?[['Raw / Ungraded',items.filter(i=>i.tcgIdentity?.gradingStatus==='Ungraded')],['Graded',items.filter(i=>i.tcgIdentity?.gradingStatus==='Graded')],['Other / Unknown',items.filter(i=>!['Ungraded','Graded'].includes(i.tcgIdentity?.gradingStatus))]]:[['',items]];
-      for(const [label,subset] of partitions){if(!subset.length)continue;if(label)result.append(element('h3',label+' · '+subset.length,'pf-result-heading'));const grid=element('div','','similar-grid');renderDiscoveryCards(grid,subset,'View details',comparisonMedian,comparableIds,exactOnly);result.append(grid);}
+      const grid=element('div','','similar-grid');
+      renderDiscoveryCards(grid,items,'View details',comparisonMedian,comparableIds,exactOnly);
+      result.append(grid);
     } else {
       const emptyMessage = data.nextOffset != null
         ? (state.params.get('researchMode') === 'tcg'
@@ -2009,8 +2012,7 @@ function setupResearch() {
         : 'No matching listings found.';
       result.append(element('div', emptyMessage, 'empty-result'));
     }
-    if (data.scanBudgetReached && data.nextOffset != null) result.append(element('p','API scan paused to save quota. Continue to the next page for more exact matches.','research-note'));
-    else if (state.params.get('researchMode') === 'tcg' && data.nextOffset != null && items.length < state.limit) result.append(element('p', 'More candidates remain. Continue to the next page to scan further; API usage is limited per page.', 'research-note'));
+    if (state.params.get('researchMode') === 'tcg' && data.nextOffset != null && items.length < state.limit) result.append(element('p', data.scanBudgetReached ? 'API scan paused to save quota. Load more to continue filling this page.' : 'More candidates remain. Load more to continue filling this page.', 'research-note'));
     if (data.detailFailures) result.append(element('p', 'Some listing details could not be checked. Results may be incomplete.', 'research-note'));
     if (!data.cachedAt) result.append(makePagination(state, pageIndex, data, items));
     else prepareSearch();
@@ -2028,6 +2030,12 @@ function setupResearch() {
       }); pageButtons.append(b);
     };
     addPage('← Previous', pageIndex - 1, pageIndex === 0);
+    if (state.params.get('researchMode') === 'tcg' && items.length < state.limit && data.nextOffset != null) {
+      const more = element('button', 'Load more', 'research-button research-load-more');
+      more.type = 'button';
+      more.addEventListener('click', () => continueCurrentPage(state, pageIndex));
+      pageButtons.append(more);
+    }
     const knownTotal = data.total == null ? null : Math.min(data.total, state.cap);
     if (knownTotal != null) {
       const count = Math.max(1, Math.ceil(knownTotal / state.limit));
@@ -2121,7 +2129,6 @@ function setupResearch() {
       await load(state, pageIndex, version);
       if (version === requestVersion) {
         if (!state.image) writePageEntry(state, pageIndex);
-        if (state.params.get('researchMode') === 'tcg') void prefetchPages(state, pageIndex, version);
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         result.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
         if (keyboard) {
@@ -2141,6 +2148,26 @@ function setupResearch() {
       nav?.classList.remove('is-loading'); nav?.removeAttribute('aria-busy');
       buttons.forEach(([b, disabled]) => { b.disabled = disabled; });
       if (feedback && !feedback.classList.contains('is-error')) feedback.remove();
+    }
+  }
+  async function continueCurrentPage(state, pageIndex) {
+    if (busy) return;
+    const controller=beginSearchTask();state.signal=controller.signal;
+    busy=true;const version=++requestVersion;
+    const nav=result.querySelector('.research-pagination');
+    const buttons=[...(nav?.querySelectorAll('.research-button')||[])];
+    buttons.forEach(button=>button.disabled=true);
+    nav?.classList.add('is-loading');nav?.setAttribute('aria-busy','true');
+    status.textContent='Loading more results…';
+    try {
+      await load(state,pageIndex,version,true);
+      if(version===requestVersion&&!state.image)writePageEntry(state,pageIndex,true);
+    } catch(error) {
+      if(version===requestVersion){if(controller.signal.aborted)delete status.dataset.error;else status.dataset.error='';status.textContent=controller.signal.aborted?'Search cancelled.':searchFailure(error);}
+    } finally {
+      endSearchTask(controller);busy=false;
+      const currentNav=result.querySelector('.research-pagination');
+      currentNav?.classList.remove('is-loading');currentNav?.removeAttribute('aria-busy');
     }
   }
   function writePageEntry(state, index, replace = false) {
