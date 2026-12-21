@@ -245,7 +245,7 @@ async function listing({ id, market, variation, browseId, categoryHint = '', inc
         item.browseId.split('|')[1] === id);
       if (match) {
         await response.body?.cancel();
-        const resolved = await listing({ id, market, browseId: match.browseId, includeVehicles });
+        const resolved = await listing({ id, market, browseId: match.browseId, categoryHint, includeVehicles });
         return { ...resolved, resolvedVariation: match.browseId.split('|')[2] !== '0' };
       }
     }
