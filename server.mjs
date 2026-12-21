@@ -207,7 +207,7 @@ function extractSellerDeclaredGrading(title, aspects, condition) {
   return {company:g.company,grade:g.grade,designation:g.designation,certificationNumber:g.certificate,status:g.status};
 }
 
-async function listing({ id, market, variation, browseId, includeVehicles = true }) {
+async function listing({ id, market, variation, browseId, categoryHint = '', includeVehicles = true }) {
   const signal=lifecycle.signal();
   signal?.throwIfAborted();
   if (browseId && (!/^v1\|\d{9,15}\|\d{1,20}$/.test(browseId) || browseId.split('|')[1] !== id)) {
@@ -237,7 +237,7 @@ async function listing({ id, market, variation, browseId, includeVehicles = true
     if (response.status === 400 || response.status === 404) {
       if (variation) {
         await response.body?.cancel();
-        return listing({ id, market, browseId: 'v1|' + id + '|' + variation, includeVehicles });
+        return listing({ id, market, browseId: 'v1|' + id + '|' + variation, categoryHint, includeVehicles });
       }
       const candidates = await searchItems({ query: id, market, limit: 12 });
       const match = candidates.items.find(item => String(item.id) === id &&
@@ -270,7 +270,8 @@ async function listing({ id, market, variation, browseId, includeVehicles = true
   const categoryId = String(item.leafCategoryIds?.[0] || item.categories?.[0]?.categoryId ||
     (/(?:collectible card games|ccg individual cards)/i.test(categoryPath) ? '183454' :
      /sports trading card singles/i.test(categoryPath) ? '261328' :
-     /non[- ]sport trading card singles/i.test(categoryPath) ? '183050' : ''));
+     /non[- ]sport trading card singles/i.test(categoryPath) ? '183050' :
+     ['183454','261328','183050'].includes(String(categoryHint)) ? String(categoryHint) : ''));
   const isCard = ['183454','261328','183050'].includes(categoryId);
   const compatibleVehicles = includeVehicles && !isCard && /vehicle|automotive|car parts|motorcycle|ebay motors/i.test(item.categoryPath||'') ? await getCompatibleVehicles(id, market) : [];
   const result = {
@@ -1188,7 +1189,9 @@ if (process.argv.includes('--check-token')) {
       const market = url.searchParams.get('market') ?? 'EBAY_US';
       const target = parseListing(input, market);
       const browseId = url.searchParams.get('browseId');
-      json(res, 200, await listing({ ...target, browseId }), url.pathname + url.search, 300_000);
+      const categoryHint = url.searchParams.get('categoryId') || '';
+      if (categoryHint && !['183454','261328','183050'].includes(categoryHint)) throw new ApiError(400, 'Unsupported trading-card category.');
+      json(res, 200, await listing({ ...target, browseId, categoryHint }), url.pathname + url.search, 300_000);
     } catch (error) {
       if (error.retryAfter && !res.headersSent && !res.destroyed) res.setHeader('Retry-After', String(error.retryAfter));
       json(res, error.status ?? 502, { error: (error instanceof ApiError || ['SERVER_BUSY','UPSTREAM_TIMEOUT','REQUEST_CANCELLED','REQUEST_TIMEOUT'].includes(error.code)) ? error.message : 'Could not connect to eBay. Please try again.', ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}), ...(typeof error.code==='string' ? {code:error.code,...(error.resetAt ? {resetAt:error.resetAt}: {})} : {}) });
