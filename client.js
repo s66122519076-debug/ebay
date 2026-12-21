@@ -1219,7 +1219,6 @@ async function executeSearch(inputValue, requestedMarket = marketplace.value, br
       await saveHistory(data, inputValue);
       if(isVehicleListing(data))await loadAutomotiveMarket(data,controller.signal);
       else await loadSimilar(data,controller.signal);
-      else await loadSimilar(data,controller.signal);
       controller.signal.throwIfAborted();
     }
   } catch (error) {
