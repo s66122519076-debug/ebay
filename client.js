@@ -212,7 +212,7 @@ function money(value) {
 }
 
 function isVehicleListing(item) {
-  return /\b(auto(?:motive)?|car|truck|motorcycle|vehicle)\b|parts\s*&\s*accessories/i.test((item.categoryPath || '') + ' ' + (item.title || ''));
+  return /\b(auto(?:motive)?|car|truck|motorcycle|vehicle)\b|parts\s*&\s*accessories|tail lights?|headlights?|brake pads?|brake rotors?/i.test((item.categoryPath || '') + ' ' + (item.title || ''));
 }
 
 function appendCompatibleVehicles(parent, vehicles) {
