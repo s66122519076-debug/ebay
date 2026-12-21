@@ -64,7 +64,7 @@ export function extractAutomotiveIdentity(item) {
   return {make,model,years,oem,type,placement,side,currency:String(item?.price?.currency||'').toUpperCase(),
     categoryId:String(item?.categoryId||''),complete:Boolean(make&&model&&type),evidence:{make:make?'title/item specifics':'missing',model:model?'title/item specifics':'missing',type:type?'title/item specifics':'missing',years:years.length?'title/item specifics':'not stated',oem:oem?'item specifics/title':'not stated'}};
 }
-const intersects=(a,b)=>!a.length||!b.length||a.some(year=>b.includes(year));
+const intersects=(a,b)=>!a.length||(b.length>0&&a.some(year=>b.includes(year)));
 export function matchesAutomotiveIdentity(candidate,target) {
   const found=extractAutomotiveIdentity(candidate);
   if(!target?.complete||!found.complete)return false;
