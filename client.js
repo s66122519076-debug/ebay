@@ -1127,28 +1127,22 @@ async function fetchKeywordResults(params, endpoint = '/api/search', signal) {
 async function loadAutomotiveMarket(item,signal) {
   similarSection.hidden=false;similarResults.replaceChildren();similarItems=[];similarMedian=null;
   const summary=document.querySelector('#similar-market-summary');summary.replaceChildren();
-  similarStatus.textContent='Checking exact vehicle and part matches…';delete similarStatus.dataset.error;
-  try {
-    const params=new URLSearchParams({input:String(item.id),market:item.market||marketplace.value});
-    const response=await fetchTimed('/api/auto-market?'+params,{signal});
-    const data=await response.json();if(!response.ok)throw Error(apiErrorMessage(data,response));signal?.throwIfAborted();
-    const identity=data.identity||{},median=data.active?.median;
-    summary.append(element('p','Sold Data Unavailable · active asking prices only. The source listing is excluded.','note'));
-    if(identity.complete) {
-      const label=[identity.make,identity.model,identity.years.length?identity.years.join('–'):'year not specified',identity.type,identity.oem?'OEM '+identity.oem:''].filter(Boolean).join(' · ');
-      summary.append(element('strong',label));
-      if(median?.observedMedian) {
-        summary.append(element('p',(median.status==='ready'?'Active market median: ':'Indicative active median: ')+median.observedMedian+' '+median.currency+' · n='+median.sampleSize+' · '+median.priceConfidence,'market-median'));
-        appendMarketFacts(summary,median);
-      } else summary.append(element('p','No verified comparable asking prices were found. No unrelated products were used.','note'));
-    } else {
-      summary.append(element('p',data.reason||'Vehicle identity is incomplete. A market median was not calculated.','note'));
-    }
-    similarItems=data.active?.items||[];renderSortedSimilar();
-    similarStatus.textContent=similarItems.length
-      ? 'Exact vehicle/part matches: '+similarItems.length+' · '+(median?.sampleSize||0)+' active price samples.'
-      : (data.reason||'No exact vehicle/part matches found.');
-  } catch(error) {if(!signal?.aborted){similarStatus.dataset.error='';similarStatus.textContent=searchFailure(error);}}
+  const data=item.autoMarketStats||{},identity=data.identity||{},median=data.active?.median;
+  summary.append(element('p','Sold Data Unavailable · active asking prices only. The source listing is excluded.','note'));
+  if(identity.complete) {
+    const label=[identity.make,identity.model,identity.years.length?identity.years[0]+'–'+identity.years[identity.years.length-1]:'year not specified',identity.type,identity.oem?'OEM '+identity.oem:''].filter(Boolean).join(' · ');
+    summary.append(element('strong',label));
+    if(median?.observedMedian) {
+      summary.append(element('p',(median.status==='ready'?'Active market median: ':'Indicative active median: ')+median.observedMedian+' '+median.currency+' · n='+median.sampleSize+' · '+median.priceConfidence,'market-median'));
+      appendMarketFacts(summary,median);
+    } else summary.append(element('p','No verified comparable asking prices were found. No unrelated products were used.','note'));
+  } else {
+    summary.append(element('p',data.reason||'Vehicle identity is incomplete. A market median was not calculated.','note'));
+  }
+  similarItems=data.active?.items||[];renderSortedSimilar();
+  similarStatus.textContent=similarItems.length
+    ? 'Exact vehicle/part matches: '+similarItems.length+' · '+(median?.sampleSize||0)+' active price samples.'
+    : (data.reason||'No exact vehicle/part matches found.');
 }
 
 async function loadSimilar(item,signal) {
