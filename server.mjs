@@ -263,10 +263,15 @@ async function listing({ id, market, variation, browseId, includeVehicles = true
   const fitmentFields = [...(item.compatibilityProperties || []), ...(item.localizedAspects || [])];
   const vehicleFitment = fitmentFields.filter(field => /compatible\s*(vehicle|make|model|year)|vehicle\s*(fitment|application)|fitment/i.test(field.name || ''))
     .map(field => ({ name: field.name, value: field.value })).filter(field => field.value);
-  // The item-detail endpoint may return categories without leafCategoryIds.
-  // Keep category extraction consistent with Browse search summaries.
-  const categoryId = item.leafCategoryIds?.[0] || item.categories?.[0]?.categoryId || '';
-  const isCard = ['183454','261328','183050'].includes(String(categoryId));
+  // Item-detail responses can omit category IDs even when categoryPath is present.
+  // Prefer eBay's explicit IDs, then map only recognizable trading-card paths.
+  const categoryPath = String(item.categoryPath || (item.categories || []).map(x=>x.categoryName).filter(Boolean).join('|'));
+  const categoryPathLower = categoryPath.toLowerCase();
+  const categoryId = String(item.leafCategoryIds?.[0] || item.categories?.[0]?.categoryId ||
+    (/(?:collectible card games|ccg individual cards)/i.test(categoryPath) ? '183454' :
+     /sports trading card singles/i.test(categoryPath) ? '261328' :
+     /non[- ]sport trading card singles/i.test(categoryPath) ? '183050' : ''));
+  const isCard = ['183454','261328','183050'].includes(categoryId);
   const compatibleVehicles = includeVehicles && !isCard && /vehicle|automotive|car parts|motorcycle|ebay motors/i.test(item.categoryPath||'') ? await getCompatibleVehicles(id, market) : [];
   const result = {
     id, browseId: item.itemId || '', market, title: item.title, image: item.image?.imageUrl,
@@ -276,7 +281,7 @@ async function listing({ id, market, variation, browseId, includeVehicles = true
     seller: item.seller?.username, feedback: item.seller?.feedbackPercentage,
     shipping: item.shippingOptions?.[0]?.shippingCost, link: item.itemWebUrl,
     description: item.shortDescription, location: item.itemLocation?.country,
-    categoryId, categoryPath: item.categoryPath,
+    categoryId, categoryPath,
     soldQuantity, vehicleFitment, compatibleVehicles,
     cardAspects: (item.localizedAspects || []).map(a=>({name:a.name,value:a.value})).filter(a=>a.value),
   };
