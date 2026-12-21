@@ -1183,10 +1183,10 @@ function appendMarketFacts(target, median) {
   if (median.checkedAt) target.append(element('span', 'Checked ' + formatTime(median.checkedAt), 'market-checked'));
 }
 
-async function fetchListing(inputValue, market, browseId, signal) {
+async function fetchListing(inputValue, market, browseId, signal, categoryId = '') {
   const params = new URLSearchParams({ input: inputValue, market });
-  if (researchMode === 'tcg' && ['183454','261328','183050'].includes(String(cardCategory.select.value))) {
-    params.set('categoryId', cardCategory.select.value);
+  if (['183454','261328','183050'].includes(String(categoryId))) {
+    params.set('categoryId', categoryId);
   }
   if (/^v1\|\d{9,15}\|\d{1,20}$/.test(browseId || '')) params.set('browseId', browseId);
   const response = await fetchTimed('/api/listing?' + params,{signal});
@@ -1210,7 +1210,7 @@ async function executeSearch(inputValue, requestedMarket = marketplace.value, br
     if (searchMode === 'keyword') {
       await researchUI.runKeyword(inputValue, requestedMarket,controller.signal);
     } else {
-      const data = await fetchListing(inputValue, requestedMarket, browseId,controller.signal);
+      const data = await fetchListing(inputValue, requestedMarket, browseId,controller.signal,researchMode === 'tcg' ? researchUI.categoryId() : '');
       controller.signal.throwIfAborted();
       render(data); status.textContent = data.resolvedVariation ? 'Showing an available eBay variation. Open on eBay to choose another option.' : '';
       await saveHistory(data, inputValue);
@@ -2263,7 +2263,7 @@ function setupResearch() {
       setSelect(conditionFilter, 'condition'); categoryIdInput.value = params.get('categoryId') || '';updateFilterSummary();
     }
   }
-  return { clearImage, prepareSearch, navigationFilters, restoreNavigationFilters, restorePage, runKeyword: (query, market,signal) => start(market, '', query,signal) };
+  return { clearImage, prepareSearch, navigationFilters, restoreNavigationFilters, restorePage, categoryId: () => category(), runKeyword: (query, market,signal) => start(market, '', query,signal) };
 }
 
 // Listing wording can flag custom cards, but cannot authenticate a physical card.
