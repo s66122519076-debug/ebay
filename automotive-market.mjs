@@ -17,7 +17,7 @@ const yearRange = value => {
   return [...new Set([...text.matchAll(/\b(?:19|20)\d{2}\b/g)].map(match=>Number(match[0])))].sort((a,b)=>a-b);
 };
 const PART_TYPES = [
-  ['Tail Lights', /\b(?:tail lights?|taillights?|rear lamps?|rear lights?)\b/i],
+  ['Tail Lights', /\b(?:tail lights?|tail lamps?|taillights?|rear lamps?|rear lights?)\b/i],
   ['Headlights', /\b(?:headlights?|head lamps?|front lamps?)\b/i],
   ['Brake Pads', /\bbrake pads?\b/i],
   ['Brake Rotors', /\b(?:brake rotors?|disc rotors?)\b/i],
@@ -50,9 +50,8 @@ const makeModelFromTitle = title => {
 };
 export function extractAutomotiveIdentity(item) {
   const fields=aspectValues(item), source=String(item?.title||'');
-  const text=[source,...fields.map(field=>field.name+': '+field.value)].join(' ');
   const titleVehicle=makeModelFromTitle(source);
-  const make=readAspect(fields,/^(?:make|manufacturer|vehicle make|brand of vehicle)$/i)||titleVehicle.make;
+  const make=readAspect(fields,/^(?:make|vehicle make|compatible make)$/i)||titleVehicle.make;
   const model=readAspect(fields,/^(?:model|vehicle model|compatible model)$/i)||titleVehicle.model;
   const years=yearRange([source,...fields.filter(field=>/year|fitment|compatible vehicle/i.test(field.name)).map(field=>field.value)].join(' '));
   const oem=readAspect(fields,/^(?:oe\/oem part number|oem part number|manufacturer part number|mpn|interchange part number)$/i)||
