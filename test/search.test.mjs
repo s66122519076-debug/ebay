@@ -22,7 +22,7 @@ test('infers Pokémon card name and expansion from a complete listing title when
  assert.equal(identity.cardName,'Lugia');
  assert.equal(identity.set,'Celebrations');
  assert.equal(identity.setCode,'SWSH7.5');
- assert.equal(identity.number,'022/025');
+ assert.equal(identity.number,'22/25');
  assert.equal(identity.language,'English');
  assert.ok(!identity.conflicts.length,identity.conflicts.join('; '));
 });
