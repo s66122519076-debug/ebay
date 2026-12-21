@@ -1042,7 +1042,7 @@ if (process.argv.includes('--check-token')) {
         return json(res, 200, await research.policy(url.searchParams.get('market') || 'EBAY_US', url.searchParams.get('categoryId')), url.pathname + url.search, 3600000);
       }
       if (url.pathname === '/api/card-market') {
-        return json(res, 200, await exactCardMarketSearch(url.searchParams), url.pathname + url.search, 60000);
+        return json(res, 410, { error: 'TCG market-price calculation is disabled.' });
       }
       if (url.pathname === '/api/research') {
         const data = await research.search(url);
@@ -1051,39 +1051,13 @@ if (process.argv.includes('--check-token')) {
         const market = params.get('market') || 'EBAY_US';
         if (params.get('researchMode') === 'tcg' &&
             /^\d{1,12}$/.test(params.get('categoryId') || '')) {
-          const suppliedIdentity = params.get('tcgIdentity') || '';
-          const exactQuery = params.get('q') || '';
-          const candidateItems = data.items || [];
-          const marketCacheParams = new URLSearchParams(params);
-          for (const key of ['offset', 'take', 'limit', 'cap']) marketCacheParams.delete(key);
-          const cardMarkets = await exactActiveMedianForTcg(
-            candidateItems, market, params.get('categoryId'), exactQuery,
-            suppliedIdentity, marketCacheParams.toString()
-          );
-          const displayIds = new Set((cardMarkets.displayItemIds || []).map(String));
-          data.items = candidateItems.filter(item => displayIds.has(listingKey(item))).map(item => ({
-            ...item, ...(cardMarkets.resolvedPrices?.[listingKey(item)]||{}), tcgIdentity:cardMarkets.identities?.[listingKey(item)],
-            marketComparison: cardMarkets.byItem?.[listingKey(item)] ||
-              { status: (item.buyingOptions||[]).includes('AUCTION') ? 'excluded' : 'identity-incomplete' },
-          }));
-          // Scan full candidate batches even when the visible page needs only one more hit.
-          // Resume at the first matching item not returned, so no listing is skipped.
-          const take = Number(params.get('take') || params.get('limit') || 12);
-          if (data.items.length > take) {
-            data.nextOffset = data.items[take]._researchOffset;
-            data.items = data.items.slice(0, take);
-          }
-          data.items = data.items.map(({ _researchOffset, ...item }) => item);
-          data.total = null;
-          data.detailFailures = (data.detailFailures || 0) + cardMarkets.detailFailures;
-          const {
-            byItem, identities, resolvedPrices, matchingItemIds, displayItemIds, ...primaryMarketStats
-          } = cardMarkets;
-          data.marketStats = primaryMarketStats;
+          // TCG market-price calculation is intentionally disabled. Keep the
+          // original eBay research results untouched and avoid extra detail/
+          // comparable-item Browse API calls. Automotive pricing is separate.
+          data.marketStats = null;
           data.marketMedian = null;
           data.matchedInput = 'tcg-keyword';
-          data.medianUnavailableReason = cardMarkets.reason ||
-            'Market medians are calculated separately by set, card number, language and printing.';
+          data.medianUnavailableReason = 'TCG market-price calculation is disabled. Each card shows only its own eBay asking price.';
         } else if (params.get('researchMode') !== 'tcg' && firstPage &&
                    !req.headers['content-type']?.startsWith('application/json') &&
                    (params.get('q') || '').trim().length >= 2) {
